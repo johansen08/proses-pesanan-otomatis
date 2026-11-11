@@ -354,6 +354,8 @@ def login(log: logging.Logger) -> str:
     if not email or not password:
         raise SystemExit("JUBELIO_EMAIL / JUBELIO_PASSWORD belum diisi di file .env")
     log.info("Login ke Jubelio sebagai %s", email)
+    import proses_label
+    proses_label.Klien.login_ulang = staticmethod(lambda: jubelio.login(email, password))
     return jubelio.login(email, password)
 
 
@@ -714,8 +716,13 @@ def _lengkapi_fallback_bundle(k, df, grup_dari_excel: dict, lantai_dari_excel: d
     sku_bundle = sku_bundle_per_pesanan(df)
     if not sku_bundle:
         return grup_dari_excel, lantai_dari_excel
+    proses_label.FILE_CACHE_RAK_BUNDLE = ROOT / "data" / "cache-rak-bundle.json"
+    mulai = time.monotonic()
     grup_live = proses_label.grup_rak_bundle_live(k, sku_bundle, proses_label.GRUP_RAK)
     lantai_live = proses_label.lantai_bundle_live(k, sku_bundle, proses_label.LANTAI_RAK)
+    logging.getLogger("sku-spesial").info("Fallback rak SKU bundle: %d SKU, %d pesanan dalam %s",
+                                   len(set(sku_bundle.values())), len(sku_bundle),
+                                   durasi(time.monotonic() - mulai))
     return {**grup_dari_excel, **grup_live}, {**lantai_dari_excel, **lantai_live}
 
 
@@ -740,8 +747,10 @@ def proses_label_sku(log: logging.Logger, token: str, df, tabel, ringkasan: dict
     rak_dominan_sku = rak_dominan_per_sku(df)
     grup_dari_excel = grup_rak_per_pesanan(df, proses_label.GRUP_RAK, rak_dominan_sku)
     lantai_dari_excel = lantai_per_pesanan(df, proses_label.LANTAI_RAK, rak_dominan_sku)
+    mulai_bundle = time.monotonic()
     grup_dari_excel, lantai_dari_excel = _lengkapi_fallback_bundle(
         k, df, grup_dari_excel, lantai_dari_excel)
+    lama_daftar += time.monotonic() - mulai_bundle      # dulu tidak terhitung di "Total waktu"
     if not args.jalankan:
         if not resi_per_sku:
             log.info("Tidak ada SKU spesial untuk diproses")

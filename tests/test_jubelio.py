@@ -104,6 +104,33 @@ def uji_login_gagal_http_bukan_200():
     print("  login: HTTP 401 -> JubelioError dengan pesan dari respons")
 
 
+def uji_login_gateway_503_diulang_lalu_sukses_atau_menyerah():
+    lama = {}
+    jawaban = [Resp(503, None, text="no content"), Resp(503, None, text="no content"),
+               Resp(200, {"token": "TKN-OK"})]
+    jeda = []
+    _pasang_sesi(lama, _SesiPalsu(post=lambda *a, **k: jawaban.pop(0)))
+    try:
+        token = jb.login("a@b.com", "x", tidur=jeda.append)
+    finally:
+        _lepas_sesi(lama)
+    assert token == "TKN-OK" and jeda == [5, 10], (token, jeda)
+    # 503 terus-menerus: berhenti di MAKS_COBA_LOGIN_GATEWAY lalu JubelioError seperti dulu
+    panggilan = []
+    _pasang_sesi(lama, _SesiPalsu(post=lambda *a, **k: panggilan.append(1) or Resp(503, None, text="no content")))
+    try:
+        try:
+            jb.login("a@b.com", "x", tidur=lambda s: None)
+        except jb.JubelioError as e:
+            assert "503" in str(e), e
+        else:
+            raise AssertionError("seharusnya JubelioError")
+    finally:
+        _lepas_sesi(lama)
+    assert len(panggilan) == jb.MAKS_COBA_LOGIN_GATEWAY, panggilan
+    print("  login: HTTP 503 diulang dengan jeda 5/10 dtk; tetap 503 setelah batas -> JubelioError")
+
+
 def uji_login_sukses_tapi_token_kosong():
     lama = {}
     _pasang_sesi(lama, _SesiPalsu(post=lambda *a, **k: Resp(200, {})))

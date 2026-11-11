@@ -428,9 +428,19 @@ class DokumenMacet(ProsesError):
 
 
 # ============================================================== koneksi
+# Login ulang otomatis saat Jubelio membalas HTTP 401 di tengah proses (insiden 2026-11-11: "Invalid
+# credentials" ~11 menit setelah login menghentikan 1 picklist). Diisi main.login() (tanpa itu, 401 dikembalikan
+# apa adanya seperti dulu). Maks MAKS_LOGIN_ULANG per Klien supaya tidak berputar kalau kredensial memang salah.
+MAKS_LOGIN_ULANG = 3
+
+
 class Klien:
+    login_ulang = None          # callable() -> token baru; lihat main.login()
+
     def __init__(self, token: str, sesi=None, tidur=time.sleep):
         self.token = token
+        self._lock_login = threading.Lock()
+        self._jumlah_login_ulang = 0
         self.sesi = sesi or requests.Session()
         self.tidur = tidur
         self.cookie = {"JB_OMNI_ACCESS_TOKEN": token}
@@ -451,6 +461,34 @@ class Klien:
             raise ProsesError(f"{apa} gagal (HTTP {r.status_code}): {jubelio._pesan(r)}")
         return r.json()
 
+    def _pulihkan_token(self, kw: dict) -> bool:
+        """Dipanggil saat HTTP 401: login ulang (sekali per token, aman dari banyak worker bersamaan) lalu
+        ganti token di header/cookie `kw` supaya request bisa diulang. False kalau tidak bisa pulih."""
+        token_lama = ((kw.get("headers") or {}).get("authorization")
+                      or (kw.get("cookies") or {}).get("JB_OMNI_ACCESS_TOKEN"))
+        if not token_lama or Klien.login_ulang is None:
+            return False
+        with self._lock_login:
+            if self.token == token_lama:        # belum diperbarui worker lain
+                if self._jumlah_login_ulang >= MAKS_LOGIN_ULANG:
+                    return False
+                self._jumlah_login_ulang += 1
+                try:
+                    baru = Klien.login_ulang()
+                except Exception as e:      # noqa: BLE001 - kembali ke perilaku lama (401 dilaporkan)
+                    log.warning("  Login ulang setelah HTTP 401 gagal: %s", e)
+                    return False
+                log.warning("  HTTP 401 (token kedaluwarsa/ditolak) -> login ulang (%d/%d)",
+                            self._jumlah_login_ulang, MAKS_LOGIN_ULANG)
+                self.token = baru
+                self.cookie = {"JB_OMNI_ACCESS_TOKEN": baru}
+            baru = self.token
+        if "headers" in kw and "authorization" in (kw["headers"] or {}):
+            kw["headers"] = {**kw["headers"], "authorization": baru}
+        if "cookies" in kw and kw["cookies"]:
+            kw["cookies"] = {**kw["cookies"], "JB_OMNI_ACCESS_TOKEN": baru}
+        return True
+
     def _kirim(self, fn, *a, ulang_gateway: bool = False, **kw):
         """Panggil `fn` (sesi.get/sesi.post), ulangi kalau koneksi putus di tengah jalan
         (mis. ConnectionError/RemoteDisconnected, Timeout) - lihat MAKS_COBA_KONEKSI - atau
@@ -466,6 +504,8 @@ class Klien:
                            coba, MAKS_COBA_KONEKSI, e, JEDA_COBA_KONEKSI_S)
                 self.tidur(JEDA_COBA_KONEKSI_S)
                 continue
+            if r.status_code == 401 and self._pulihkan_token(kw):
+                r = fn(*a, **kw)
             if r.status_code == 429:
                 return self._kirim_ulang_429(fn, a, kw, r)
             if ulang_gateway and r.status_code in KODE_GATEWAY_SEMENTARA and coba < MAKS_COBA_KONEKSI:
@@ -1300,27 +1340,84 @@ def _komposisi_bundle(k: Klien, item_id: int) -> list[dict]:
     return hasil
 
 
-def _grup_bundle_live(k: Klien, sku: str, klasifikasi) -> str | None:
-    """Resolusi 1 SKU bundle -> key (grup rak/lantai, lewat `klasifikasi(rack_no) -> key|None`)
-    lewat master data Jubelio: cari item SKU itu, ambil komponennya (_komposisi_bundle()),
-    abaikan komponen berawalan AWALAN_KOMPONEN_DIABAIKAN (TL - sama aturan dengan
-    sku_spesial._klasifikasi_per_pesanan()) kalau ada komponen lain, lalu klasifikasikan
-    `rack_no` tiap komponen yang tersisa. None kalau SKU itu bukan bundle, item/komponennya
-    tidak ketemu, komponen tersebar >1 key beda (ambigu), atau panggilan API gagal - ini
-    fallback TAMBAHAN, tidak boleh menghentikan proses reguler kalau API bermasalah."""
+# Cache rack_no komponen SKU bundle (sku -> (epoch, [rack_no] | None; None = bukan bundle)). Hasil resolusi
+# BUKAN per klasifikasi, jadi grup_rak_bundle_live() & lantai_bundle_live() berbagi satu pencarian per SKU
+# (dulu masing-masing mengulang 3+ GET per SKU - insiden 2026-11-11: celah 3-4 menit tanpa log). Disimpan di
+# memori `Klien` dan (kalau main.py mengisi FILE_CACHE_RAK_BUNDLE) di file, supaya langkah/proses berikutnya
+# dalam TIPE yang sama tidak mengulang; rak master jarang berubah, jadi umurnya pendek saja.
+FILE_CACHE_RAK_BUNDLE: Path | None = None
+UMUR_CACHE_RAK_BUNDLE_S = 1800
+_lock_cache_bundle = threading.Lock()
+
+
+def _cache_bundle(k: Klien) -> dict:
+    return k.__dict__.setdefault("_cache_rak_bundle", {})
+
+
+def _muat_cache_bundle_file(k: Klien) -> None:
+    if FILE_CACHE_RAK_BUNDLE is None:
+        return
     try:
-        item = _item_variasi(k, sku)
-        if not item or not item.get("is_bundle"):
-            return None
+        data = json.loads(FILE_CACHE_RAK_BUNDLE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    sekarang, cache = time.time(), _cache_bundle(k)
+    for sku, v in (data if isinstance(data, dict) else {}).items():
+        try:
+            if sekarang - float(v["t"]) < UMUR_CACHE_RAK_BUNDLE_S:
+                cache.setdefault(sku, (float(v["t"]), v["rak"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+
+
+def _simpan_cache_bundle_file(k: Klien) -> None:
+    if FILE_CACHE_RAK_BUNDLE is None:
+        return
+    sekarang = time.time()
+    data = {s: {"t": t, "rak": r} for s, (t, r) in _cache_bundle(k).items()
+            if sekarang - t < UMUR_CACHE_RAK_BUNDLE_S}
+    sementara = FILE_CACHE_RAK_BUNDLE.with_name(f"{FILE_CACHE_RAK_BUNDLE.name}.{threading.get_ident()}.tmp")
+    try:
+        FILE_CACHE_RAK_BUNDLE.parent.mkdir(parents=True, exist_ok=True)
+        sementara.write_text(json.dumps(data), encoding="utf-8")
+        sementara.replace(FILE_CACHE_RAK_BUNDLE)
+    except OSError as e:        # hanya optimasi
+        log.warning("  Cache rak bundle tidak tersimpan (diabaikan): %s", e)
+
+
+def _rak_komponen_bundle(k: Klien, sku: str) -> list | None:
+    """`rack_no` komponen SKU bundle (komponen berawalan AWALAN_KOMPONEN_DIABAIKAN - TL - diabaikan kalau ada
+    komponen lain, sama aturan dengan sku_spesial._klasifikasi_per_pesanan()); None kalau SKU itu bukan bundle
+    atau tidak ditemukan. Melempar exception kalau API gagal (tidak dicache). Dicache per SKU."""
+    cache, kunci = _cache_bundle(k), sku.upper()
+    if kunci in cache:
+        return cache[kunci][1]
+    item = _item_variasi(k, sku)
+    rak = None
+    if item and item.get("is_bundle"):
         komponen = _komposisi_bundle(k, item["item_id"])
         tanpa_tl = [c for c in komponen if not str(c.get("item_code", "")).upper()
-                   .startswith(AWALAN_KOMPONEN_DIABAIKAN)]
-        kunci = set()
+                    .startswith(AWALAN_KOMPONEN_DIABAIKAN)]
+        rak = []
         for c in (tanpa_tl or komponen):
             comp = _item_variasi(k, str(c.get("item_code", "")))
-            kk = klasifikasi(comp.get("rack_no")) if comp else None
-            if kk:
-                kunci.add(kk)
+            rak.append(comp.get("rack_no") if comp else None)
+    with _lock_cache_bundle:
+        cache[kunci] = (time.time(), rak)
+    return rak
+
+
+def _grup_bundle_live(k: Klien, sku: str, klasifikasi) -> str | None:
+    """Resolusi 1 SKU bundle -> key (grup rak/lantai, lewat `klasifikasi(rack_no) -> key|None`)
+    lewat master data Jubelio (_rak_komponen_bundle()): klasifikasikan `rack_no` tiap komponen yang
+    tersisa. None kalau SKU itu bukan bundle, item/komponennya tidak ketemu, komponen tersebar >1 key
+    beda (ambigu), atau panggilan API gagal - ini fallback TAMBAHAN, tidak boleh menghentikan proses
+    reguler kalau API bermasalah."""
+    try:
+        rak = _rak_komponen_bundle(k, sku)
+        if rak is None:
+            return None
+        kunci = {kk for kk in (klasifikasi(r) for r in rak) if kk}
         return next(iter(kunci)) if len(kunci) == 1 else None
     except Exception as e:      # noqa: BLE001 - fallback tambahan, jangan gagalkan proses reguler
         log.warning("  Gagal resolusi rak bundle live utk SKU %s: %s", sku, e)
@@ -1344,14 +1441,16 @@ def _lantai_rak(rak, lantai_list: list[str]) -> str | None:
 def _rak_bundle_live_per_pesanan(k: Klien, sku_per_pesanan: dict[str, str], klasifikasi) -> dict[str, str]:
     """Bungkus _grup_bundle_live() per pesanan, DIKACHE per SKU (bukan per pesanan) supaya 1
     picklist dengan banyak pesanan SKU bundle yang sama cukup query live sekali."""
-    cache: dict[str, str | None] = {}
-    hasil = {}
-    for no, sku in sku_per_pesanan.items():
-        if sku not in cache:
-            cache[sku] = _grup_bundle_live(k, sku, klasifikasi)
-        if cache[sku]:
-            hasil[no] = cache[sku]
-    return hasil
+    skus = list(dict.fromkeys(sku_per_pesanan.values()))
+    _muat_cache_bundle_file(k)
+    # SKU unik diresolusi BERSAMAAN (tiap SKU 3+ GET berurutan); gagal = None, tidak melempar
+    if len(skus) > 1:
+        with ThreadPoolExecutor(max_workers=min(MAKS_WORKER_PARALEL, len(skus))) as ex:
+            cache = dict(zip(skus, ex.map(lambda s: _grup_bundle_live(k, s, klasifikasi), skus)))
+    else:
+        cache = {s: _grup_bundle_live(k, s, klasifikasi) for s in skus}
+    _simpan_cache_bundle_file(k)
+    return {no: cache[sku] for no, sku in sku_per_pesanan.items() if cache[sku]}
 
 
 def grup_rak_bundle_live(k: Klien, sku_per_pesanan: dict[str, str],
@@ -2566,6 +2665,36 @@ def proses(k: Klien, resi_per_sku: dict[str, list[str]], folder_label: Path,
             if prefetch and s not in masa_depan:
                 masa_depan[s] = prefetch.submit(cari_pesanan, k, s, kurir, batas)
 
+    def _lanjutkan(t: tuple) -> tuple:
+        idx, mulai, pid, pno, jumlah, sku, nomor_terlompat = t
+        baris = {"Waktu": datetime.now().strftime("%d-%m-%Y %H:%M"), "SKU": sku,
+                 "No Picklist": pno, "Total Pesanan": jumlah}
+        tag = _tag_spesial(kurir)
+        try:
+            baris = lanjutkan_picklist(k, pid, pno, jumlah, sku, folder_label, tag=tag)
+        except Exception as e:     # noqa: BLE001 - satu SKU gagal, SKU lain tetap jalan
+            log.exception("  TERHENTI di %s: %s", pno, e)
+            baris["Catatan"] = (f"TERHENTI: {e}. Lanjutkan: "
+                                f"{perintah_lanjut(pno, folder_label, sku, tag=tag)}")
+            peringatan_gagal.catat_terhenti(pno, sku, folder_label, str(e), tag=tag)
+        return idx, mulai, nomor_terlompat, baris
+
+    def _pasca(res: tuple) -> None:
+        idx, mulai, nomor_terlompat, baris = res
+        rak = hasil[idx]["Rak"]
+        detik = time.monotonic() - mulai
+        baris.update({"Rak": rak, "detik": detik, "Durasi": durasi(detik)})
+        catat_riwayat(file_riwayat, baris)
+        rekap_master_excel.catat(folder_label, baris, nomor_terlompat)
+        log.info("  Selesai SKU %s dalam %s", baris["SKU"], baris["Durasi"])
+        hasil[idx] = baris
+        hasil[idx].pop("mulai", None)
+
+    # Langkah 3-6 tiap picklist DIKIRIM ke pool begitu picklist-nya dibuat (pembuatan tetap serial di
+    # sini), bukan menunggu semua SKU selesai dibuat dulu - insiden 2026-11-11: 32-115 picklist dibuat
+    # berurutan baru resi/PDF-nya mulai, jadi waktu tunggu tidak tumpang tindih dengan pembuatan.
+    g = gelombang or Gelombang()
+
     for n, (sku, resi) in enumerate(resi_per_sku.items(), 1):
         mulai = time.monotonic()
         _prefetch_awal(n - 1)
@@ -2604,37 +2733,10 @@ def proses(k: Klien, resi_per_sku: dict[str, list[str]], folder_label: Path,
             peringatan_gagal.catat_dibuat(pno, sku, folder_label, tag=_tag_spesial(kurir))
             log.info("  Picklist %s dibuat, %d pesanan - lanjut diproses paralel", pno, len(ids))
             tugas.append((idx, mulai, pid, pno, len(ids), sku, nomor_terlompat))
+            g.kirim(lambda t=tugas[-1]: _lanjutkan(t), _pasca)
 
     if prefetch:
         prefetch.shutdown(wait=False, cancel_futures=True)
-
-    def _lanjutkan(t: tuple) -> tuple:
-        idx, mulai, pid, pno, jumlah, sku, nomor_terlompat = t
-        baris = {"Waktu": datetime.now().strftime("%d-%m-%Y %H:%M"), "SKU": sku,
-                 "No Picklist": pno, "Total Pesanan": jumlah}
-        tag = _tag_spesial(kurir)
-        try:
-            baris = lanjutkan_picklist(k, pid, pno, jumlah, sku, folder_label, tag=tag)
-        except Exception as e:     # noqa: BLE001 - satu SKU gagal, SKU lain tetap jalan
-            log.exception("  TERHENTI di %s: %s", pno, e)
-            baris["Catatan"] = (f"TERHENTI: {e}. Lanjutkan: "
-                                f"{perintah_lanjut(pno, folder_label, sku, tag=tag)}")
-            peringatan_gagal.catat_terhenti(pno, sku, folder_label, str(e), tag=tag)
-        return idx, mulai, nomor_terlompat, baris
-
-    g = gelombang or Gelombang()
-    for t in tugas:
-        def _pasca(res: tuple) -> None:
-            idx, mulai, nomor_terlompat, baris = res
-            rak = hasil[idx]["Rak"]
-            detik = time.monotonic() - mulai
-            baris.update({"Rak": rak, "detik": detik, "Durasi": durasi(detik)})
-            catat_riwayat(file_riwayat, baris)
-            rekap_master_excel.catat(folder_label, baris, nomor_terlompat)
-            log.info("  Selesai SKU %s dalam %s", baris["SKU"], baris["Durasi"])
-            hasil[idx] = baris
-            hasil[idx].pop("mulai", None)
-        g.kirim(lambda t=t: _lanjutkan(t), _pasca)
     if gelombang is None:
         g.tunggu()
 

@@ -2778,6 +2778,124 @@ def uji_proses_prefetch_pencarian_pesanan_picklist_tetap_serial_berurutan():
           "berurutan; prefetch gagal -> pencarian normal")
 
 
+def uji_proses_langkah_3_6_mulai_begitu_picklist_dibuat_bukan_setelah_semua_dibuat():
+    # insiden 2026-11-11: tugas baru dikirim ke Gelombang SETELAH semua picklist dibuat -> tunggu resi/PDF
+    # tidak tumpang tindih dengan pembuatan. Sekarang picklist ke-1 sudah dilanjutkan sebelum ke-3 dibuat.
+    import time
+
+    asli = (pl.buat_picklist, pl.lanjutkan_picklist, pl.catat_riwayat, pl.rekap_master_excel.catat,
+            pl.peringatan_picklist.ambil_nomor_hilang, pl.peringatan_gagal.catat_dibuat)
+    peristiwa = []
+
+    def buat(k, sku, resi, kurir=None, batas=None, pesanan_awal=None):
+        time.sleep(0.3)
+        peristiwa.append(f"buat{sku}")
+        pakai = [{"salesorder_no": f"{sku}{i}", "salesorder_id": i} for i in range(1, 4)]
+        return len(peristiwa), f"PICK-{sku}", [1, 2, 3], pakai
+
+    def lanjut(k, pid, pno, jumlah, sku, folder, **kw):
+        peristiwa.append(f"lanjut{sku}")
+        return {"Waktu": "x", "SKU": sku, "No Picklist": pno, "Total Pesanan": jumlah, "Resi Keluar": jumlah,
+                "File Label": "", "Catatan": ""}
+
+    pl.buat_picklist, pl.lanjutkan_picklist = buat, lanjut
+    pl.catat_riwayat = lambda f, b: None
+    pl.rekap_master_excel.catat = lambda *a, **kw: None
+    pl.peringatan_picklist.ambil_nomor_hilang = lambda: []
+    pl.peringatan_gagal.catat_dibuat = lambda *a, **kw: None
+    try:
+        hasil = pl.proses(None, {s: [f"{s}1", f"{s}2", f"{s}3"] for s in "ABC"}, Path("sesi"), Path("r.xlsx"))
+    finally:
+        (pl.buat_picklist, pl.lanjutkan_picklist, pl.catat_riwayat, pl.rekap_master_excel.catat,
+         pl.peringatan_picklist.ambil_nomor_hilang, pl.peringatan_gagal.catat_dibuat) = asli
+    assert peristiwa.index("lanjutA") < peristiwa.index("buatC"), peristiwa
+    assert [h["SKU"] for h in hasil] == list("ABC") and all(h["No Picklist"] for h in hasil), hasil
+    print("  proses: langkah 3-6 picklist ke-1 jalan selagi picklist berikutnya masih dibuat (tumpang tindih)")
+
+
+def uji_klien_http_401_login_ulang_lalu_ulangi_request_dengan_token_baru():
+    class Sesi:
+        def __init__(self):
+            self.token_dipakai = []
+
+        def get(self, url, params=None, headers=None, timeout=None, cookies=None):
+            self.token_dipakai.append((headers or {}).get("authorization"))
+            if headers["authorization"] == "LAMA":
+                return Resp(401, {"message": "Invalid credentials"})
+            return Resp(data={"ok": 1})
+
+    asli, panggilan = pl.Klien.login_ulang, []
+    pl.Klien.login_ulang = staticmethod(lambda: panggilan.append(1) or "BARU")
+    try:
+        sesi = Sesi()
+        k = pl.Klien("LAMA", sesi=sesi, tidur=lambda s: None)
+        assert k.get("x") == {"ok": 1}
+        assert sesi.token_dipakai == ["LAMA", "BARU"] and k.token == "BARU" and k.cookie["JB_OMNI_ACCESS_TOKEN"] == "BARU"
+        assert k.get("y") == {"ok": 1} and panggilan == [1], "request berikutnya langsung pakai token baru"
+        # login ulang gagal / tidak dipasang -> 401 dilaporkan seperti dulu
+        pl.Klien.login_ulang = staticmethod(lambda: (_ for _ in ()).throw(RuntimeError("503")))
+        k2 = pl.Klien("LAMA", sesi=Sesi(), tidur=lambda s: None)
+        try:
+            k2.get("x")
+        except pl.ProsesError as e:
+            assert "401" in str(e), e
+        else:
+            raise AssertionError("seharusnya ProsesError 401")
+        pl.Klien.login_ulang = None
+        k3 = pl.Klien("LAMA", sesi=Sesi(), tidur=lambda s: None)
+        try:
+            k3.get("x")
+        except pl.ProsesError as e:
+            assert "401" in str(e), e
+        else:
+            raise AssertionError("seharusnya ProsesError 401")
+    finally:
+        pl.Klien.login_ulang = asli
+    print("  Klien: HTTP 401 -> login ulang sekali, request diulang dengan token baru; gagal/tanpa login ulang -> 401 apa adanya")
+
+
+def uji_bundle_live_grup_dan_lantai_berbagi_satu_pencarian_per_sku():
+    # insiden 2026-11-11: grup & lantai masing-masing mengulang semua GET per SKU bundle (celah 3-4 menit)
+    items = {"T01-PTAA-77": _ITEM_PTAA77, "T01-PTAA-47": _ITEM_PTAA47, "TL003": _ITEM_TL003}
+    j = JubelioPalsuBundleLive(items, {1: _KOMPOSISI_PTAA77})
+    k = pl.Klien("TKN", sesi=j, tidur=lambda s: None)
+    sku_per_pesanan = {"SO-1": "T01-PTAA-77"}
+    assert pl.grup_rak_bundle_live(k, sku_per_pesanan, pl.GRUP_RAK) == {"SO-1": "1B"}
+    sesudah_grup = len(j.log)
+    assert pl.lantai_bundle_live(k, sku_per_pesanan, pl.LANTAI_RAK) == {"SO-1": "1"}
+    assert len(j.log) == sesudah_grup, "lantai memakai cache hasil grup, tanpa GET baru"
+    print("  bundle live: grup & lantai berbagi 1 pencarian per SKU (tanpa GET ganda)")
+
+
+def uji_bundle_live_banyak_sku_paralel_hasil_benar_dan_cache_file():
+    import tempfile
+
+    sku = {f"T01-PTAA-{n}": n for n in (77, 78, 79)}
+    items = {"T01-PTAA-47": _ITEM_PTAA47, "TL003": _ITEM_TL003}
+    komposisi = {}
+    for kode, n in sku.items():
+        items[kode] = {"item_id": 100 + n, "item_code": kode, "is_bundle": True, "rack_no": None}
+        komposisi[100 + n] = _KOMPOSISI_PTAA77
+    j = JubelioPalsuBundleLive(items, komposisi)
+    k = pl.Klien("TKN", sesi=j, tidur=lambda s: None)
+    sku_per_pesanan = {f"SO-{n}": kode for kode, n in sku.items()}
+    asli = pl.FILE_CACHE_RAK_BUNDLE
+    with tempfile.TemporaryDirectory() as d:
+        pl.FILE_CACHE_RAK_BUNDLE = Path(d) / "cache.json"
+        try:
+            hasil = pl.grup_rak_bundle_live(k, sku_per_pesanan, pl.GRUP_RAK)
+            assert hasil == {f"SO-{n}": "1B" for n in sku.values()}, hasil
+            assert pl.FILE_CACHE_RAK_BUNDLE.is_file()
+            # proses baru (Klien baru) membaca cache file -> tanpa GET sama sekali
+            j2 = JubelioPalsuBundleLive(items, komposisi)
+            k2 = pl.Klien("TKN", sesi=j2, tidur=lambda s: None)
+            assert pl.grup_rak_bundle_live(k2, sku_per_pesanan, pl.GRUP_RAK) == hasil
+            assert j2.log == [], j2.log
+        finally:
+            pl.FILE_CACHE_RAK_BUNDLE = asli
+    print("  bundle live: banyak SKU diresolusi paralel, hasil benar; cache file dipakai proses berikutnya")
+
+
 JEDA_RESI = pl.JEDA_RESI_S
 
 def uji_jnt_ndd_event_dipisah_dari_jnt_lain():

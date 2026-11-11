@@ -146,11 +146,25 @@ def _header(token: str | None = None) -> dict:
     return h
 
 
-def login(email: str, password: str, timeout: int = 60) -> str:
+# Login yang dijawab gateway 502/503/504 (insiden 2026-11-11: "Login gagal (HTTP 503): no content" menggagalkan
+# satu langkah penuh) diulang dulu beberapa kali - login aman diulang (tidak mengubah data).
+MAKS_COBA_LOGIN_GATEWAY = 4
+JEDA_COBA_LOGIN_GATEWAY_S = 5
+KODE_GATEWAY_LOGIN = (502, 503, 504)
+
+
+def login(email: str, password: str, timeout: int = 60, tidur=time.sleep) -> str:
     body = {"email": email, "password": password,
             "fid": os.environ.get("JUBELIO_FID", FID_DEFAULT)}
-    r = _kirim_dengan_retry429(_sesi().post, URL_LOGIN, json=body, timeout=timeout,
-                               headers={**_header(), **HEADER_LOGIN_TAMBAHAN})
+    for coba in range(1, MAKS_COBA_LOGIN_GATEWAY + 1):
+        r = _kirim_dengan_retry429(_sesi().post, URL_LOGIN, json=body, timeout=timeout,
+                                   headers={**_header(), **HEADER_LOGIN_TAMBAHAN})
+        if r.status_code not in KODE_GATEWAY_LOGIN or coba == MAKS_COBA_LOGIN_GATEWAY:
+            break
+        jeda = JEDA_COBA_LOGIN_GATEWAY_S * coba
+        log.warning("Login dijawab HTTP %d (percobaan %d/%d) -> ulangi %d detik lagi",
+                    r.status_code, coba, MAKS_COBA_LOGIN_GATEWAY, jeda)
+        tidur(jeda)
     if r.status_code != 200:
         raise JubelioError(f"Login gagal (HTTP {r.status_code}): {_pesan(r)}")
     token = r.json().get("token")
