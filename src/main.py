@@ -121,6 +121,7 @@ import peringatan_picklist
 import peringatan_resi
 import peringatan_sisa
 import rekap_master_excel
+import resi_dilepas
 import serah_terima
 import snapshot_siap_proses
 import transfer_stok
@@ -429,6 +430,7 @@ def main() -> int:
     peringatan_resi.atur_folder(FOLDER_LOG)
     peringatan_gagal.atur_folder(FOLDER_LOG)
     peringatan_sisa.atur_folder(FOLDER_LOG)
+    resi_dilepas.atur_folder(FOLDER_LOG)
     serah_terima.atur_folder(FOLDER_LOG)
     peringatan_gagal.cetak(peringatan_gagal.pesan_yatim(),
                            "PERHATIAN: PICKLIST YATIM (PROSES SEBELUMNYA MATI MENDADAK)")
@@ -778,6 +780,8 @@ def proses_label_sku(log: logging.Logger, token: str, df, tabel, ringkasan: dict
             hasil = proses_label.proses(k, resi_per_sku, FOLDER_LABEL_SESI, FILE_RIWAYAT,
                                         rak_per_sku, args.kurir, batas, gelombang=gelombang,
                                         dilepas=dilepas)
+            # proses --reguler TERPISAH (langkah menu) tidak tahu pesanan mana yang dilepas: simpan
+            resi_dilepas.catat(dilepas)
         else:
             log.info("Tidak ada SKU spesial untuk diproses")
 
@@ -945,8 +949,13 @@ def reguler_picklist(log: logging.Logger, args) -> int:
     df, nilai = muat_data_excel(log, args, token)
     _, ringkasan = hitung_sku_spesial(df, nilai, kurir_hitung(args))
     resi_spesial_semua = {no for daftar in ringkasan["resi_per_sku"].values() for no in daftar}
+    dilepas = resi_dilepas.baca() & resi_spesial_semua
+    resi_spesial_semua -= dilepas      # ditolak dari picklist spesial (mis. bundle bukan PTAA) -> reguler
     log.info("%d resi SKU spesial hari ini (dikeluarkan dari picklist reguler)",
              len(resi_spesial_semua))
+    if dilepas:
+        log.info("%d pesanan SKU spesial yang dilepas dari picklist spesial hari ini dikembalikan ke "
+                 "reguler", len(dilepas))
     # Fallback khusus SKU bundling utk picklist 1qty reguler (lihat proses_reguler()):
     # live API Jubelio selalu melaporkan location_id -1/virtual utk item bundle, padahal kolom
     # Rak di Excel ini tetap berisi rak fisik asli komponennya (ditemukan 03-10-2026).

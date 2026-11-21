@@ -4,6 +4,7 @@ lewat test_proses_label.py & test_sku_spesial.py untuk bagian yang dipanggilnya)
 Jalankan:  .venv\\Scripts\\python tests\\test_main.py
 """
 import json
+import logging
 import time
 import os
 import sys
@@ -863,6 +864,72 @@ def uji_bersihkan_laporan_lama_hanya_file_lebih_tua_dari_masa_simpan():
         assert n == 2 and not lama1.exists() and not lama2.exists(), n
         assert batas.exists() and baru.exists() and sub.exists()
     print("  laporan lama: hapus yang < 00:00 dua hari lalu, hari ini & 2 hari sebelumnya & subfolder aman")
+
+
+def uji_resi_dilepas_catat_baca_gabung_ganti_hari_dan_file_rusak():
+    import resi_dilepas as rd
+
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        rd.atur_folder(folder)
+        assert rd.baca("2026-11-20") == set()                   # file belum ada
+        rd.catat({"TT-1", "TT-2"}, "2026-11-20")
+        rd.catat({"TT-2", "TT-3"}, "2026-11-20")                # run berikutnya digabung
+        assert rd.baca("2026-11-20") == {"TT-1", "TT-2", "TT-3"}
+        rd.catat(set(), "2026-11-20")                           # kosong: tidak menulis apa pun
+        rd.catat({"TT-9"}, "2026-11-21")                        # ganti hari: tanggal lama dibuang
+        assert rd.baca("2026-11-20") == set() and rd.baca("2026-11-21") == {"TT-9"}
+        (folder / "resi_dilepas.json").write_text("{rusak", encoding="utf-8")
+        assert rd.baca("2026-11-21") == set()                   # rusak = kosong, tidak error
+        rd.catat({"TT-5"}, "2026-11-21")                        # dan bisa ditimpa lagi
+        assert rd.baca("2026-11-21") == {"TT-5"}
+        assert not list(folder.glob("*.tmp"))
+        rd.atur_folder(None)
+        rd.catat({"TT-1"}); assert rd.baca() == set()           # tanpa folder (test) tidak menulis
+    print("  resi dilepas: gabung antar run, ganti hari, file rusak/hilang aman")
+
+
+def uji_reguler_mengembalikan_pesanan_yang_dilepas_dari_spesial():
+    """Insiden 19-21/11/2026: --reguler (proses terpisah) membuang SEMUA resi spesial dari Excel,
+    termasuk bundle bukan-PTAA yang ditolak spesial -> menggantung di Siap Proses."""
+    import types
+    import resi_dilepas as rd
+
+    ringkasan = {"resi_per_sku": {"BD-MX-5054-3": ["TT-A", "TT-B", "TT-C"], "SKU-OK": ["SP-1", "SP-2", "SP-3"]}}
+    tertangkap = {}
+    args = types.SimpleNamespace(excel=None, sku=None, label=False, tanpa_reguler=False, reguler=True,
+                                 kurir=None, bagian=None, jalankan=False)
+    with tempfile.TemporaryDirectory() as tmp:
+        rd.atur_folder(Path(tmp))
+        patches = [
+            mock.patch.object(m, "login", lambda log: "token"),
+            mock.patch.object(m, "pracek_lewati", lambda k, a: None),
+            mock.patch.object(m, "_klien_pracek", lambda t: None),
+            mock.patch.object(m, "muat_data_excel", lambda log, a, t: (None, None)),
+            mock.patch.object(m, "hitung_sku_spesial", lambda df, nilai, kh: (None, ringkasan)),
+            mock.patch.object(m, "rak_dominan_per_sku", lambda df: {}),
+            mock.patch.object(m, "grup_rak_per_pesanan", lambda *a: {}),
+            mock.patch.object(m, "lantai_per_pesanan", lambda *a: {}),
+            mock.patch.object(m, "_lengkapi_fallback_bundle", lambda k, df, g, l: (g, l)),
+            mock.patch("proses_label.Klien", lambda token: object()),
+            mock.patch("proses_label.rencana_reguler",
+                       lambda k, resi, *a, **kw: tertangkap.__setitem__("resi", set(resi))),
+        ]
+        for p in patches:
+            p.start()
+        try:
+            # sebelum ada catatan: perilaku lama (semua resi spesial dikeluarkan dari reguler)
+            m.reguler_picklist(logging.getLogger("uji"), args)
+            assert tertangkap["resi"] == {"TT-A", "TT-B", "TT-C", "SP-1", "SP-2", "SP-3"}, tertangkap
+            # --label menyimpan bundle yang dilepas -> reguler tidak lagi mengeluarkannya
+            rd.catat({"TT-A", "TT-B", "TT-C", "TIDAK-ADA-DI-EXCEL"})
+            m.reguler_picklist(logging.getLogger("uji"), args)
+            assert tertangkap["resi"] == {"SP-1", "SP-2", "SP-3"}, tertangkap
+        finally:
+            for p in patches:
+                p.stop()
+            rd.atur_folder(None)
+    print("  reguler: pesanan bundle yang dilepas dari spesial kembali masuk picklist reguler")
 
 
 if __name__ == "__main__":
