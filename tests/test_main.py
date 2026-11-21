@@ -155,6 +155,38 @@ def uji_sesi_valid_untuk_opsi_lanjut():
     print("  --sesi: hanya menerima pola folder sesi YYYY-MM-DD/N")
 
 
+def uji_rentang_laporan_iresis_dari_sampai():
+    import argparse
+    from datetime import date
+    from types import SimpleNamespace as NS
+    hari_ini = date(2026, 11, 21)
+    # tanpa --dari: N hari terakhir seperti dulu (faktur 2, pesanan 4)
+    a = NS(hari=2, hari_pesanan=4, dari=None, sampai=None)
+    assert m.rentang_laporan_iresis(a, hari_ini) == (date(2026, 11, 20), date(2026, 11, 18), hari_ini)
+    # --dari/--sampai: kedua laporan memakai rentang yang sama
+    a = NS(hari=2, hari_pesanan=4, dari=date(2026, 10, 1), sampai=date(2026, 10, 31))
+    assert m.rentang_laporan_iresis(a, hari_ini) == (date(2026, 10, 1), date(2026, 10, 1), date(2026, 10, 31))
+    # --sampai bawaan = hari ini
+    a = NS(hari=2, hari_pesanan=4, dari=date(2026, 11, 1), sampai=None)
+    assert m.rentang_laporan_iresis(a, hari_ini) == (date(2026, 11, 1), date(2026, 11, 1), hari_ini)
+    for salah in (NS(hari=2, dari=None, sampai=date(2026, 10, 31)),                  # sampai tanpa dari
+                  NS(hari=2, dari=date(2026, 10, 31), sampai=date(2026, 10, 1)),     # terbalik
+                  NS(hari=2, dari=date(2026, 11, 1), sampai=date(2026, 12, 1))):     # masa depan
+        try:
+            m.rentang_laporan_iresis(salah, hari_ini)
+        except ValueError:
+            continue
+        raise AssertionError(f"rentang {salah} seharusnya ditolak")
+    assert m._tanggal_valid("2026-10-01") == date(2026, 10, 1)
+    for salah in ("1/10/2026", "2026-13-01", "x"):
+        try:
+            m._tanggal_valid(salah)
+        except argparse.ArgumentTypeError:
+            continue
+        raise AssertionError(f"tanggal {salah!r} seharusnya ditolak")
+    print("  --dari/--sampai: rentang tetap dipakai kedua laporan; salah format/terbalik/masa depan ditolak")
+
+
 def uji_peringatan_picklist_terlompat():
     import peringatan_picklist as pp
     with tempfile.TemporaryDirectory() as tmp:

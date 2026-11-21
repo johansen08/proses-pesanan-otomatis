@@ -99,6 +99,7 @@ atau flag terpisah.
 Upload faktur ke IRESIS (iresis.py; dulu manual setelah proses pesanan selesai):
     python src/main.py --upload-iresis                   # MODE UJI: hanya unduh faktur
     python src/main.py --upload-iresis --jalankan [--hari 2] [--hari-pesanan 4]
+    python src/main.py --upload-iresis --jalankan --dari 2026-10-01 [--sampai 2026-10-31]   # rentang tetap
 (mengunggah 2 file berurutan: faktur N hari, lalu pesanan N hari)
 """
 import argparse
@@ -168,6 +169,33 @@ def _sesi_valid(teks: str) -> str:
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}/\d+(-PEMULIHAN)?", teks):
         raise argparse.ArgumentTypeError(f"format sesi harus YYYY-MM-DD/N, bukan {teks!r}")
     return teks
+
+
+def _tanggal_valid(teks: str):
+    """Validasi --dari/--sampai: tanggal `YYYY-MM-DD`."""
+    try:
+        return datetime.strptime(teks.strip(), "%Y-%m-%d").date()
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"format tanggal harus YYYY-MM-DD, bukan {teks!r}") from None
+
+
+def rentang_laporan_iresis(args, hari_ini) -> tuple:
+    """(dari_faktur, dari_pesanan, sampai) laporan --upload-iresis. Dengan --dari: kedua laporan
+    memakai `--dari`..`--sampai` (bawaan hari ini); tanpa itu: N hari terakhir (--hari/--hari-pesanan).
+    Melempar ValueError kalau rentang tidak masuk akal."""
+    dari, sampai = getattr(args, "dari", None), getattr(args, "sampai", None)
+    if sampai and not dari:
+        raise ValueError("--sampai harus disertai --dari")
+    if dari:
+        sampai = sampai or hari_ini
+        if dari > sampai:
+            raise ValueError(f"--dari ({dari}) lebih besar dari --sampai ({sampai})")
+        if sampai > hari_ini:
+            raise ValueError(f"--sampai ({sampai}) di masa depan")
+        return dari, dari, sampai
+    hari_pesanan = getattr(args, "hari_pesanan", 4)
+    return (hari_ini - timedelta(days=max(args.hari, 1) - 1),
+            hari_ini - timedelta(days=max(hari_pesanan, 1) - 1), hari_ini)
 
 
 def folder_label_sesi() -> Path:
@@ -524,6 +552,12 @@ def _main() -> int:
                     help="dipakai bersama --upload-iresis: rentang laporan PESANAN N hari "
                         "terakhir termasuk hari ini (bawaan 4 = 3 hari ke belakang + hari ini, "
                         "sesuai sniff 07-10-2026)")
+    ap.add_argument("--dari", metavar="YYYY-MM-DD", type=_tanggal_valid,
+                    help="dipakai bersama --upload-iresis: tanggal AWAL laporan faktur & pesanan "
+                        "(menggantikan --hari/--hari-pesanan; keduanya memakai rentang yang sama)")
+    ap.add_argument("--sampai", metavar="YYYY-MM-DD", type=_tanggal_valid,
+                    help="dipakai bersama --upload-iresis dan --dari: tanggal AKHIR laporan "
+                        "(bawaan hari ini)")
     ap.add_argument("--operator", metavar="NAMA", nargs="?", const="",
                     help="ganti operator aktif (nama harus sudah ada di daftar) lalu selesai; "
                         "tanpa NAMA = tampilkan daftar & operator aktif. Operator ini yang ditulis "
@@ -1166,19 +1200,22 @@ def upload_faktur_iresis(log: logging.Logger, args) -> int:
                            "IRESIS_PASSWORD belum diisi di .env"}], "PERHATIAN: UPLOAD IRESIS GAGAL")
         return 1
     hari_ini = datetime.now().date()
-    laporan = [("Faktur", jubelio.ambil_url_faktur, args.hari, "daftar_penjualan_faktur"),
-               ("Pesanan", jubelio.ambil_url_pesanan, getattr(args, "hari_pesanan", 4),
-                "daftar_penjualan_pesanan")]
+    try:
+        dari_faktur, dari_pesanan, sampai = rentang_laporan_iresis(args, hari_ini)
+    except ValueError as e:
+        log.error("Rentang laporan IRESIS tidak valid: %s", e)
+        return 1
+    laporan = [("Faktur", jubelio.ambil_url_faktur, dari_faktur, "daftar_penjualan_faktur"),
+               ("Pesanan", jubelio.ambil_url_pesanan, dari_pesanan, "daftar_penjualan_pesanan")]
     gagal = False
     upload_ok = False
     token = None
-    for nama, ambil_url, hari, awalan in laporan:
+    for nama, ambil_url, dari, awalan in laporan:
         # tiap laporan berdiri sendiri: gagalnya faktur tidak membatalkan upload pesanan
-        dari = hari_ini - timedelta(days=max(hari, 1) - 1)
         try:
             token = token or login(log)
-            log.info("Meminta URL laporan Daftar Penjualan %s %s s.d. %s", nama, dari, hari_ini)
-            url = ambil_url(token, dari, hari_ini)
+            log.info("Meminta URL laporan Daftar Penjualan %s %s s.d. %s", nama, dari, sampai)
+            url = ambil_url(token, dari, sampai)
             file = jubelio.unduh_excel(token, url, FOLDER_FAKTUR, awalan=awalan)
             log.info("%s diunduh: %s", nama, file.name)
             if not args.jalankan:
@@ -1196,7 +1233,9 @@ def upload_faktur_iresis(log: logging.Logger, args) -> int:
         log.info("IRESIS (%s): %s", nama.lower(), ringkasan)
         upload_ok = True
     if upload_ok:
-        gagal = isi_scan_picklist(log, username, password, args.hari, hari_ini) or gagal
+        # --dari: kolom SCAN diisi untuk semua folder sesi sejak tanggal itu
+        hari_scan = (hari_ini - dari_faktur).days + 1 if getattr(args, "dari", None) else args.hari
+        gagal = isi_scan_picklist(log, username, password, hari_scan, hari_ini) or gagal
     return 1 if gagal else 0
 
 
