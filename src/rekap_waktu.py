@@ -15,6 +15,7 @@ import peringatan_gagal
 import peringatan_picklist
 import peringatan_resi
 import peringatan_sisa
+import wajib_cek
 
 
 def format_durasi(detik):
@@ -63,6 +64,9 @@ def main():
         peringatan_gagal.cetak(peringatan_gagal.baca_belum_pulih(awal))
         peringatan_sisa.atur_folder(folder_log)
         peringatan_sisa.cetak(peringatan_sisa.baca_sejak(awal))
+
+    # pop up "WAJIB CEK" PALING AKHIR (sesudah semua rekap & peringatan tercetak)
+    wajib_cek.jalankan(judul)
 
 
 if __name__ == "__main__":

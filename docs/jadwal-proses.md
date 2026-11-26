@@ -5,6 +5,11 @@ dipetakan ke menu/perintah program yang sebenarnya. Ini dokumentasi
 **kebijakan/SOP tim**, bukan kode — perubahan jadwal cukup edit file ini,
 tidak perlu ubah program.
 
+**Revisi 2026-11-26 (pop up WAJIB CEK)**: setiap TIPE/MALAM/EVENT selesai (menu konsol, termasuk mode uji, maupun UI)
+muncul pop up **"WAJIB CEK"** berisi total pesanan Siap Proses yang **batas kirim hari ini** dan yang **tanggal pesanannya
+kemarin**. Tim resi wajib memeriksa angka itu sebelum menekan OK. Kalau pop up menulis "GAGAL mengambil data", cek manual
+di Jubelio. Cek ulang kapan saja: `python src/wajib_cek.py`.
+
 **Revisi 2026-10-12 (menu konsol)**: isi tiap TIPE/MALAM (daftar langkah, flag, `--lewati-malam`, `--non-wajib*`) kini
 HANYA ditulis di `src/alur.py` (`PRESET`); `bat\proses-harian.bat`, `proses-event.bat`, `proses-malam.bat` dan kembaran
 `-uji`-nya hanya peluncur 1 baris ke `src/menu_konsol.py` (dulu daftar langkah disalin di tiap `.bat` + KATALOG UI).

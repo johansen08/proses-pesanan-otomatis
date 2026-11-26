@@ -39,6 +39,7 @@ bat\jalankan.bat --label --sku <SKU> --jalankan
 .venv\Scripts\python tests\test_operator_aktif.py
 .venv\Scripts\python tests\test_pilah_satuan.py
 .venv\Scripts\python tests\test_peringatan_sisa.py
+.venv\Scripts\python tests\test_wajib_cek.py
 .venv\Scripts\python tests\test_jalankan_harian.py
 .venv\Scripts\python tests\test_alur.py     # definisi langkah/TIPE + menu konsol (WAJIB setelah mengubah langkah/flag)
 .venv\Scripts\python tests\test_bat.py      # WAJIB setelah mengubah file .bat apa pun
@@ -246,6 +247,15 @@ project secara umum, root tidak boleh berisi file `.py`):
   `CHANNEL_IDS_TIKTOK_TOKOPEDIA`; kurir JNE/LEX punya skenario urgent `JNE-LEX` sendiri (langkah "Urgent JNE
   & LEX" di semua .bat/KATALOG/UI, setelah Lazada & GTL-SiCepat, tanpa jam tunda, channel Lazada dikecualikan lewat
   `KECUALI_CHANNEL_URGENT` karena Lazada juga berkurir JNE/LEX, label `JNE-LEX` di subfolder URGENT, dicetak manual). Tes: `tests/test_peringatan_sisa.py`.
+- `src/wajib_cek.py` — pop up **"WAJIB CEK"** setiap satu TIPE/job selesai: total pesanan Siap Proses yang **batas kirim hari ini**
+  (termasuk sudah lewat) dan yang **tanggal pesanannya kemarin** (WIB). Dipanggil paling akhir oleh `rekap_waktu.py` (menu konsol
+  termasuk `-uji`, dan job UI; job yang dihentikan tidak; `main.py` manual tidak — cek manual: `python src/wajib_cek.py`). Data diambil
+  segar (read-only, semua channel/kurir). API tidak memberi tanggal batas kirim, hanya `due_date_minute` = sisa menit (sniff 2026-11-26),
+  jadi batas = waktu ambil + sisa menit (toleransi mundur 2 menit karena pembulatan di sekitar 00.00); 0/kosong (Lazada Pending) =
+  "tanpa info batas kirim" ditampilkan terpisah, negatif (belum pernah terlihat) = lewat. Baris tambahan muncul hanya bila ada pesanan
+  sebelum kemarin / tanpa info batas. Pop up = proses terpisah (`pythonw`, ketiga std handle `DEVNULL` — kalau tidak, job UI menunggu
+  tombol OK). Gagal ambil data tetap memunculkan pop up "CEK MANUAL" dan tidak menggagalkan TIPE. Daftar Stok Kosong tidak ikut dihitung.
+  Tes: `tests/test_wajib_cek.py`.
 - `src/peringatan_gagal.py` — persistensi lintas-proses (pola sama, `logs/picklist_bermasalah.
   jsonl`) untuk picklist/proses yang TERHENTI/GAGAL (lihat `main.cetak_bermasalah()`, dipicu
   mis. timeout unduh label PDF di `proses_label.py`). `main.cetak_bermasalah()` sendiri sudah
