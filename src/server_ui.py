@@ -44,6 +44,9 @@ API (JSON):
   POST /api/pulih/jalankan       sama, SUNGGUHAN (`--jalankan`): ulang resi/PDF/Excel SELURUH picklist sesi ke folder
                                  baru N-PEMULIHAN (409 kalau pemulihan/proses harian/download ulang/pilah berjalan)
   GET  /api/pulih/job            status, kemajuan, `hasil` per picklist, `folder` tujuan, baris log
+  GET  /api/wajib-cek            {"data": hasil "WAJIB CEK" hari ini yang belum dikonfirmasi | null} (lihat wajib_cek.py;
+                                 UI memeriksanya berkala lalu menampilkan pop up di halaman)
+  POST /api/wajib-cek/konfirmasi {"id": "..."} -> {"ok": bool} ("SUDAH SAYA CEK"; pop up desktop ikut tertutup)
   GET  /api/operator             {"aktif", "daftar", "terkunci"} (terkunci = proses harian/download ulang jalan)
   POST /api/operator             {"aksi": "tambah"|"aktif", "nama": "..."} (ganti operator aktif -> 409
                                  kalau proses harian/download ulang berjalan; lihat operator_aktif.py)
@@ -73,6 +76,7 @@ import kurasi_satuan
 import nama_sesi
 import operator_aktif as oa
 import print_spesial as ps
+import wajib_cek
 
 ROOT = ps.ROOT
 HTML_UI = ROOT / "data" / "prototype-desktop" / "index.html"
@@ -743,6 +747,8 @@ class Handler(BaseHTTPRequestHandler):
             if url.path == "/api/harian/job":
                 dari = parse_qs(url.query).get("dari", ["0"])[0]
                 return self._kirim(200, jh.keadaan(int(dari) if dari.isdigit() else 0))
+            if url.path == "/api/wajib-cek":
+                return self._kirim(200, {"data": wajib_cek.belum_dikonfirmasi()})
         except ps.CetakError as e:
             return self._kirim(500, {"error": str(e)})
         self._kirim(404, {"error": "tidak ada"})
@@ -754,11 +760,17 @@ class Handler(BaseHTTPRequestHandler):
         # wajib JSON: form lintas-situs tidak bisa mengirim tipe ini tanpa preflight CORS
         if self.path not in ("/api/cetak", "/api/harian/jalankan", "/api/harian/hentikan",
                              "/api/terhenti/jalankan", "/api/operator", "/api/sebagian/lanjut",
-                             "/api/pilah/analisis", "/api/pilah/buat", "/api/pulih/cek", "/api/pulih/jalankan") \
+                             "/api/pilah/analisis", "/api/pilah/buat", "/api/pulih/cek", "/api/pulih/jalankan",
+                             "/api/wajib-cek/konfirmasi") \
                 or "application/json" not in (self.headers.get("Content-Type") or ""):
             return self._kirim(404, {"error": "tidak ada"})
         try:
             data = json.loads(corpus or b"{}")
+            if self.path == "/api/wajib-cek/konfirmasi":
+                id_hasil = data.get("id") if isinstance(data, dict) else None
+                if not isinstance(id_hasil, str) or not id_hasil:
+                    return self._kirim(400, {"error": "id wajib diisi"})
+                return self._kirim(200, {"ok": wajib_cek.konfirmasi(id_hasil)})
             if self.path == "/api/operator":
                 try:
                     return self._kirim(200, ubah_operator(data.get("aksi"), data.get("nama")))

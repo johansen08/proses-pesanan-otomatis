@@ -1,15 +1,22 @@
-"""Uji wajib_cek.py (pop up "WAJIB CEK" di akhir tiap proses) - TANPA internet & TANPA memunculkan
-pop up: pengambilan pesanan dan peluncuran proses ditiru. Satu tes menjalankan proses anak
-sungguhan (tidur, bukan dialog) untuk memastikan pop up tidak menahan pipe stdout pemanggil.
+"""Uji wajib_cek.py + wajib_cek_desktop.py (pop up "WAJIB CEK" di akhir tiap proses, desktop & UI
+web) - TANPA internet & TANPA memunculkan pop up di layar: pengambilan pesanan dan peluncuran
+proses ditiru, jendela tkinter disembunyikan (withdraw), file hasil ke folder sementara. Satu tes
+menjalankan proses anak sungguhan (tidur, bukan jendela) untuk memastikan pop up tidak menahan
+pipe stdout pemanggil; satu tes menjalankan server_ui di port acak.
 
 Jalankan:  .venv\\Scripts\\python tests\\test_wajib_cek.py
 """
+import json
 import os
 import subprocess
 import sys
 import tempfile
 import textwrap
+import threading
 import time
+import urllib.error
+import urllib.request
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
@@ -18,7 +25,11 @@ SRC = Path(__file__).resolve().parent.parent / "src"
 sys.path.insert(0, str(SRC))
 
 import rekap_waktu  # noqa: E402
+import server_ui as su  # noqa: E402
 import wajib_cek as w  # noqa: E402
+import wajib_cek_desktop as wd  # noqa: E402
+
+w.FILE_HASIL = Path(tempfile.mkdtemp()) / "wajib_cek.json"   # jangan sentuh logs/ sungguhan
 
 WIB = w.WIB
 SEKARANG = datetime(2026, 11, 26, 15, 30, tzinfo=WIB)
@@ -40,6 +51,19 @@ def _o(no, pesan: datetime = SEKARANG, menit=2000, **kw) -> dict:
 def _jam(hari, jam, menit=0, bulan=11) -> datetime:
     return datetime(2026, bulan, hari, jam, menit, tzinfo=WIB)
 
+
+def _bersihkan():
+    for f in (w.FILE_HASIL, w._file_konfirmasi()):
+        f.unlink(missing_ok=True)
+
+
+def _hasil(sekarang=SEKARANG, **ubah) -> dict:
+    h = w.hitung([], sekarang)
+    h.update(ubah)
+    return w.susun("TIPE 1", sekarang, h)
+
+
+# ---------- hitungan ----------
 
 def uji_batas_kirim_hari_ini():
     kasus = [
@@ -67,10 +91,8 @@ def uji_batas_lewat_nol_dan_kosong():
 def uji_contoh_nilai_dari_sniff():
     """Rekaman 26/11 15.28: sisa 1952 menit = batas 27/11 23.59 (bukan hari ini); besoknya = hari ini."""
     waktu = _jam(26, 15, 28)
-    o = _o(1, menit=1952)
-    assert w.hitung([o], waktu)["batas_hari_ini"] == 0
-    o = _o(1, menit=1952 - 24 * 60)
-    assert w.hitung([o], waktu)["batas_hari_ini"] == 1
+    assert w.hitung([_o(1, menit=1952)], waktu)["batas_hari_ini"] == 0
+    assert w.hitung([_o(1, menit=1952 - 24 * 60)], waktu)["batas_hari_ini"] == 1
 
 
 def uji_tanggal_pesanan_kemarin_batas_wib():
@@ -97,7 +119,7 @@ def uji_pesanan_dobel_antar_halaman_dihitung_sekali():
     assert (h["total"], h["kemarin"], h["batas_hari_ini"]) == (2, 1, 1), h
 
 
-def uji_teks_pop_up():
+def uji_teks_log():
     teks = w.teks_hasil(w.hitung([_o(1, _jam(25, 10), menit=60)], SEKARANG), "TIPE 1")
     assert "Proses TIPE 1 selesai." in teks and "jam 15.30 (26/11/2026)" in teks, teks
     assert "Total Pesanan Batas Kirim HARI INI (26/11): 1" in teks, teks
@@ -112,11 +134,84 @@ def uji_teks_pop_up():
     assert "Tanpa info batas kirim (cek manual di Jubelio): 1" in teks, teks
 
 
-def uji_jalankan_sukses_cetak_dan_pop_up():
+# ---------- data tampilan & persistensi ----------
+
+def uji_tingkat_urgensi_dan_isi_data():
+    kasus = [({}, "aman"), ({"tanpa_batas": 3}, "waspada"), ({"kemarin": 6}, "bahaya"),
+             ({"sebelum_kemarin": 1}, "bahaya"), ({"batas_hari_ini": 2, "kemarin": 6}, "bahaya")]
+    for ubah, level in kasus:
+        assert _hasil(**ubah)["level"] == level, ubah
+    d = _hasil(batas_hari_ini=2, lewat_batas=1, kemarin=6, tanpa_batas=3, sebelum_kemarin=4, total=15)
+    assert d["pesan"].startswith("2 PESANAN WAJIB KELUAR HARI INI"), d["pesan"]
+    assert [(k["label"], k["tanggal"], k["angka"]) for k in d["kartu"]] == [
+        ("BATAS KIRIM HARI INI", "26/11", 2), ("TANGGAL PESANAN KEMARIN", "25/11", 6)], d["kartu"]
+    assert "1 SUDAH LEWAT" in d["kartu"][0]["keterangan"] and d["total"] == 15
+    assert len(d["catatan"]) == 2 and (d["tanggal"], d["jam"]) == ("2026-11-26", "15.30")
+    assert _hasil(kemarin=6)["pesan"].startswith("6 PESANAN KEMARIN")
+    assert _hasil(sebelum_kemarin=4)["pesan"].startswith("4 PESANAN LAMA")
+    assert _hasil()["id"] != _hasil()["id"]
+    # sebab panjang/berbaris-baris dipendekkan supaya pop up muat di layar
+    sebab = w.susun("", SEKARANG, sebab="baris satu\n" + "x" * 900)["catatan"][1]
+    assert len(sebab) <= w.MAKS_SEBAB_POPUP + len("Sebab: ") and "\n" not in sebab
+
+
+def uji_simpan_baca_dan_konfirmasi():
+    _bersihkan()
+    assert w.baca() is None and w.belum_dikonfirmasi(SEKARANG) is None
+    assert w.konfirmasi("apa saja") is False
+    lama = _hasil(kemarin=1)
+    assert w.simpan(lama) and w.belum_dikonfirmasi(SEKARANG) == lama
+    assert w.belum_dikonfirmasi(SEKARANG + timedelta(days=1)) is None       # angka kemarin sudah basi
+    assert w.belum_dikonfirmasi(_jam(26, 23, 59))["id"] == lama["id"]
+    baru = _hasil(kemarin=2)
+    w.simpan(baru)
+    assert w.konfirmasi(lama["id"]) is False             # pop up lama tidak menutup yang baru
+    assert w.belum_dikonfirmasi(SEKARANG)["id"] == baru["id"]
+    assert w.konfirmasi(baru["id"]) is True and w.belum_dikonfirmasi(SEKARANG) is None
+    assert w.konfirmasi(lama["id"]) is False and w.sudah_dikonfirmasi(baru["id"])
+    w.simpan(_hasil())                                   # hasil berikutnya tampil lagi
+    assert w.belum_dikonfirmasi(SEKARANG) is not None
+    assert not list(w.FILE_HASIL.parent.glob("*.tmp"))
+
+
+def uji_file_hasil_rusak_dan_gagal_tulis():
+    _bersihkan()
+    for isi in (b"", b"{bukan json", b"[1,2]", b'{"id": "x"}', b"\xff\xfe\x00"):
+        w.FILE_HASIL.write_bytes(isi)
+        assert w.baca() is None and w.belum_dikonfirmasi(SEKARANG) is None, isi
+    _bersihkan()
+    data = _hasil()
+    asli, panggilan = os.replace, []
+
+    def sibuk_sebentar(a, b):
+        panggilan.append(1)
+        if len(panggilan) < 3:
+            raise PermissionError("dipakai proses lain")
+        asli(a, b)
+
+    with mock.patch.object(w.os, "replace", sibuk_sebentar):
+        assert w.simpan(data) and len(panggilan) == 3
+    with mock.patch.object(w.os, "replace", side_effect=PermissionError("terkunci")):
+        assert w.simpan(data) is False and w.konfirmasi(data["id"]) is False
+    assert not list(w.FILE_HASIL.parent.glob("*.tmp"))
+
+
+# ---------- alur jalankan ----------
+
+def uji_jalankan_sukses_cetak_simpan_dan_pop_up():
+    _bersihkan()
     cetak, popup = [], []
-    h = w.jalankan("TIPE 2", ambil=lambda: [_o(1, _jam(25, 9), menit=10)], tampil_popup=popup.append,
+
+    def tampil(data):
+        # hasil sudah tersimpan SEBELUM pop up diluncurkan (pop up memeriksa file itu)
+        assert w.baca()["id"] == data["id"]
+        popup.append(data)
+        return True
+
+    h = w.jalankan("TIPE 2", ambil=lambda: [_o(1, _jam(25, 9), menit=10)], tampil_popup=tampil,
                    cetak=cetak.append, sekarang=SEKARANG)
-    assert h["kemarin"] == 1 and len(popup) == 1 and "Proses TIPE 2 selesai." in popup[0]
+    assert h["kemarin"] == 1 and len(popup) == 1 and popup[0]["judul"] == "TIPE 2"
+    assert w.baca()["popup_desktop"] is True
     assert any("WAJIB CEK" in b for b in cetak) and any("KEMARIN (25/11): 1" in b for b in cetak)
 
 
@@ -127,19 +222,30 @@ def uji_jalankan_gagal_tetap_pop_up_cek_manual():
             raise galat
         popup = []
         assert w.jalankan("TIPE 1", ambil=ambil, tampil_popup=popup.append, cetak=lambda *_: None) is None
-        assert len(popup) == 1 and "CEK MANUAL" in popup[0] and "GAGAL" in popup[0], popup
-        assert "HARI INI" in popup[0] and "KEMARIN" in popup[0]
-        assert (str(galat) or type(galat).__name__) in popup[0]
+        assert popup[0]["level"] == "gagal" and "CEK MANUAL" in popup[0]["pesan"]
+        assert [k["angka"] for k in popup[0]["kartu"]] == [None, None]    # "?", bukan 0
+        assert any((str(galat) or type(galat).__name__) in c for c in popup[0]["catatan"])
+        assert w.baca()["level"] == "gagal"
 
 
-def uji_jalankan_tahan_error_cetak_dan_pop_up():
+def uji_jalankan_tahan_error_cetak_simpan_dan_pop_up():
     def meledak(*_):
         raise OSError("rusak")
     popup = []
-    assert w.jalankan(ambil=lambda: [], tampil_popup=popup.append, cetak=meledak, sekarang=SEKARANG)
+
+    def tampil(data):
+        popup.append(data)
+        return True
+
+    assert w.jalankan(ambil=lambda: [], tampil_popup=tampil, cetak=meledak, sekarang=SEKARANG)
     assert len(popup) == 1                       # gagal cetak tidak membatalkan pop up
-    assert w.jalankan(ambil=lambda: [], tampil_popup=meledak, cetak=lambda *_: None,
-                      sekarang=SEKARANG)
+    for rusak in (meledak, lambda data: False):  # pop up desktop tidak bisa -> web yang berbunyi
+        _bersihkan()
+        assert w.jalankan(ambil=lambda: [], tampil_popup=rusak, cetak=lambda *_: None,
+                          sekarang=SEKARANG)
+        assert w.baca()["popup_desktop"] is False
+    assert w.jalankan(ambil=lambda: [], tampil_popup=tampil, cetak=lambda *_: None,
+                      sekarang=SEKARANG, simpan_hasil=meledak)
 
 
 def uji_ambil_pesanan_tanpa_filter_channel_dan_semua_halaman():
@@ -170,26 +276,29 @@ def uji_ambil_pesanan_tanpa_kredensial():
             mock.patch.object(w.jubelio, "login") as login:
         popup = []
         assert w.jalankan(tampil_popup=popup.append, cetak=lambda *_: None) is None
-    assert not login.called and "JUBELIO_EMAIL" in popup[0]
+    assert not login.called and any("JUBELIO_EMAIL" in c for c in popup[0]["catatan"])
 
+
+# ---------- peluncuran pop up desktop ----------
 
 def uji_popup_proses_terpisah_std_handle_dilepas():
     panggilan = []
+    data = _hasil(kemarin=1)
     if os.name != "nt":
-        assert w.popup("x", luncurkan=lambda *a, **k: panggilan.append(a)) is False
+        assert w.popup(data, luncurkan=lambda *a, **k: panggilan.append(a)) is False
         return
-    assert w.popup("isi\nteks", luncurkan=lambda a, **k: panggilan.append((a, k))) is True
+    assert w.popup(data, luncurkan=lambda a, **k: panggilan.append((a, k))) is True
     argv, kw = panggilan[0]
-    assert argv[1:] == [str(SRC / "wajib_cek.py"), "--popup", "isi\nteks"], argv
+    assert argv[1:3] == [str(SRC / "wajib_cek.py"), "--popup"] and json.loads(argv[3]) == data, argv
     assert kw["stdin"] == kw["stdout"] == kw["stderr"] == subprocess.DEVNULL and kw["close_fds"]
 
     def gagal(*a, **k):
         raise OSError("tidak ada")
-    assert w.popup("x", luncurkan=gagal) is False
+    assert w.popup(data, luncurkan=gagal) is False
 
 
 def uji_pop_up_terbuka_tidak_menahan_pemanggil():
-    """Pop up yang belum di-OK tidak boleh membuat job UI (membaca stdout sampai habis) menunggu."""
+    """Pop up yang belum ditutup tidak boleh membuat job UI (membaca stdout sampai habis) menunggu."""
     if os.name != "nt":
         return
     with tempfile.TemporaryDirectory() as d:
@@ -198,9 +307,9 @@ def uji_pop_up_terbuka_tidak_menahan_pemanggil():
             import subprocess, sys
             sys.path.insert(0, {str(SRC)!r})
             import wajib_cek
-            def luncurkan(argv, **kw):      # ganti dialog dengan proses yang diam 8 detik
+            def luncurkan(argv, **kw):      # ganti jendela dengan proses yang diam 8 detik
                 return subprocess.Popen([argv[0], "-c", "import time; time.sleep(8)"], **kw)
-            assert wajib_cek.popup("x", luncurkan=luncurkan)
+            assert wajib_cek.popup({{"id": "x"}}, luncurkan=luncurkan)
             print("induk selesai")
         """), encoding="utf-8")
         mulai = time.monotonic()
@@ -211,14 +320,205 @@ def uji_pop_up_terbuka_tidak_menahan_pemanggil():
 
 
 def uji_main_popup_dan_tanpa_popup():
-    with mock.patch.object(w, "tampilkan_dialog") as dialog, mock.patch.object(w, "jalankan") as jalan:
-        assert w.main(["--popup", "halo"]) == 0
-        assert dialog.call_args.args == ("halo",) and not jalan.called
+    with mock.patch.object(wd, "tampilkan") as tampil, mock.patch.object(w, "jalankan") as jalan:
+        assert w.main(["--popup", '{"id": "halo"}']) == 0
+        assert tampil.call_args.args == ({"id": "halo"},) and not jalan.called
+    # --tanpa-popup: hanya cek angka, tidak memunculkan apa pun TERMASUK di UI web
     with mock.patch.object(w, "jalankan", return_value=None) as jalan:
         assert w.main(["--judul", "X", "--tanpa-popup"]) == 1
-        assert jalan.call_args.args == ("X",) and jalan.call_args.kwargs["tampil_popup"]("t") is False
+        kw = jalan.call_args.kwargs
+        assert jalan.call_args.args == ("X",) and kw["tampil_popup"]({}) and kw["simpan_hasil"]({})
     with mock.patch.object(w, "jalankan", return_value={}) as jalan:
-        assert w.main([]) == 0 and jalan.call_args.kwargs["tampil_popup"] is w.popup
+        assert w.main([]) == 0 and jalan.call_args.kwargs == {}
+
+
+# ---------- jendela desktop (tkinter asli, disembunyikan) ----------
+
+@contextmanager
+def _tk_sembunyi():
+    """Jendela dibuat sungguhan tapi disembunyikan sejak awal supaya tidak muncul di layar."""
+    import tkinter as tk
+
+    class TkSembunyi(tk.Tk):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            self.withdraw()
+
+        def lift(self, *a):
+            pass
+
+    with mock.patch.object(tk, "Tk", TkSembunyi), \
+            mock.patch.object(wd, "_kedip_taskbar", lambda root: None):
+        yield
+
+
+def _jendela(data, bunyi=lambda: None, **kw):
+    with _tk_sembunyi():
+        return wd.buat_jendela(data, bunyi=bunyi, **kw)
+
+
+def _jalankan_tk(root, detik) -> bool:
+    """Putar event loop selama `detik`; False kalau jendela menutup dirinya."""
+    import tkinter as tk
+
+    selesai = time.monotonic() + detik
+    while time.monotonic() < selesai:
+        try:
+            root.update()
+            root.winfo_exists()
+        except tk.TclError:
+            return False
+        time.sleep(0.02)
+    return True
+
+
+def uji_jendela_desktop_jeda_baca_lalu_konfirmasi():
+    if os.name != "nt":
+        return
+    _bersihkan()
+    data = _hasil(batas_hari_ini=12)
+    w.simpan(data)
+    with mock.patch.object(wd, "TUNGGU_TOMBOL_S", 1):
+        root = _jendela(data)
+        assert str(root.tombol["state"]) == "disabled" and "Baca dulu" in root.tombol["text"]
+        assert [a["text"] for a in root.angka] == ["12", "0"]
+        assert root.attributes("-topmost") and not root.bind("<Return>")
+        root.tombol.invoke()                                  # tombol mati: tidak berefek
+        root.tk.call(root.protocol("WM_DELETE_WINDOW"))       # X selama jeda baca: diabaikan
+        assert root.winfo_exists() and not w.sudah_dikonfirmasi(data["id"])
+        assert _jalankan_tk(root, 1.6)
+        assert str(root.tombol["state"]) == "normal" and root.tombol["text"] == wd.LABEL_TOMBOL
+        root.tombol.invoke()
+    assert w.sudah_dikonfirmasi(data["id"])
+
+
+def uji_jendela_desktop_menutup_diri():
+    if os.name != "nt":
+        return
+    for aksi in ("dikonfirmasi_di_web", "ada_hasil_baru"):
+        _bersihkan()
+        data = _hasil(kemarin=1)
+        w.simpan(data)
+        assert not wd.harus_ditutup(data)
+        with mock.patch.object(wd, "JEDA_CEK_MS", 100):
+            root = _jendela(data)
+            assert _jalankan_tk(root, 0.4), aksi
+            if aksi == "dikonfirmasi_di_web":
+                w.konfirmasi(data["id"])
+            else:
+                baru = _hasil(kemarin=2)
+                baru["epoch"] = data["epoch"] + 1
+                w.simpan(baru)
+            assert wd.harus_ditutup(data)
+            assert _jalankan_tk(root, 2) is False, aksi
+    _bersihkan()
+    assert not wd.harus_ditutup(data)             # file hasil hilang: jangan tutup sendiri
+    w.simpan(_hasil())
+    data["epoch"] = time.time() + 100             # hasil lain yang LEBIH LAMA tidak menutup
+    assert not wd.harus_ditutup(data)
+
+
+def uji_jendela_desktop_semua_tingkat_dan_layar_pendek():
+    if os.name != "nt":
+        return
+    h = w.hitung([], SEKARANG)
+    h.update(batas_hari_ini=12345, lewat_batas=999, kemarin=4321, sebelum_kemarin=77,
+             tanpa_batas=88, total=20000)
+    kasus = [w.susun("EVENT - TIPE 2", SEKARANG, h), w.susun("", SEKARANG, sebab="x" * 900),
+             _hasil(), _hasil(tanpa_batas=3)]
+    for data in kasus:
+        w.simpan(data)
+        root = _jendela(data, maks_tinggi=5000)
+        assert root.kepala["bg"] in wd.WARNA[data["level"]], data["level"]
+        if data["level"] == "gagal":
+            assert [a["text"] for a in root.angka] == ["?", "?"]
+        root.update_idletasks()
+        biasa = root.winfo_reqheight()
+        root.destroy()
+        # layar lebih pendek dari kebutuhan: huruf dikecilkan supaya tombol tetap muat
+        root = _jendela(data, maks_tinggi=biasa + wd.RUANG_BINGKAI - 1)
+        root.update_idletasks()
+        assert root.winfo_reqheight() < biasa, (data["level"], root.winfo_reqheight(), biasa)
+        root.destroy()
+
+
+def uji_bunyi_hanya_diulang_untuk_bahaya_dan_gagal():
+    if os.name != "nt":
+        return
+    for data, minimal, maksimal in ((_hasil(kemarin=1), 3, wd.MAKS_ALARM),
+                                    (_hasil(tanpa_batas=1), 1, 1), (_hasil(), 0, 0)):
+        w.simpan(data)
+        bunyi = []
+        with mock.patch.object(wd, "JEDA_ALARM_MS", 50):
+            root = _jendela(data, bunyi=lambda: bunyi.append(1))
+            _jalankan_tk(root, 1.2)
+        assert minimal <= len(bunyi) <= maksimal, (data["level"], len(bunyi))
+        root.destroy()
+
+
+def uji_jendela_gagal_dibuat_pakai_messagebox():
+    data = _hasil(kemarin=1)
+    with mock.patch.object(wd, "buat_jendela", side_effect=RuntimeError("tanpa tk")), \
+            mock.patch.object(wd, "_messagebox") as kotak:
+        wd.tampilkan(data)
+    assert kotak.call_args.args == (data,)
+    teks = wd.teks_polos(data)
+    assert "KEMARIN (25/11): 1" in teks and data["pesan"] in teks
+    assert "(26/11): ?" in wd.teks_polos(w.susun("", SEKARANG, sebab="x"))
+
+
+# ---------- UI web ----------
+
+def uji_server_ui_endpoint_wajib_cek():
+    _bersihkan()
+    server = su.ThreadingHTTPServer(("127.0.0.1", 0), su.Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    dasar = f"http://127.0.0.1:{server.server_address[1]}"
+
+    def panggil(path, data=None, tipe="application/json", host=None):
+        req = urllib.request.Request(dasar + path, method="GET" if data is None else "POST",
+                                     data=None if data is None else json.dumps(data).encode())
+        if data is not None:
+            req.add_header("Content-Type", tipe)
+        if host:
+            req.add_header("Host", host)
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read() or b"{}")
+
+    try:
+        assert panggil("/api/wajib-cek") == (200, {"data": None})
+        data = _hasil(datetime.now(WIB), kemarin=4)
+        w.simpan(data)
+        assert panggil("/api/wajib-cek") == (200, {"data": data})
+        k = "/api/wajib-cek/konfirmasi"
+        assert panggil("/api/wajib-cek", host="jahat.example")[0] == 403
+        assert panggil(k, {"id": data["id"]}, host="jahat.example")[0] == 403
+        assert panggil(k, {"id": data["id"]}, tipe="text/plain")[0] == 404
+        for salah in ({"x": 1}, {"id": 5}, {"id": ""}, [1]):
+            assert panggil(k, salah)[0] == 400, salah
+        assert panggil(k, {"id": "bukan"}) == (200, {"ok": False})
+        assert panggil("/api/wajib-cek")[1]["data"]["id"] == data["id"]
+        assert panggil(k, {"id": data["id"]}) == (200, {"ok": True})
+        assert panggil("/api/wajib-cek") == (200, {"data": None})
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def uji_halaman_ui_punya_pop_up_wajib_cek():
+    """Penjaga statis; perilaku di browser (tampil, tak bisa ditutup Esc/latar, sinkron) diuji manual."""
+    html = su.HTML_UI.read_text(encoding="utf-8")
+    for perlu in ('id="wc"', 'role="alertdialog"', "'/api/wajib-cek'", "'/api/wajib-cek/konfirmasi'",
+                  "setInterval(cekWajib", "SUDAH SAYA CEK", "popup_desktop===false"):
+        assert perlu in html, perlu
+    for kunci in _hasil():           # kunci data dari susun() benar-benar dipakai JS
+        if kunci not in ("epoch", "tanggal"):
+            assert f"d.{kunci}" in html, kunci
+    for kunci in _hasil()["kartu"][0]:
+        assert f"k.{kunci}" in html, kunci
 
 
 def uji_rekap_waktu_memanggil_wajib_cek_paling_akhir():

@@ -253,9 +253,19 @@ project secara umum, root tidak boleh berisi file `.py`):
   segar (read-only, semua channel/kurir). API tidak memberi tanggal batas kirim, hanya `due_date_minute` = sisa menit (sniff 2026-11-26),
   jadi batas = waktu ambil + sisa menit (toleransi mundur 2 menit karena pembulatan di sekitar 00.00); 0/kosong (Lazada Pending) =
   "tanpa info batas kirim" ditampilkan terpisah, negatif (belum pernah terlihat) = lewat. Baris tambahan muncul hanya bila ada pesanan
-  sebelum kemarin / tanpa info batas. Pop up = proses terpisah (`pythonw`, ketiga std handle `DEVNULL` — kalau tidak, job UI menunggu
-  tombol OK). Gagal ambil data tetap memunculkan pop up "CEK MANUAL" dan tidak menggagalkan TIPE. Daftar Stok Kosong tidak ikut dihitung.
-  Tes: `tests/test_wajib_cek.py`.
+  sebelum kemarin / tanpa info batas. Gagal ambil data tetap memunculkan pop up "CEK MANUAL" (angka "?", bukan 0) dan tidak
+  menggagalkan TIPE. Daftar Stok Kosong tidak ikut dihitung.
+  **Dua tampilan dari satu data** (`wajib_cek.susun()`: level `bahaya`/`waspada`/`aman`/`gagal`, kalimat utama, kartu, catatan;
+  ubah teks/aturan urgensi HANYA di sana): (1) desktop `src/wajib_cek_desktop.py` (tkinter, proses terpisah `pythonw`, ketiga
+  std handle `DEVNULL` — kalau tidak, job UI menunggu tombol; cadangan MessageBox); (2) UI web (`#wc` di `index.html`, periksa
+  `GET /api/wajib-cek` tiap 2,5 detik, jadi muncul juga sesudah refresh/tab baru). Hasil di `logs/wajib_cek.json`; "SUDAH SAYA
+  CEK" di salah satu tampilan menulis id ke `logs/wajib_cek_dikonfirmasi.txt` (`POST /api/wajib-cek/konfirmasi`) dan menutup
+  tampilan satunya. Hanya hasil HARI INI yang ditampilkan di web. Urgensi: merah/oranye berkedip, angka sangat besar, judul tab
+  berkedip, tombol taskbar berkedip, tombol baru aktif 3 detik, tidak bisa ditutup Esc/Enter/klik latar; `aman` hijau diam.
+  Alarm dibunyikan pop up desktop (diulang tiap 15 detik maks 2 menit untuk bahaya/gagal); web hanya berbunyi kalau
+  `popup_desktop` false (supaya tidak dobel). `--tanpa-popup` tidak memunculkan apa pun (termasuk web). Setelah mengubah
+  `server_ui.py`, app UI harus ditutup lalu dibuka lagi. Tes: `tests/test_wajib_cek.py` (jendela tkinter disembunyikan;
+  perilaku browser diuji manual).
 - `src/peringatan_gagal.py` — persistensi lintas-proses (pola sama, `logs/picklist_bermasalah.
   jsonl`) untuk picklist/proses yang TERHENTI/GAGAL (lihat `main.cetak_bermasalah()`, dipicu
   mis. timeout unduh label PDF di `proses_label.py`). `main.cetak_bermasalah()` sendiri sudah

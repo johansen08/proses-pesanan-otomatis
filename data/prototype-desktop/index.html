@@ -198,6 +198,41 @@ input[type=search]{padding:9px 12px;border:1px solid var(--line);border-radius:1
 .acts{display:flex;gap:10px;justify-content:flex-end;margin-top:18px}.acts .btn{width:auto}
 #toast{position:fixed;bottom:24px;left:50%;transform:translate(-50%,80px);background:#151a24;color:#fff;padding:10px 18px;border-radius:10px;opacity:0;transition:.25s;z-index:60}
 #toast.on{transform:translate(-50%,0);opacity:1}
+
+/* pop up WAJIB CEK: warna tetap (tidak ikut tema) supaya kontrasnya selalu maksimal */
+.wc{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:12px;background:rgba(40,0,0,.78)}
+.wc[hidden]{display:none}
+.wc[data-level=bahaya],.wc[data-level=gagal]{--wc:#c40000;--wc2:#ff2a1f}
+.wc[data-level=waspada]{--wc:#b45309;--wc2:#e8760c;background:rgba(40,20,0,.75)}
+.wc[data-level=aman]{--wc:#17803d;--wc2:#17803d;background:rgba(6,24,14,.7)}
+.wcbox{width:min(720px,100%);max-height:100%;overflow:auto;background:#fff;color:#151a24;border:6px solid var(--wc);border-radius:20px;box-shadow:0 30px 80px rgba(0,0,0,.55);outline:0;animation:wcMasuk .35s cubic-bezier(.2,1.5,.4,1)}
+.wchead{background:var(--wc);color:#fff;text-align:center;padding:12px 20px 14px}
+.wchead h2{font-size:clamp(24px,min(5vh,7.4vw),40px);white-space:nowrap;font-weight:900;letter-spacing:.04em;line-height:1.15}
+.wchead p{font-size:clamp(15px,2.4vh,19px);font-weight:800;line-height:1.35;margin-top:4px}
+.wcbadan{padding:14px 20px 16px}
+.wckartu{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.wck{border:3px solid #17803d;background:#e8f5ec;color:#17803d;border-radius:14px;padding:10px 12px;text-align:center}
+.wck.genting{border-color:#c40000;background:#fdecec;color:#c40000}
+.wck small{display:block;color:#151a24;font-size:12.5px;font-weight:800;line-height:1.4}
+.wck b{display:block;font-size:clamp(56px,13vh,104px);font-weight:900;line-height:1.05;font-variant-numeric:tabular-nums}
+.wck em{display:block;font-style:normal;font-weight:800;font-size:13.5px;min-height:1.4em}
+.wccatatan{list-style:none;padding:8px 14px;margin-top:12px;border-radius:10px;background:#fff1cc;color:#7a3d00;font-weight:700;font-size:13.5px}
+.wccatatan li+li{margin-top:3px}
+.wcinfo{color:#667085;font-size:12.5px;text-align:center;margin-top:10px}
+.wcbtn{width:100%;margin-top:10px;padding:14px;border-radius:12px;background:var(--wc);color:#fff;font-size:19px;font-weight:800;letter-spacing:.02em}
+.wcbtn:hover:not(:disabled){filter:brightness(1.12)}
+.wcbtn:focus-visible{outline:4px solid #ffd400;outline-offset:2px}
+.wcbtn:disabled{background:#98a2b3;cursor:wait}
+.wc[data-level=bahaya] .wcbox,.wc[data-level=gagal] .wcbox,.wc[data-level=waspada] .wcbox{animation:wcMasuk .35s cubic-bezier(.2,1.5,.4,1),wcDenyut 1.1s .35s ease-in-out infinite}
+.wc:not([data-level=aman]) .wchead{animation:wcKepala 1.1s ease-in-out infinite}
+.wc:not([data-level=aman]) .wck.genting b{animation:wcAngka 1.1s ease-in-out infinite}
+@keyframes wcMasuk{from{transform:scale(.6);opacity:0}to{transform:scale(1);opacity:1}}
+@keyframes wcDenyut{0%,100%{box-shadow:0 30px 80px rgba(0,0,0,.55),0 0 0 0 rgba(255,212,0,.95);border-color:var(--wc)}50%{box-shadow:0 30px 80px rgba(0,0,0,.55),0 0 0 12px rgba(255,212,0,.35);border-color:#ffd400}}
+@keyframes wcKepala{0%,100%{background:var(--wc)}50%{background:var(--wc2)}}
+@keyframes wcAngka{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}
+@media(max-width:520px){.wckartu{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){.wc .wcbox,.wc .wchead,.wc .wck b{animation:none!important}}
+
 @media(max-width:1100px){.view.two.on,.view.pilah.on{display:block;overflow:auto}.col,.side{overflow:visible}.side{margin-top:16px}.top{flex-wrap:wrap}.view.cetak.on{overflow:auto}}
 
 
@@ -320,6 +355,17 @@ input[type=search]{padding:9px 12px;border:1px solid var(--line);border-radius:1
 
 <div class="ov" id="ov"><div class="modal" id="modal"></div></div>
 <div id="toast"></div>
+<div class="wc" id="wc" hidden>
+  <div class="wcbox" id="wcBox" role="alertdialog" aria-modal="true" aria-labelledby="wcJudul" aria-describedby="wcPesan" tabindex="-1">
+    <div class="wchead"><h2 id="wcJudul">WAJIB CEK</h2><p id="wcPesan"></p></div>
+    <div class="wcbadan">
+      <div class="wckartu" id="wcKartu"></div>
+      <ul class="wccatatan" id="wcCatatan"></ul>
+      <p class="wcinfo" id="wcInfo"></p>
+      <button class="wcbtn" id="wcOk" disabled></button>
+    </div>
+  </div>
+</div>
 
 <script>
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
@@ -600,7 +646,7 @@ async function tickAPI(){
     const sel=j.langkah.filter(x=>x.status==='selesai'||x.status==='gagal').length;setPct(Math.round(sel/Math.max(1,j.langkah.length)*100));
     if(j.status!=='jalan'){clearInterval(poll);selesaiRunner();if(j.status==='selesai')setPct(100);
       toast(j.status==='selesai'?'Proses selesai ✓':j.status==='dihentikan'?'Proses dihentikan':'Selesai — ada langkah gagal, cek aktivitas');
-      muatPeringatan().catch(()=>{})}
+      muatPeringatan().catch(()=>{});cekWajib()}
   }catch(e){if(++gagalPoll>=5){clearInterval(poll);selesaiRunner();logBaris('Koneksi ke server terputus: '+e.message,'e')}}
 }
 
@@ -1128,6 +1174,60 @@ function plJalankan(daftar,nm){
     const p=daftar[i++];const sisa=p.kini<p.total&&r()<.7?p.total-p.kini:0;
     hasil[p.no]={sisa};PU.prog={maju:i,total:daftar.length,aktif:[{nama:p.no+' '+p.nama,tahap:'unduh PDF'}]};gambarPulih()},420);
 }
+
+/* =========================================================
+   WAJIB CEK — pop up akhir proses (data dari wajib_cek.py lewat /api/wajib-cek).
+   Diperiksa berkala, jadi tetap muncul kalau tab baru dibuka/di-refresh. Hanya bisa ditutup
+   lewat tombolnya (bukan Esc/klik latar), sesudah jeda baca.
+   ========================================================= */
+const WC={data:null,sudah:new Set(),sibuk:false,mundur:null,kedip:null,alarm:null,fokus:null,judulAsli:document.title,TUNGGU:3};
+const wcLatar=()=>$$('body > .rail, body > main, body > .ov');
+function wcBunyi(){
+  try{const A=window.AudioContext||window.webkitAudioContext;if(!A)return;const c=WC.audio||(WC.audio=new A());c.resume&&c.resume().catch(()=>{});
+    [1320,880,1320,880,1320,880].forEach((f,i)=>{const o=c.createOscillator(),g=c.createGain(),t=c.currentTime+i*.2;o.type='square';o.frequency.value=f;g.gain.value=.12;o.connect(g);g.connect(c.destination);o.start(t);o.stop(t+.17)})
+  }catch(e){}
+}
+function wcBersih(){clearInterval(WC.mundur);clearInterval(WC.kedip);clearInterval(WC.alarm);document.title=WC.judulAsli}
+function tutupWajib(){
+  if(!WC.data)return;
+  wcBersih();WC.data=null;$('#wc').hidden=true;wcLatar().forEach(e=>e.inert=false);
+  WC.fokus&&WC.fokus.focus&&WC.fokus.focus();
+}
+function tampilWajib(d){
+  if(WC.data)wcBersih();else WC.fokus=document.activeElement;
+  WC.data=d;
+  const genting=d.level!=='aman';
+  $('#wc').dataset.level=d.level;
+  $('#wcJudul').textContent=genting?'⚠ WAJIB CEK ⚠':'✔ WAJIB CEK';
+  $('#wcPesan').textContent=d.pesan;
+  $('#wcKartu').innerHTML=d.kartu.map(k=>`<div class="wck ${k.angka===null||k.angka>0?'genting':''}"><small>TOTAL PESANAN<br>${esc(k.label)} (${esc(k.tanggal)})</small><b>${k.angka===null?'?':esc(k.angka)}</b><em>${esc(k.keterangan||'')}</em></div>`).join('');
+  $('#wcCatatan').innerHTML=d.catatan.map(c=>`<li>${esc(c)}</li>`).join('');$('#wcCatatan').hidden=!d.catatan.length;
+  $('#wcInfo').textContent=`Proses ${d.judul?d.judul+' ':''}selesai • data Jubelio jam ${d.jam}`+(d.total===null?'':` • total Siap Proses: ${d.total}`);
+  $('#wc').hidden=false;wcLatar().forEach(e=>e.inert=true);
+  $('#wcBox').focus();
+  const b=$('#wcOk');let sisa=WC.TUNGGU;
+  const hitung=()=>{if(sisa>0){b.disabled=true;b.textContent=`Baca dulu informasinya… (${sisa--})`}else{clearInterval(WC.mundur);b.disabled=false;b.textContent='SUDAH SAYA CEK'}};
+  hitung();WC.mundur=setInterval(hitung,1000);
+  if(!genting)return;
+  let n=false;const kedip=()=>{document.title=(n=!n)?'⚠ WAJIB CEK ⚠':'🔴 BACA SEKARANG'};kedip();WC.kedip=setInterval(kedip,800);
+  // alarm dari web hanya kalau pop up desktop tidak ada (supaya bunyinya tidak dobel)
+  if(d.popup_desktop===false){wcBunyi();if(d.level!=='waspada'){let ke=1;WC.alarm=setInterval(()=>{wcBunyi();if(++ke>=8)clearInterval(WC.alarm)},15000)}}
+}
+async function cekWajib(){
+  if(!TERSAMBUNG||WC.sibuk)return;WC.sibuk=true;
+  try{const {data}=await api('/api/wajib-cek');
+    if(!data||WC.sudah.has(data.id))tutupWajib();      // sudah dikonfirmasi (mis. dari pop up desktop)
+    else if(!WC.data||WC.data.id!==data.id)tampilWajib(data);
+  }catch(e){}                                           // server sibuk/mati: pop up yang tampil dibiarkan
+  finally{WC.sibuk=false}
+}
+$('#wcOk').onclick=async()=>{
+  const d=WC.data;if(!d)return;
+  WC.sudah.add(d.id);tutupWajib();
+  try{await postJ('/api/wajib-cek/konfirmasi',{id:d.id})}catch(e){toast('Konfirmasi belum tersimpan di server: '+e.message)}
+  cekWajib();
+};
+if(TERSAMBUNG){setInterval(cekWajib,2500);cekWajib()}
 
 /* ---------- init ---------- */
 async function initHarian(){
