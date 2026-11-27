@@ -101,6 +101,28 @@ def uji_login_gagal():
             raise AssertionError("login gagal harus IresisError")
 
 
+def uji_upload_retry_setelah_timeout_mengirim_file_utuh_lagi():
+    """Insiden 2026-11-21: retry memakai handle file yang sudah di akhir -> file kosong terkirim."""
+    isi_terkirim = []
+
+    class SesiBaca(Sesi):
+        def post(self, url, **kw):
+            f = kw["files"]["receiptFile"][1]
+            isi_terkirim.append(f.read())
+            return super().post(url, **kw)
+
+    s = SesiBaca({("POST", "/upload-receipt-action"): [
+        requests.exceptions.ReadTimeout("timeout"),
+        Resp(200, {"code": 201, "message": RINGKAS, "data": {"token": "t"}})]})
+    jeda_lama, iresis.JEDA_COBA_KONEKSI_S = iresis.JEDA_COBA_KONEKSI_S, 0
+    try:
+        iresis.upload_faktur(s, _xlsx())
+    finally:
+        iresis.JEDA_COBA_KONEKSI_S = jeda_lama
+    assert isi_terkirim == [b"PK\x03\x04isi", b"PK\x03\x04isi"], isi_terkirim
+    assert iresis.TIMEOUT_UPLOAD_S >= 900
+
+
 def uji_upload_ditolak_dan_bukan_json():
     s = Sesi({("POST", "/upload-receipt-action"): [Resp(200, {"code": 400, "message": "File salah"})]})
     try:

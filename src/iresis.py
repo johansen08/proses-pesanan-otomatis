@@ -41,7 +41,8 @@ NAMA_PK_BAWAAN = "SRV-1"
 NAMA_FIELD_FILE = "receiptFile"
 MAKS_COBA_KONEKSI = 3
 JEDA_COBA_KONEKSI_S = 10
-MAKS_TUNGGU_PROGRES_S = 300
+MAKS_TUNGGU_PROGRES_S = 600
+TIMEOUT_UPLOAD_S = 900          # file rentang panjang (sebulan, >250 ribu baris) lebih lama dari 300 dtk
 JEDA_PROGRES_S = 2
 USER_AGENT = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
               "(KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36")
@@ -107,16 +108,24 @@ def _json(r: requests.Response, apa: str) -> dict:
         raise IresisError(f"{apa}: respons bukan JSON: {r.text[:200]!r}") from e
 
 
-def upload_faktur(sesi: requests.Session, file: Path, timeout: int = 300) -> dict:
+def upload_faktur(sesi: requests.Session, file: Path, timeout: int = TIMEOUT_UPLOAD_S) -> dict:
     """Upload `file` (.xlsx) ke menu Upload Resi. Mengembalikan data JSON respons
-    ({'code', 'message', 'data': {'token', 'baris', ...}})."""
+    ({'code', 'message', 'data': {'token', 'baris', ...}}).
+
+    File dibuka ULANG di tiap percobaan (insiden 2026-11-21: retry setelah timeout memakai handle
+    yang sudah di akhir file, sehingga terkirim file kosong -> "Unable to identify a reader")."""
     dasar = _url_dasar()
-    with open(file, "rb") as f:
-        r = _kirim(sesi.post, f"{dasar}/receipt/upload-receipt-action", timeout=timeout,
-                   headers={"X-Requested-With": "XMLHttpRequest", "Referer": f"{dasar}/"},
-                   data={"token": ""},
-                   files={NAMA_FIELD_FILE: (file.name, f,
-                          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")})
+
+    def _post(**kw):
+        with open(file, "rb") as f:
+            return sesi.post(f"{dasar}/receipt/upload-receipt-action", timeout=timeout,
+                             headers={"X-Requested-With": "XMLHttpRequest", "Referer": f"{dasar}/"},
+                             data={"token": ""},
+                             files={NAMA_FIELD_FILE: (file.name, f,
+                                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+                             **kw)
+
+    r = _kirim(_post)
     data = _json(r, "Upload faktur ke IRESIS")
     if data.get("code") not in (200, 201):
         raise IresisError(f"Upload ditolak IRESIS (code {data.get('code')}): "
