@@ -24,8 +24,8 @@ JEDA_ALARM_MS = 15000
 MAKS_ALARM = 8              # 8 x 15 detik = 2 menit, sesudah itu diam (jendela tetap tampil)
 LEBAR = 640
 RUANG_BINGKAI = 110         # judul jendela + taskbar: sisa tinggi layar yang tidak boleh dipakai
-# ukuran huruf (judul, angka), dicoba berurutan sampai jendela muat di layar
-UKURAN = ((26, 54), (22, 40), (18, 28))
+# ukuran huruf (judul, angka, isi), dicoba berurutan sampai jendela muat di layar
+UKURAN = ((26, 54, 10), (22, 40, 9), (18, 28, 8), (15, 22, 7))
 
 # (warna kepala, warna kedip)
 WARNA = {"bahaya": ("#c40000", "#ff2a1f"), "gagal": ("#c40000", "#ff2a1f"),
@@ -33,24 +33,11 @@ WARNA = {"bahaya": ("#c40000", "#ff2a1f"), "gagal": ("#c40000", "#ff2a1f"),
 LABEL_TOMBOL = "SUDAH SAYA CEK"
 
 
-def teks_polos(data: dict) -> str:
-    """Isi pop up sebagai teks (untuk MessageBox cadangan)."""
-    baris = [data["pesan"], ""]
-    for k in data["kartu"]:
-        angka = "?" if k["angka"] is None else k["angka"]
-        baris.append(f"{k['label']} ({k['tanggal']}): {angka}")
-        if k["keterangan"]:
-            baris.append(f"   {k['keterangan']}")
-    if data["catatan"]:
-        baris += ["", *data["catatan"]]
-    return "\n".join(baris)
-
-
 def keterangan_bawah(data: dict) -> str:
-    teks = f"Proses {data.get('judul') or ''} selesai".replace("  ", " ")
+    teks = wajib_cek.kalimat_proses(data.get("judul") or "")
     teks += f"  •  data Jubelio jam {data.get('jam', '-')}"
     if data.get("total") is not None:
-        teks += f"  •  total Siap Proses: {data['total']}"
+        teks += f"  •  total belum diproses: {data['total']}"
     return teks
 
 
@@ -132,6 +119,13 @@ def buat_jendela(data: dict, bunyi=bunyikan, maks_tinggi: int | None = None):
     baris = tk.Frame(bingkai, bg="#ffffff")
     baris.pack(fill="x", padx=14, pady=(12, 0))
     angka = []
+    isi = []          # label teks kecil, hurufnya ikut mengecil di layar pendek
+
+    def teks_kecil(induk, tebal=True, **kw):
+        label = tk.Label(induk, font=("Segoe UI", 10, "bold" if tebal else "normal"), **kw)
+        isi.append((label, tebal))
+        return label
+
     for i, k in enumerate(data["kartu"]):
         mendesak = k["angka"] is None or k["angka"] > 0
         tinta, latar = ("#c40000", "#fdecec") if mendesak else ("#17803d", "#e8f5ec")
@@ -139,21 +133,40 @@ def buat_jendela(data: dict, bunyi=bunyikan, maks_tinggi: int | None = None):
                          highlightcolor=tinta, highlightthickness=3)
         kotak.grid(row=0, column=i, sticky="nsew", padx=6)
         baris.columnconfigure(i, weight=1, uniform="kartu")
-        tk.Label(kotak, text=f"TOTAL PESANAN\n{k['label']} ({k['tanggal']})",
-                 font=("Segoe UI", 10, "bold"), fg="#151a24", bg=latar,
-                 wraplength=LEBAR // 2 - 50).pack(pady=(8, 0), padx=6)
+        teks_kecil(kotak, text=f"TOTAL PESANAN\n{k['label']} ({k['tanggal']})",
+                   fg="#151a24", bg=latar,
+                   wraplength=LEBAR // 2 - 50).pack(pady=(8, 0), padx=6)
         nilai = tk.Label(kotak, text="?" if k["angka"] is None else str(k["angka"]),
                          font=("Segoe UI", 54, "bold"), fg=tinta, bg=latar)
         nilai.pack()
         angka.append(nilai)
-        tk.Label(kotak, text=k["keterangan"], font=("Segoe UI", 10, "bold"), fg=tinta,
-                 bg=latar, wraplength=LEBAR // 2 - 50).pack(pady=(0, 6))
+        if k["keterangan"]:
+            teks_kecil(kotak, text=k["keterangan"], fg=tinta, bg=latar,
+                       wraplength=LEBAR // 2 - 50).pack()
+        if k["rincian"]:
+            teks_kecil(kotak, tebal=False, text="\n".join(k["rincian"]), fg="#151a24",
+                       bg=latar, wraplength=LEBAR // 2 - 40).pack(pady=(2, 0))
+        tk.Frame(kotak, height=6, bg=latar).pack()
+
+    if data["kirim"]:
+        genting_kirim = data["kirim"]["genting"]
+        tinta, latar = ("#c40000", "#fdecec") if genting_kirim else ("#1d4ed8", "#e8efff")
+        kotak = tk.Frame(bingkai, bg=latar, highlightbackground=tinta,
+                         highlightcolor=tinta, highlightthickness=2)
+        kotak.pack(fill="x", padx=20, pady=(10, 0))
+        teks_kecil(kotak, text=data["kirim"]["judul"], fg=tinta, bg=latar,
+                   wraplength=LEBAR - 70).pack(pady=(4, 0), padx=8)
+        if data["kirim"]["rincian"]:
+            teks_kecil(kotak, tebal=False,
+                       text="\n".join(data["kirim"]["rincian"]), fg="#151a24", bg=latar,
+                       wraplength=LEBAR - 70).pack(padx=8)
+        tk.Frame(kotak, height=4, bg=latar).pack()
 
     if data["catatan"]:
-        tk.Label(bingkai, text="\n".join(f"• {c}" for c in data["catatan"]),
-                 font=("Segoe UI", 10, "bold"), fg="#7a3d00", bg="#fff1cc", justify="left",
-                 anchor="w", wraplength=LEBAR - 70, padx=10, pady=6
-                 ).pack(fill="x", padx=20, pady=(10, 0))
+        teks_kecil(bingkai, text="\n".join(f"• {c}" for c in data["catatan"]),
+                   fg="#7a3d00", bg="#fff1cc", justify="left", anchor="w",
+                   wraplength=LEBAR - 70, padx=10, pady=6
+                   ).pack(fill="x", padx=20, pady=(10, 0))
     tk.Label(bingkai, text=keterangan_bawah(data), font=("Segoe UI", 9), fg="#667085",
              bg="#ffffff", wraplength=LEBAR - 40).pack(pady=(8, 0))
 
@@ -202,8 +215,10 @@ def buat_jendela(data: dict, bunyi=bunyikan, maks_tinggi: int | None = None):
     def tengah():
         tinggi_maks = (maks_tinggi or root.winfo_screenheight()) - RUANG_BINGKAI
         # layar pendek: kecilkan huruf besar supaya tombol tidak terpotong
-        for ukuran_judul, ukuran_angka in UKURAN:
+        for ukuran_judul, ukuran_angka, ukuran_isi in UKURAN:
             judul.configure(font=("Segoe UI", ukuran_judul, "bold"))
+            for label, tebal in isi:
+                label.configure(font=("Segoe UI", ukuran_isi, "bold" if tebal else "normal"))
             for nilai in angka:
                 nilai.configure(font=("Segoe UI", ukuran_angka, "bold"))
             root.update_idletasks()
@@ -229,7 +244,7 @@ def buat_jendela(data: dict, bunyi=bunyikan, maks_tinggi: int | None = None):
 def _messagebox(data: dict) -> None:
     import ctypes
     # MB_OK | MB_ICONWARNING | MB_SYSTEMMODAL | MB_SETFOREGROUND | MB_TOPMOST
-    ctypes.windll.user32.MessageBoxW(0, teks_polos(data), wajib_cek.JUDUL_POPUP,
+    ctypes.windll.user32.MessageBoxW(0, wajib_cek.teks_log(data), wajib_cek.JUDUL_POPUP,
                                      0x0 | 0x30 | 0x1000 | 0x10000 | 0x40000)
     wajib_cek.konfirmasi(data["id"])
 

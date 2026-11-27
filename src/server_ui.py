@@ -350,7 +350,8 @@ def _perintah_lanjut(d: dict) -> list[str]:
 
 
 def _kerjakan_lanjut(job: dict, pilih: list[dict]) -> None:
-    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1",
+           wajib_cek.ENV_PEMANGGIL: "1"}      # satu pop up sesudah semua picklist
     for i, d in enumerate(pilih, 1):
         job["lines"].append(f"=== {i}/{len(pilih)} {d['picklist']} ({d['nama']}) ===")
         try:
@@ -366,7 +367,20 @@ def _kerjakan_lanjut(job: dict, pilih: list[dict]) -> None:
             job["gagal"] += 1
             job["lines"].append(f"GAGAL: {d['picklist']} masih terhenti")
         job["maju"] = i
+    _wajib_cek_sesudah(job, "Download ulang", env)
     job["status"] = "gagal" if job["gagal"] else "selesai"
+
+
+def _wajib_cek_sesudah(job: dict, judul: str, env: dict) -> None:
+    """Pop up WAJIB CEK sesudah proses sungguhan dari UI di luar menu Harian/Event."""
+    try:
+        p = jh._luncurkan(wajib_cek.perintah(judul), env)
+        for baris in p.stdout:
+            job["lines"].append(baris.rstrip())
+            del job["lines"][:-BARIS_LOG_MAKS]
+        p.wait()
+    except OSError as e:
+        job["lines"].append(f"WAJIB CEK gagal dijalankan: {e} - cek manual di Jubelio")
 
 
 def info_operator() -> dict:
@@ -623,7 +637,8 @@ def _baris_pulih(job: dict, baris: str) -> None:
 
 
 def _kerjakan_pulih(job: dict, perintah: list[str]) -> None:
-    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1",
+           wajib_cek.ENV_PEMANGGIL: "1"}
     try:
         p = jh._luncurkan(perintah, env)
         for baris in p.stdout:
@@ -635,6 +650,8 @@ def _kerjakan_pulih(job: dict, perintah: list[str]) -> None:
     except OSError as e:
         job["lines"].append(f"GAGAL menjalankan: {e}")
         job["kode"] = -1
+    if job["mode"] == "jalankan":
+        _wajib_cek_sesudah(job, "Pemulihan sesi", env)
     job["status"] = "selesai" if job["kode"] == 0 else "gagal"
 
 

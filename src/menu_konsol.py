@@ -25,6 +25,7 @@ from pathlib import Path
 import alur
 import coba_ulang
 import snapshot_siap_proses
+import wajib_cek
 
 SRC = Path(__file__).resolve().parent
 ROOT = SRC.parent
@@ -52,8 +53,21 @@ def jalankan_tipe(judul: str, uji: bool, sesi: str, jalankan=_jalankan_proses,
     awal = sekarang()
     # WAKTU_MENU_MULAI: dibaca main.py untuk --non-wajib-sore (TIPE 1), sama dengan jalankan_harian.py
     env = {**os.environ, "LABEL_SESI_DIR": sesi, "WAKTU_MENU_MULAI": str(awal),
+           wajib_cek.ENV_PEMANGGIL: "1",      # pop up cukup sekali di akhir TIPE, bukan per langkah
            snapshot_siap_proses.ENV: snapshot_siap_proses.jalur_baru(awal)}
     waktu = []
+    try:
+        _jalankan_langkah(judul, uji, langkah, env, awal, waktu, jalankan, sekarang, cetak)
+        cetak(f"{judul} selesai.")
+        jalankan([sys.executable, str(SRC / "rekap_waktu.py"), judul, *waktu], env)
+    except KeyboardInterrupt:
+        # dihentikan (Ctrl+C): sebagian pesanan mungkin belum diproses -> tetap WAJIB CEK
+        jalankan(wajib_cek.perintah(f"{judul} (DIHENTIKAN)"), env)
+        raise
+    return waktu
+
+
+def _jalankan_langkah(judul, uji, langkah, env, awal, waktu, jalankan, sekarang, cetak) -> None:
     cetak("")
     for i, nama in enumerate(langkah, 1):
         cetak(f"=== {i}/{len(langkah)} {'Uji ' if uji else ''}{tampil(nama).upper()} ===")
@@ -63,11 +77,11 @@ def jalankan_tipe(judul: str, uji: bool, sesi: str, jalankan=_jalankan_proses,
         cetak("")
     # percobaan ulang otomatis picklist gagal/gagal unduh PDF selama TIPE ini (sekali lagi)
     mulai = sekarang()
-    if coba_ulang.jalankan(awal, uji, lambda arg: jalankan(arg, env), cetak)[0]:
-        waktu.append(f"{coba_ulang.NAMA_LANGKAH}:{mulai}:{sekarang()}")
-    cetak(f"{judul} selesai.")
-    jalankan([sys.executable, str(SRC / "rekap_waktu.py"), judul, *waktu], env)
-    return waktu
+    try:
+        if coba_ulang.jalankan(awal, uji, lambda arg: jalankan(arg, env), cetak)[0]:
+            waktu.append(f"{coba_ulang.NAMA_LANGKAH}:{mulai}:{sekarang()}")
+    except Exception as e:   # noqa: BLE001 - rekap & WAJIB CEK tetap harus jalan
+        cetak(f"{coba_ulang.NAMA_LANGKAH} gagal: {e}")
 
 
 def _ya(jawaban: str) -> bool:

@@ -29,6 +29,7 @@ from pathlib import Path
 import coba_ulang
 import snapshot_siap_proses
 import transfer_stok
+import wajib_cek
 # Definisi langkah/TIPE/flag ada di alur.py (satu sumber, juga dipakai menu_konsol.py/.bat);
 # nama-nama di bawah di-ekspor ulang supaya pemakai lama (server_ui, tes) tetap jalan.
 from alur import (FLAG, FLAG_EVENT, JUDUL_EVENT, JUDUL_LEWATI_MALAM, JUDUL_TANPA_IRESIS,  # noqa: F401
@@ -114,6 +115,7 @@ def _kerjakan(job: dict, sesi: str) -> None:
     global _proses
     env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1",
            "LABEL_SESI_DIR": sesi, "WAKTU_MENU_MULAI": str(job["mulai"]),
+           wajib_cek.ENV_PEMANGGIL: "1",      # pop up cukup sekali di akhir job, bukan per langkah
            snapshot_siap_proses.ENV: snapshot_siap_proses.jalur_baru(job["mulai"])}
     total = len(job["langkah"])
     waktu = []
@@ -138,9 +140,12 @@ def _kerjakan(job: dict, sesi: str) -> None:
     _proses = None
     if not job["berhenti"] and waktu:
         mulai_t = time.time()      # coba ulang otomatis picklist gagal/gagal unduh PDF (sekali lagi)
-        if coba_ulang.jalankan(job["mulai"], False, lambda arg: _jalankan_proses(job, arg, env),
-                               lambda teks="": _tambah(job, teks))[0]:
-            waktu.append(f"{coba_ulang.NAMA_LANGKAH}:{mulai_t}:{time.time()}")
+        try:
+            if coba_ulang.jalankan(job["mulai"], False, lambda arg: _jalankan_proses(job, arg, env),
+                                   lambda teks="": _tambah(job, teks))[0]:
+                waktu.append(f"{coba_ulang.NAMA_LANGKAH}:{mulai_t}:{time.time()}")
+        except Exception as e:   # noqa: BLE001 - rekap & WAJIB CEK tetap harus jalan
+            _tambah(job, f"{coba_ulang.NAMA_LANGKAH} gagal: {e}")
         _proses = None
     if job["berhenti"]:
         _tambah(job, "")
@@ -150,6 +155,14 @@ def _kerjakan(job: dict, sesi: str) -> None:
             _jalankan_proses(job, [sys.executable, str(SRC / "rekap_waktu.py"), job["judul"], *waktu], env)
         except OSError as e:
             _tambah(job, f"Rekap waktu gagal: {e}")
+    if job["berhenti"] and any(lg["status"] != "antri" for lg in job["langkah"]):
+        # dihentikan kapan pun (termasuk saat rekap): sebagian pesanan mungkin belum diproses,
+        # jadi WAJIB CEK tetap dijalankan
+        try:
+            _jalankan_proses(job, wajib_cek.perintah(f"{job['judul']} (DIHENTIKAN)"), env)
+        except OSError as e:
+            _tambah(job, f"WAJIB CEK gagal dijalankan: {e} - cek manual di Jubelio")
+        _proses = None
     if job["berhenti"]:
         job["status"] = "dihentikan"
     elif any(lg["status"] == "gagal" for lg in job["langkah"]):
@@ -164,6 +177,8 @@ def hentikan() -> bool:
     with _kunci:
         if not _job or _job["status"] != "jalan":
             return False
+        if _job["berhenti"]:     # klik kedua: jangan ikut mematikan WAJIB CEK sesudah dihentikan
+            return True
         _job["berhenti"] = True
         p = _proses
     if p and p.poll() is None:

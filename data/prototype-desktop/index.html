@@ -216,6 +216,11 @@ input[type=search]{padding:9px 12px;border:1px solid var(--line);border-radius:1
 .wck small{display:block;color:#151a24;font-size:12.5px;font-weight:800;line-height:1.4}
 .wck b{display:block;font-size:clamp(56px,13vh,104px);font-weight:900;line-height:1.05;font-variant-numeric:tabular-nums}
 .wck em{display:block;font-style:normal;font-weight:800;font-size:13.5px;min-height:1.4em}
+.wck ul{list-style:none;padding:4px 0 0;margin:4px 0 0;border-top:1px solid rgba(0,0,0,.12);color:#151a24;font-size:13px;line-height:1.5}
+.wckirim{margin-top:12px;padding:8px 14px;border:2px solid #1d4ed8;background:#e8efff;color:#151a24;border-radius:12px;text-align:center;font-size:13.5px}
+.wckirim b{display:block;color:#1d4ed8;font-size:15px;font-weight:900}
+.wckirim.genting{border-color:#c40000;background:#fdecec}.wckirim.genting b{color:#c40000}
+.wckirim[hidden]{display:none}
 .wccatatan{list-style:none;padding:8px 14px;margin-top:12px;border-radius:10px;background:#fff1cc;color:#7a3d00;font-weight:700;font-size:13.5px}
 .wccatatan li+li{margin-top:3px}
 .wcinfo{color:#667085;font-size:12.5px;text-align:center;margin-top:10px}
@@ -360,6 +365,7 @@ input[type=search]{padding:9px 12px;border:1px solid var(--line);border-radius:1
     <div class="wchead"><h2 id="wcJudul">WAJIB CEK</h2><p id="wcPesan"></p></div>
     <div class="wcbadan">
       <div class="wckartu" id="wcKartu"></div>
+      <div class="wckirim" id="wcKirim" hidden></div>
       <ul class="wccatatan" id="wcCatatan"></ul>
       <p class="wcinfo" id="wcInfo"></p>
       <button class="wcbtn" id="wcOk" disabled></button>
@@ -1200,9 +1206,11 @@ function tampilWajib(d){
   $('#wc').dataset.level=d.level;
   $('#wcJudul').textContent=genting?'⚠ WAJIB CEK ⚠':'✔ WAJIB CEK';
   $('#wcPesan').textContent=d.pesan;
-  $('#wcKartu').innerHTML=d.kartu.map(k=>`<div class="wck ${k.angka===null||k.angka>0?'genting':''}"><small>TOTAL PESANAN<br>${esc(k.label)} (${esc(k.tanggal)})</small><b>${k.angka===null?'?':esc(k.angka)}</b><em>${esc(k.keterangan||'')}</em></div>`).join('');
+  $('#wcKartu').innerHTML=d.kartu.map(k=>`<div class="wck ${k.angka===null||k.angka>0?'genting':''}"><small>TOTAL PESANAN<br>${esc(k.label)} (${esc(k.tanggal)})</small><b>${k.angka===null?'?':esc(k.angka)}</b><em>${esc(k.keterangan||'')}</em>${k.rincian.length?`<ul>${k.rincian.map(r=>`<li>${esc(r)}</li>`).join('')}</ul>`:''}</div>`).join('');
+  const kirim=$('#wcKirim');kirim.hidden=!d.kirim;kirim.classList.toggle('genting',!!(d.kirim&&d.kirim.genting));
+  kirim.innerHTML=d.kirim?`<b>${esc(d.kirim.judul)}</b>${d.kirim.rincian.map(r=>`<div>${esc(r)}</div>`).join('')}`:'';
   $('#wcCatatan').innerHTML=d.catatan.map(c=>`<li>${esc(c)}</li>`).join('');$('#wcCatatan').hidden=!d.catatan.length;
-  $('#wcInfo').textContent=`Proses ${d.judul?d.judul+' ':''}selesai • data Jubelio jam ${d.jam}`+(d.total===null?'':` • total Siap Proses: ${d.total}`);
+  $('#wcInfo').textContent=`Proses ${d.judul?d.judul+' ':''}${/DIHENTIKAN/.test(d.judul)?'':'selesai '}• data Jubelio jam ${d.jam}`+(d.total===null?'':` • total belum diproses: ${d.total}`);
   $('#wc').hidden=false;wcLatar().forEach(e=>e.inert=true);
   $('#wcBox').focus();
   const b=$('#wcOk');let sisa=WC.TUNGGU;

@@ -247,14 +247,30 @@ project secara umum, root tidak boleh berisi file `.py`):
   `CHANNEL_IDS_TIKTOK_TOKOPEDIA`; kurir JNE/LEX punya skenario urgent `JNE-LEX` sendiri (langkah "Urgent JNE
   & LEX" di semua .bat/KATALOG/UI, setelah Lazada & GTL-SiCepat, tanpa jam tunda, channel Lazada dikecualikan lewat
   `KECUALI_CHANNEL_URGENT` karena Lazada juga berkurir JNE/LEX, label `JNE-LEX` di subfolder URGENT, dicetak manual). Tes: `tests/test_peringatan_sisa.py`.
-- `src/wajib_cek.py` — pop up **"WAJIB CEK"** setiap satu TIPE/job selesai: total pesanan Siap Proses yang **batas kirim hari ini**
-  (termasuk sudah lewat) dan yang **tanggal pesanannya kemarin** (WIB). Dipanggil paling akhir oleh `rekap_waktu.py` (menu konsol
-  termasuk `-uji`, dan job UI; job yang dihentikan tidak; `main.py` manual tidak — cek manual: `python src/wajib_cek.py`). Data diambil
-  segar (read-only, semua channel/kurir). API tidak memberi tanggal batas kirim, hanya `due_date_minute` = sisa menit (sniff 2026-11-26),
-  jadi batas = waktu ambil + sisa menit (toleransi mundur 2 menit karena pembulatan di sekitar 00.00); 0/kosong (Lazada Pending) =
-  "tanpa info batas kirim" ditampilkan terpisah, negatif (belum pernah terlihat) = lewat. Baris tambahan muncul hanya bila ada pesanan
-  sebelum kemarin / tanpa info batas. Gagal ambil data tetap memunculkan pop up "CEK MANUAL" (angka "?", bukan 0) dan tidak
-  menggagalkan TIPE. Daftar Stok Kosong tidak ikut dihitung.
+- `src/wajib_cek.py` — pop up **"WAJIB CEK"** setiap proses pesanan selesai ATAU dihentikan. Dua angka utama = pesanan **BELUM
+  DIPROSES** (`TAB_BELUM_DIPROSES`: Stok Kosong, Request Cancel, Siap Proses, Picklist Belum Selesai/`ready-to-pick`, Gagal/
+  `failed`; semua channel/kurir, read-only, dengan rincian per status): **batas kirim hari ini** (termasuk (mungkin) lewat) dan
+  **tanggal pesanan kemarin** (WIB). Kotak TERPISAH (tidak ikut angka utama): **sudah diproses BELUM TERKIRIM**
+  (`ready-to-ship`) batas hari ini + yang belum punya nomor resi. Latar belakang (verifikasi 26-27/11/2026): versi lama hanya
+  menghitung Siap Proses -> 224 pesanan Stok Kosong & Request Cancel berbatas hari ini tidak terlihat (program sendiri
+  memindahkan pesanan ke Stok Kosong). API tidak memberi tanggal batas kirim, hanya `due_date_minute` = sisa menit (sniff
+  2026-11-26), jadi batas = waktu ambil + sisa menit (toleransi mundur 2 menit). Nilai 0: `channel_status` "Pending" (Lazada
+  baru) = "tanpa info batas kirim"; status lain = **mungkin sudah lewat** (pesanan lama belum terkirim bernilai 0); negatif =
+  lewat. Data "belum terkirim" lama bernilai 0 tidak dihitung sebagai tanpa-resi (alarm palsu).
+  **Pengambilan** (`ambil_daftar()`, JANGAN ganti dengan `_ambil_pesanan_channel_mentah`): halaman TERAKHIR dulu lalu mundur
+  (pesanan yang keluar dari daftar saat diambil hanya bikin dobel, bukan hilang); jumlah unik < `totalCount` awal = ambil
+  putaran berikut `PUTARAN` (ASC 200 -> DESC 200 -> ASC 150), hasil digabung; masih kurang = catatan "mungkin kurang N".
+  Putaran WAJIB berbeda urutan/ukuran: jam pesan seri di batas halaman membuat Jubelio menyembunyikan satu pesanan secara
+  TETAP (nyata 27/11: ASC selalu 6792 unik dari 6793, yang tersembunyi baru muncul di DESC). Alur lain yang memakai
+  `_ambil_pesanan_channel_mentah` masih punya celah ini.
+  Gagal Siap Proses = pop up "CEK MANUAL" (angka "?"); gagal status lain = level `gagal`, angka 0 jadi "?". Tidak pernah
+  menggagalkan TIPE.
+  **Pemicu**: `rekap_waktu.py` (dalam `finally`, tetap jalan walau rekap error; menu konsol termasuk `-uji`, dan job UI);
+  job UI dihentikan & Ctrl+C di menu konsol (`wajib_cek.perintah("... (DIHENTIKAN)")`; klik Hentikan kedua diabaikan);
+  Download ulang & Pulih sungguhan di UI (`server_ui._wajib_cek_sesudah`, sekali di akhir); `main.py --jalankan/--lanjut`
+  langsung (`main.jalankan_cli()`, juga saat error). Pemanggil yang memunculkan sendiri WAJIB mengisi env
+  `wajib_cek.ENV_PEMANGGIL` supaya `main.py` per langkah tidak ikut memunculkan. Tidak tercakup: jendela cmd/app ditutup
+  paksa atau PC mati. Cek manual: `python src/wajib_cek.py`.
   **Dua tampilan dari satu data** (`wajib_cek.susun()`: level `bahaya`/`waspada`/`aman`/`gagal`, kalimat utama, kartu, catatan;
   ubah teks/aturan urgensi HANYA di sana): (1) desktop `src/wajib_cek_desktop.py` (tkinter, proses terpisah `pythonw`, ketiga
   std handle `DEVNULL` — kalau tidak, job UI menunggu tombol; cadangan MessageBox); (2) UI web (`#wc` di `index.html`, periksa

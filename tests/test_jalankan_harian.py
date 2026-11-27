@@ -223,8 +223,10 @@ def uji_satu_job_sekaligus_dan_hentikan():
     assert j["status"] == "dihentikan", j["status"]
     assert [x["status"] for x in j["langkah"]] == ["gagal", "antri"], j["langkah"]   # sisa tidak dijalankan
     assert len(palsu.flag_main()) == 1 and not any(Path(a[1]).name == "rekap_waktu.py" for a, _ in palsu.panggilan)
+    # dihentikan: WAJIB CEK tetap dijalankan
+    assert Path(palsu.panggilan[-1][0][1]).name == "wajib_cek.py" and "DIHENTIKAN" in palsu.panggilan[-1][0][-1]
     assert jh.hentikan() is False      # tidak ada job berjalan lagi
-    print("  satu job sekaligus, hentikan: langkah berjalan dimatikan, sisa dibatalkan, tanpa rekap")
+    print("  satu job sekaligus, hentikan: langkah berjalan dimatikan, sisa dibatalkan, tanpa rekap, tetap WAJIB CEK")
 
 
 def uji_keadaan_lines_bertahap():

@@ -24,6 +24,9 @@ from unittest import mock
 SRC = Path(__file__).resolve().parent.parent / "src"
 sys.path.insert(0, str(SRC))
 
+import jalankan_harian as jh  # noqa: E402
+import main as m  # noqa: E402
+import menu_konsol as mk  # noqa: E402
 import rekap_waktu  # noqa: E402
 import server_ui as su  # noqa: E402
 import wajib_cek as w  # noqa: E402
@@ -63,6 +66,16 @@ def _hasil(sekarang=SEKARANG, **ubah) -> dict:
     return w.susun("TIPE 1", sekarang, h)
 
 
+def _siap(daftar: list, **status_lain) -> dict:
+    """Bentuk hasil ambil_semua(): Siap Proses + status lain (label=daftar)."""
+    semua = {"Siap Proses": daftar, **status_lain}
+    return {label: {"data": isi, "kurang": 0, "galat": ""} for label, isi in semua.items()}
+
+
+def _kirim(**ubah) -> dict:
+    return {"batas": 0, "tanpa_resi": 0, "nol": 0, "nol_baru": 0, **ubah}
+
+
 # ---------- hitungan ----------
 
 def uji_batas_kirim_hari_ini():
@@ -80,12 +93,22 @@ def uji_batas_kirim_hari_ini():
 
 
 def uji_batas_lewat_nol_dan_kosong():
-    h = w.hitung([_o(1, menit=-30), _o(2, menit=0), _o(3, menit=None), _o(4, menit=""),
-                  _o(5, menit="abc"), _o(6, menit="60"), {"salesorder_id": 7}], SEKARANG)
-    assert h["lewat_batas"] == 1, h
-    assert h["batas_hari_ini"] == 2, h          # yang lewat + yang sisa 60 menit
-    assert h["tanpa_batas"] == 5, h             # 0 / None / "" / bukan angka / tanpa kunci
-    assert h["total"] == 7, h
+    h = w.hitung([_o(1, menit=-30), _o(2, menit=0, channel_status="Ready To Ship"),
+                  _o(3, menit=None), _o(4, menit=""), _o(5, menit="abc"),
+                  _o(6, menit="60"), {"salesorder_id": 7}], SEKARANG)
+    # negatif & 0 (bukan Pending) = (mungkin) sudah lewat -> ikut batas hari ini
+    assert (h["lewat_batas"], h["batas_hari_ini"], h["tanpa_batas"], h["total"]) == (2, 3, 4, 7), h
+
+
+def uji_nol_pada_pending_bukan_lewat_batas():
+    """Lazada baru dipesan: Pending + 0 = belum ada batas. Status lain + 0 = mungkin lewat."""
+    for status, lewat in (("Pending", 0), (" pending ", 0), ("PENDING", 0), ("Processing", 1),
+                          ("Request Cancel", 1), ("", 1), (None, 1)):
+        h = w.hitung([_o(1, menit=0, channel_status=status)], SEKARANG)
+        assert (h["lewat_batas"], h["batas_hari_ini"], h["tanpa_batas"]) == \
+            (lewat, lewat, 1 - lewat), (status, h)
+    # Pending dengan sisa menit sungguhan tetap dihitung biasa
+    assert w.hitung([_o(1, menit=60, channel_status="Pending")], SEKARANG)["batas_hari_ini"] == 1
 
 
 def uji_contoh_nilai_dari_sniff():
@@ -110,7 +133,7 @@ def uji_ganti_bulan_dan_zona_waktu_pemanggil():
     sekarang_utc = datetime(2026, 11, 30, 18, 0, tzinfo=timezone.utc)     # = 1/12 01.00 WIB
     h = w.hitung([_o(1, _jam(30, 22)), _o(2, _jam(1, 0, 30, bulan=12))], sekarang_utc)
     assert h["kemarin"] == 1 and h["waktu"].day == 1, h
-    assert "(30/11): 1" in w.teks_hasil(h)
+    assert "(30/11): 1" in w.teks_log(w.susun("", sekarang_utc, h))
 
 
 def uji_pesanan_dobel_antar_halaman_dihitung_sekali():
@@ -120,39 +143,105 @@ def uji_pesanan_dobel_antar_halaman_dihitung_sekali():
 
 
 def uji_teks_log():
-    teks = w.teks_hasil(w.hitung([_o(1, _jam(25, 10), menit=60)], SEKARANG), "TIPE 1")
-    assert "Proses TIPE 1 selesai." in teks and "jam 15.30 (26/11/2026)" in teks, teks
-    assert "Total Pesanan Batas Kirim HARI INI (26/11): 1" in teks, teks
-    assert "Total Pesanan Tanggal Pesanan KEMARIN (25/11): 1" in teks, teks
-    assert "SUDAH LEWAT" not in teks and "SEBELUM kemarin" not in teks and "Tanpa info" not in teks
+    h = w.hitung_semua(_siap([_o(1, _jam(25, 10), menit=60)]), SEKARANG)
+    teks = w.teks_log(w.susun("TIPE 1", SEKARANG, h))
+    assert "Proses TIPE 1 selesai." in teks and "jam 15.30 (2026-11-26)" in teks, teks
+    assert "Total Pesanan BATAS KIRIM HARI INI (26/11): 1" in teks, teks
+    assert "Total Pesanan TANGGAL PESANAN KEMARIN (25/11): 1" in teks, teks
+    assert "- Siap Proses: 1" in teks and "belum diproses: 1" in teks, teks
+    assert "LEWAT" not in teks and "SEBELUM kemarin" not in teks and "Tanpa info" not in teks
     # angka nol tetap ditampilkan
-    teks = w.teks_hasil(w.hitung([], SEKARANG))
+    teks = w.teks_log(w.susun("", SEKARANG, w.hitung([], SEKARANG)))
     assert "HARI INI (26/11): 0" in teks and "KEMARIN (25/11): 0" in teks, teks
     assert teks.startswith("Proses selesai."), teks
-    teks = w.teks_hasil(w.hitung([_o(1, _jam(20, 1), menit=-5), _o(2, menit=0)], SEKARANG))
-    assert "SUDAH LEWAT batas kirim: 1" in teks and "masih Siap Proses: 1" in teks, teks
+    dihentikan = w.susun("TIPE 1 (DIHENTIKAN)", SEKARANG, w.hitung([], SEKARANG))
+    assert w.teks_log(dihentikan).startswith("Proses TIPE 1 (DIHENTIKAN).")
+    assert "selesai" not in wd.keterangan_bawah(dihentikan)
+    assert "/DIHENTIKAN/.test(d.judul)" in su.HTML_UI.read_text(encoding="utf-8")
+    h = w.hitung([_o(1, _jam(20, 1), menit=-5), _o(2, menit=0, channel_status="Pending")], SEKARANG)
+    teks = w.teks_log(w.susun("", SEKARANG, h))
+    assert "1 SUDAH / MUNGKIN SUDAH LEWAT" in teks and "belum diproses: 1" in teks, teks
     assert "Tanpa info batas kirim (cek manual di Jubelio): 1" in teks, teks
+
+
+# ---------- gabungan semua status ----------
+
+def uji_hitung_semua_status_rincian_dan_dobel_lintas_status():
+    hasil = _siap(
+        [_o(1, _jam(25, 10), menit=60), _o(2, menit=5000)],
+        **{"Stok Kosong": [_o(3, _jam(25, 11), menit=60), _o(2, menit=5000)],   # 2 pindah status
+           "Request Cancel": [_o(4, menit=60)],
+           "Picklist Belum Selesai": [_o(5, _jam(25, 9), menit=5000)],
+           "Gagal Proses": [_o(6, menit=60)],
+           "Sudah Diproses Belum Terkirim": [
+               _o(1, menit=60),                                 # sudah dihitung: tidak dobel
+               _o(10, menit=60, tracking_number="R1"), _o(11, menit=60, tracking_no="R2"),
+               _o(12, menit=60), _o(13, menit=5000)]})
+    h = w.hitung_semua(hasil, SEKARANG)
+    assert (h["total"], h["batas_hari_ini"], h["kemarin"]) == (6, 4, 3), h
+    assert h["rincian_batas"] == {"Siap Proses": 1, "Stok Kosong": 1, "Request Cancel": 1,
+                                  "Gagal Proses": 1}, h
+    assert h["rincian_kemarin"] == {"Siap Proses": 1, "Stok Kosong": 1,
+                                    "Picklist Belum Selesai": 1}, h
+    assert h["kirim"] == _kirim(batas=3, tanpa_resi=1), h["kirim"]
+    d = w.susun("TIPE 1", SEKARANG, h)
+    assert d["kartu"][0]["rincian"][0] == "Siap Proses: 1", d["kartu"][0]
+    assert "Stok Kosong: 1" in d["kartu"][0]["rincian"] and "Request Cancel: 1" in d["kartu"][0]["rincian"]
+    # pesanan belum terkirim TIDAK ikut angka utama
+    assert d["kartu"][0]["angka"] == 4 and d["kirim"]["judul"].endswith("batas hari ini: 3")
+    assert d["kirim"]["genting"] and "1 di antaranya BELUM PUNYA NOMOR RESI" in d["kirim"]["rincian"][0]
+
+
+def uji_hitung_kirim_nilai_nol_data_lama_tidak_jadi_alarm_resi():
+    baris = [_o(1, _jam(26, 8), menit=0), _o(2, _jam(25, 8), menit=0, tracking_number="R"),
+             _o(3, _jam(1, 8), menit=0),                 # data lama tanpa resi: bukan alarm
+             _o(4, menit=0, channel_status="Pending"),   # belum ada info
+             _o(5, menit=None), _o(6, menit=60, tracking_number="R"),
+             _o(6, menit=60, tracking_number="R")]       # dobel antar halaman
+    assert w.hitung_kirim(baris, SEKARANG) == _kirim(batas=1, tanpa_resi=1, nol=3, nol_baru=2)
+    assert w.hitung_kirim([], SEKARANG) == _kirim()
 
 
 # ---------- data tampilan & persistensi ----------
 
 def uji_tingkat_urgensi_dan_isi_data():
     kasus = [({}, "aman"), ({"tanpa_batas": 3}, "waspada"), ({"kemarin": 6}, "bahaya"),
-             ({"sebelum_kemarin": 1}, "bahaya"), ({"batas_hari_ini": 2, "kemarin": 6}, "bahaya")]
+             ({"sebelum_kemarin": 1}, "bahaya"), ({"batas_hari_ini": 2, "kemarin": 6}, "bahaya"),
+             ({"kirim": _kirim()}, "aman"), ({"kirim": _kirim(batas=5000)}, "waspada"),
+             ({"kirim": _kirim(batas=5000, tanpa_resi=1)}, "bahaya"),
+             ({"kirim": _kirim(nol=90)}, "aman"),           # hanya data lama: tidak mengganggu
+             ({"kirim": _kirim(nol=90, nol_baru=2)}, "waspada"),
+             ({"kurang": {"Siap Proses": 1}}, "waspada"),
+             ({"galat": {"Stok Kosong": "HTTP 500"}}, "gagal"),
+             ({"galat": {"Stok Kosong": "x"}, "batas_hari_ini": 1}, "bahaya")]
     for ubah, level in kasus:
         assert _hasil(**ubah)["level"] == level, ubah
     d = _hasil(batas_hari_ini=2, lewat_batas=1, kemarin=6, tanpa_batas=3, sebelum_kemarin=4, total=15)
-    assert d["pesan"].startswith("2 PESANAN WAJIB KELUAR HARI INI"), d["pesan"]
+    assert d["pesan"].startswith("2 PESANAN BATAS HARI INI BELUM DIPROSES"), d["pesan"]
     assert [(k["label"], k["tanggal"], k["angka"]) for k in d["kartu"]] == [
         ("BATAS KIRIM HARI INI", "26/11", 2), ("TANGGAL PESANAN KEMARIN", "25/11", 6)], d["kartu"]
-    assert "1 SUDAH LEWAT" in d["kartu"][0]["keterangan"] and d["total"] == 15
+    assert d["kartu"][0]["keterangan"].startswith("1 SUDAH / MUNGKIN") and d["total"] == 15
     assert len(d["catatan"]) == 2 and (d["tanggal"], d["jam"]) == ("2026-11-26", "15.30")
     assert _hasil(kemarin=6)["pesan"].startswith("6 PESANAN KEMARIN")
     assert _hasil(sebelum_kemarin=4)["pesan"].startswith("4 PESANAN LAMA")
-    assert _hasil()["id"] != _hasil()["id"]
+    assert _hasil(kirim=_kirim(batas=7))["pesan"] == "7 PESANAN BATAS HARI INI BELUM TERKIRIM"
+    assert _hasil()["id"] != _hasil()["id"] and _hasil()["kirim"] is None
     # sebab panjang/berbaris-baris dipendekkan supaya pop up muat di layar
     sebab = w.susun("", SEKARANG, sebab="baris satu\n" + "x" * 900)["catatan"][1]
     assert len(sebab) <= w.MAKS_SEBAB_POPUP + len("Sebab: ") and "\n" not in sebab
+
+
+def uji_sebagian_data_gagal_tidak_pernah_terlihat_aman():
+    d = _hasil(galat={"Stok Kosong": "HTTP 500"})
+    assert d["level"] == "gagal" and [k["angka"] for k in d["kartu"]] == [None, None]
+    assert any("GAGAL mengambil Stok Kosong" in c for c in d["catatan"]), d["catatan"]
+    d = _hasil(galat={"Stok Kosong": "HTTP 500"}, batas_hari_ini=4)    # angka sebagian tetap tampil
+    assert [k["angka"] for k in d["kartu"]] == [4, None] and d["level"] == "bahaya"
+    # gagal mengambil "belum terkirim" saja: angka utama utuh, tapi tetap diberi tahu
+    h = w.hitung_semua({**_siap([]), "Sudah Diproses Belum Terkirim":
+                        {"data": [], "kurang": 0, "galat": "timeout"}}, SEKARANG)
+    d = w.susun("", SEKARANG, h)
+    assert d["level"] == "gagal" and [k["angka"] for k in d["kartu"]] == [0, 0] and d["kirim"] is None
 
 
 def uji_simpan_baca_dan_konfirmasi():
@@ -208,7 +297,7 @@ def uji_jalankan_sukses_cetak_simpan_dan_pop_up():
         popup.append(data)
         return True
 
-    h = w.jalankan("TIPE 2", ambil=lambda: [_o(1, _jam(25, 9), menit=10)], tampil_popup=tampil,
+    h = w.jalankan("TIPE 2", ambil=lambda: _siap([_o(1, _jam(25, 9), menit=10)]), tampil_popup=tampil,
                    cetak=cetak.append, sekarang=SEKARANG)
     assert h["kemarin"] == 1 and len(popup) == 1 and popup[0]["judul"] == "TIPE 2"
     assert w.baca()["popup_desktop"] is True
@@ -237,18 +326,18 @@ def uji_jalankan_tahan_error_cetak_simpan_dan_pop_up():
         popup.append(data)
         return True
 
-    assert w.jalankan(ambil=lambda: [], tampil_popup=tampil, cetak=meledak, sekarang=SEKARANG)
+    assert w.jalankan(ambil=lambda: _siap([]), tampil_popup=tampil, cetak=meledak, sekarang=SEKARANG)
     assert len(popup) == 1                       # gagal cetak tidak membatalkan pop up
     for rusak in (meledak, lambda data: False):  # pop up desktop tidak bisa -> web yang berbunyi
         _bersihkan()
-        assert w.jalankan(ambil=lambda: [], tampil_popup=rusak, cetak=lambda *_: None,
+        assert w.jalankan(ambil=lambda: _siap([]), tampil_popup=rusak, cetak=lambda *_: None,
                           sekarang=SEKARANG)
         assert w.baca()["popup_desktop"] is False
-    assert w.jalankan(ambil=lambda: [], tampil_popup=tampil, cetak=lambda *_: None,
+    assert w.jalankan(ambil=lambda: _siap([]), tampil_popup=tampil, cetak=lambda *_: None,
                       sekarang=SEKARANG, simpan_hasil=meledak)
 
 
-def uji_ambil_pesanan_tanpa_filter_channel_dan_semua_halaman():
+def uji_ambil_pesanan_semua_status_tanpa_filter():
     diminta = []
 
     class KlienPalsu:
@@ -256,19 +345,143 @@ def uji_ambil_pesanan_tanpa_filter_channel_dan_semua_halaman():
             assert token == "tok"
 
         def get(self, path, params=None):
-            diminta.append((path, dict(params)))
-            data = {1: [_o(1), _o(2)], 2: [_o(3)]}[params["page"]]
-            return {"data": data, "totalCount": 3}
+            diminta.append((path.split("/")[-2], dict(params)))
+            return {"data": [_o(len(diminta))], "totalCount": 1}
 
     with mock.patch.dict(os.environ, {"JUBELIO_EMAIL": "a", "JUBELIO_PASSWORD": "b"}), \
             mock.patch.object(w.jubelio, "login", return_value="tok"), \
             mock.patch.object(w.proses_label, "Klien", KlienPalsu):
         hasil = w.ambil_pesanan()
-    assert [o["salesorder_id"] for o in hasil] == [1, 2, 3]
-    assert [p["page"] for _, p in diminta] == [1, 2]
-    for path, p in diminta:
-        assert path.endswith("orders/ready-to-process/")
+    # urutan penting: stok kosong sebelum siap proses, "belum terkirim" paling akhir
+    assert [t for t, _ in diminta] == ["empty-stock", "request-cancel", "ready-to-process",
+                                       "ready-to-pick", "failed", "ready-to-ship"], diminta
+    assert all(v["galat"] == "" and v["kurang"] == 0 and len(v["data"]) == 1 for v in hasil.values())
+    for _, p in diminta:
         assert not any(k.startswith(("channel_ids", "couriers", "order_type")) for k in p), p
+        assert p["sort_direction"] == "ASC" and p["page_size"] == 200
+
+
+def uji_ambil_semua_kegagalan_per_status():
+    def klien(rusak):
+        class K:
+            def get(self, path, params=None):
+                if rusak in path:
+                    raise RuntimeError("HTTP 500 " + rusak)
+                return {"data": [], "totalCount": 0}
+        return K()
+
+    hasil = w.ambil_semua(klien("empty-stock"))
+    assert "HTTP 500" in hasil["Stok Kosong"]["galat"] and not hasil["Siap Proses"]["galat"]
+    assert len(hasil) == len(w.TAB_BELUM_DIPROSES) + 1
+    try:
+        w.ambil_semua(klien("ready-to-process"))     # tanpa Siap Proses angkanya tak berarti
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("harus dilempar")
+    popup = []
+    assert w.jalankan(ambil=lambda: w.ambil_semua(klien("ready-to-process")),
+                      tampil_popup=popup.append, cetak=lambda *_: None) is None
+    assert popup[0]["level"] == "gagal" and popup[0]["kartu"][0]["angka"] is None
+
+
+def uji_bentuk_data_tak_terduga_tetap_muncul_pop_up():
+    popup = []
+    assert w.jalankan(ambil=lambda: _siap([{"transaction_date": "bukan tanggal"}]),
+                      tampil_popup=popup.append, cetak=lambda *_: None) is None
+    assert popup[0]["level"] == "gagal"
+
+
+class _Daftar:
+    """Daftar Jubelio tiruan berhalaman yang bisa berubah di antara request."""
+
+    def __init__(self, jumlah, ubah=None):
+        self.isi = [{"salesorder_id": i} for i in range(jumlah)]
+        self.ubah, self.halaman = ubah, []
+
+    def get(self, path, params=None):
+        p, n = params["page"], params["page_size"]
+        self.halaman.append(p)
+        urut = self.isi if params["sort_direction"] == "ASC" else self.isi[::-1]
+        j = {"data": urut[(p - 1) * n:p * n], "totalCount": len(self.isi)}
+        if self.ubah:
+            self.ubah(self, len(self.halaman))
+        return j
+
+
+def _ids(daftar):
+    return {o["salesorder_id"] for o in daftar}
+
+
+def uji_ambil_daftar_dari_halaman_terakhir():
+    for jumlah, urutan in ((0, [1]), (200, [1]), (201, [1, 2, 1]), (450, [1, 3, 2, 1])):
+        k = _Daftar(jumlah)
+        data, kurang = w.ambil_daftar(k, "ready-to-process")
+        assert (len(data), kurang, k.halaman) == (jumlah, 0, urutan), (jumlah, k.halaman)
+
+
+def uji_pesanan_keluar_saat_diambil_tidak_membuat_yang_lain_hilang():
+    """Simulasi verifikasi 26/11: cara lama kehilangan 5 pesanan yang masih menunggu."""
+    for saat in (1, 2, 3):
+        def ubah(k, ke, saat=saat):
+            if ke == saat:
+                k.isi = k.isi[5:]
+        k = _Daftar(450, ubah)
+        data, kurang = w.ambil_daftar(k, "ready-to-process")
+        assert _ids(k.isi) <= _ids(data), (saat, len(_ids(k.isi) - _ids(data)))
+        assert kurang == 0, (saat, kurang)
+
+
+def uji_pesanan_baru_masuk_saat_diambil_bukan_dianggap_kurang():
+    def ubah(k, ke):
+        k.isi.append({"salesorder_id": 1000 + ke})
+    k = _Daftar(450, ubah)
+    data, kurang = w.ambil_daftar(k, "ready-to-process")
+    assert kurang == 0 and _ids(range_ids(450)) <= _ids(data) and len(k.halaman) == 4
+
+
+def range_ids(n):
+    return [{"salesorder_id": i} for i in range(n)]
+
+
+def uji_urutan_seri_di_batas_halaman_terlihat_di_putaran_urutan_lain():
+    """Nyata 27/11: jam pesan seri di batas halaman -> ASC SELALU menampilkan satu pesanan dua kali
+    dan menyembunyikan yang lain; mengambil ulang dengan cara sama tidak akan pernah menemukannya."""
+    class SeriTetap(_Daftar):
+        arah = []
+
+        def get(self, path, params=None):
+            j = super().get(path, params)
+            self.arah.append((params["sort_direction"], params["page_size"]))
+            if (params["sort_direction"], params["page_size"], params["page"]) == ("ASC", 200, 2):
+                j["data"] = [{"salesorder_id": 199}, *j["data"][1:]]     # id 200 tersembunyi
+            return j
+
+    k = SeriTetap(450)
+    data, kurang = w.ambil_daftar(k, "ready-to-ship")
+    assert kurang == 0 and _ids(data) == set(range(450))
+    assert list(dict.fromkeys(k.arah)) == [("ASC", 200), ("DESC", 200)], k.arah
+    assert len(set(w.PUTARAN)) == len(w.PUTARAN) >= 3          # tiap putaran harus berbeda
+
+
+def uji_daftar_tetap_kurang_dilaporkan():
+    class Bolong(_Daftar):
+        def get(self, path, params=None):
+            j = super().get(path, params)
+            j["data"] = [o for o in j["data"] if o["salesorder_id"] != 7]
+            return j
+    k = Bolong(450)
+    data, kurang = w.ambil_daftar(k, "ready-to-process")
+    assert (len(data), kurang, len(k.halaman)) == (449, 1, 4 + 4 + 4)    # 3 putaran, 3 halaman
+    h = w.hitung_semua(w.ambil_semua(Bolong(10)), SEKARANG)
+    assert h["kurang"]["Siap Proses"] == 1
+    d = w.susun("", SEKARANG, h)
+    assert d["level"] != "aman" and any("mungkin kurang 1" in c for c in d["catatan"])
+    # melewati batas halaman pengaman: ditandai kurang, tidak diulang sia-sia
+    with mock.patch.object(w, "MAKS_BARIS", 400):
+        k = _Daftar(900)
+        data, kurang = w.ambil_daftar(k, "ready-to-ship")
+        assert (len(data), kurang, k.halaman) == (400, 500, [1, 2, 1])
 
 
 def uji_ambil_pesanan_tanpa_kredensial():
@@ -422,8 +635,10 @@ def uji_jendela_desktop_semua_tingkat_dan_layar_pendek():
     if os.name != "nt":
         return
     h = w.hitung([], SEKARANG)
+    rincian = {label: 1111 for _, label in w.TAB_BELUM_DIPROSES}     # semua status terisi
     h.update(batas_hari_ini=12345, lewat_batas=999, kemarin=4321, sebelum_kemarin=77,
-             tanpa_batas=88, total=20000)
+             tanpa_batas=88, total=20000, rincian_batas=rincian, rincian_kemarin=rincian,
+             kirim=_kirim(batas=55555, tanpa_resi=44, nol=333, nol_baru=22))
     kasus = [w.susun("EVENT - TIPE 2", SEKARANG, h), w.susun("", SEKARANG, sebab="x" * 900),
              _hasil(), _hasil(tanpa_batas=3)]
     for data in kasus:
@@ -462,9 +677,12 @@ def uji_jendela_gagal_dibuat_pakai_messagebox():
             mock.patch.object(wd, "_messagebox") as kotak:
         wd.tampilkan(data)
     assert kotak.call_args.args == (data,)
-    teks = wd.teks_polos(data)
+    with mock.patch("ctypes.windll", create=True) as windll:
+        w.simpan(data)
+        wd._messagebox(data)
+    teks = windll.user32.MessageBoxW.call_args.args[1]
     assert "KEMARIN (25/11): 1" in teks and data["pesan"] in teks
-    assert "(26/11): ?" in wd.teks_polos(w.susun("", SEKARANG, sebab="x"))
+    assert "(26/11): ?" in w.teks_log(w.susun("", SEKARANG, sebab="x"))
 
 
 # ---------- UI web ----------
@@ -519,6 +737,8 @@ def uji_halaman_ui_punya_pop_up_wajib_cek():
             assert f"d.{kunci}" in html, kunci
     for kunci in _hasil()["kartu"][0]:
         assert f"k.{kunci}" in html, kunci
+    for kunci in _hasil(kirim=_kirim(batas=1))["kirim"]:
+        assert f"d.kirim.{kunci}" in html, kunci
 
 
 def uji_rekap_waktu_memanggil_wajib_cek_paling_akhir():
@@ -540,6 +760,185 @@ def uji_rekap_waktu_memanggil_wajib_cek_paling_akhir():
     finally:
         mock.patch.stopall()
     assert urutan == ["peringatan"] * 4 + ["wajib:EVENT - MALAM"], urutan
+
+
+def uji_rekap_error_wajib_cek_tetap_dipanggil():
+    dipanggil = []
+    with mock.patch.object(w, "jalankan", dipanggil.append), \
+            mock.patch.object(rekap_waktu.peringatan_sisa, "cetak", side_effect=OSError("uji")), \
+            mock.patch.object(sys, "argv", ["rekap_waktu.py", "TIPE 3", "A:1:2"]), \
+            mock.patch("builtins.print"):
+        try:
+            rekap_waktu.main()
+        except OSError:
+            pass
+    assert dipanggil == ["TIPE 3"]
+    dipanggil.clear()
+    with mock.patch.object(w, "jalankan", dipanggil.append), \
+            mock.patch.object(sys, "argv", ["rekap_waktu.py", "TIPE 3", "argumen-rusak"]), \
+            mock.patch("builtins.print"):
+        try:
+            rekap_waktu.main()
+        except ValueError:
+            pass
+    assert dipanggil == ["TIPE 3"]
+
+
+def uji_menu_konsol_ctrl_c_dan_coba_ulang_error():
+    panggilan = []
+
+    def jalankan(argumen, env):
+        panggilan.append((argumen, env))
+        if len(panggilan) == 2:
+            raise KeyboardInterrupt
+        return 0
+
+    try:
+        mk.jalankan_tipe("TIPE 3", False, "x/1", jalankan=jalankan, cetak=lambda *a: None)
+    except KeyboardInterrupt:
+        pass
+    else:
+        raise AssertionError("Ctrl+C harus diteruskan")
+    assert len(panggilan) == 3 and panggilan[-1][0] == w.perintah("TIPE 3 (DIHENTIKAN)"), panggilan[-1]
+    assert all(env[w.ENV_PEMANGGIL] == "1" for _, env in panggilan)
+    panggilan.clear()
+    with mock.patch.object(mk.coba_ulang, "jalankan", side_effect=RuntimeError("rusak")):
+        mk.jalankan_tipe("TIPE 3", False, "x/1", cetak=lambda *a: None,
+                         jalankan=lambda a, env: panggilan.append((a, env)) or 0)
+    assert Path(panggilan[-1][0][1]).name == "rekap_waktu.py"
+
+
+def _job_ui(luncur, hentikan_saat=None):
+    """Jalankan job UI dengan proses tiruan; kembalikan keadaan akhir."""
+    jh._job = jh._proses = None
+    with mock.patch.object(jh, "_luncurkan", luncur), \
+            mock.patch.object(jh, "_sesi_label", return_value="x/1"), \
+            mock.patch.object(jh.transfer_stok, "pesan", return_value=None), \
+            mock.patch.object(jh.coba_ulang, "jalankan", side_effect=RuntimeError("rusak")):
+        jh.mulai(["Recheck stok", "Sampel TikTok (nilai 0)"], "TIPE 3")
+        batas = time.monotonic() + 30
+        dihentikan = False
+        while jh.keadaan()["status"] == "jalan" and time.monotonic() < batas:
+            if hentikan_saat and not dihentikan and hentikan_saat(jh.keadaan()):
+                assert jh.hentikan() is True
+                dihentikan = True
+            time.sleep(0.05)
+    return jh.keadaan()
+
+
+def _proses_palsu(kode):
+    return subprocess.Popen([sys.executable, "-c", kode], stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True, encoding="utf-8")
+
+
+def uji_job_ui_dihentikan_tetap_wajib_cek_dan_klik_kedua_tidak_mematikannya():
+    for titik in ("--recheck-stok", "rekap_waktu.py"):      # saat langkah, dan saat rekap
+        panggilan = []
+
+        def luncur(argumen, env, titik=titik):
+            panggilan.append((argumen, env))
+            if any(titik in a for a in argumen):
+                return _proses_palsu("import time; print('mulai', flush=True); time.sleep(30)")
+            if "--judul" in argumen:     # WAJIB CEK: klik Hentikan kedua tidak boleh mematikannya
+                return _proses_palsu("import time; print('cek', flush=True); time.sleep(1.5); "
+                                     "print('cek tuntas')")
+            return _proses_palsu("print('ok')")
+
+        def saat(k, tanda=[]):
+            return "mulai" in k["lines"]
+
+        jh._job = jh._proses = None
+        with mock.patch.object(jh, "_luncurkan", luncur), \
+                mock.patch.object(jh, "_sesi_label", return_value="x/1"), \
+                mock.patch.object(jh.transfer_stok, "pesan", return_value=None), \
+                mock.patch.object(jh.coba_ulang, "jalankan", return_value=(0, 0)):
+            jh.mulai(["Recheck stok", "Sampel TikTok (nilai 0)"], "TIPE 3")
+            batas = time.monotonic() + 40
+            while "mulai" not in jh.keadaan()["lines"] and time.monotonic() < batas:
+                time.sleep(0.05)
+            assert jh.hentikan() is True
+            while "cek" not in jh.keadaan()["lines"] and time.monotonic() < batas:
+                time.sleep(0.05)
+            assert jh.hentikan() is True                     # klik kedua selagi WAJIB CEK jalan
+            while jh.keadaan()["status"] == "jalan" and time.monotonic() < batas:
+                time.sleep(0.05)
+        k = jh.keadaan()
+        assert k["status"] == "dihentikan" and "cek tuntas" in k["lines"], (titik, k["lines"])
+        assert panggilan[-1][0] == w.perintah("TIPE 3 (DIHENTIKAN)"), (titik, panggilan[-1])
+        assert all(env[w.ENV_PEMANGGIL] == "1" for _, env in panggilan)
+
+
+def uji_job_ui_coba_ulang_error_tetap_rekap():
+    panggilan = []
+
+    def luncur(argumen, env):
+        panggilan.append(argumen)
+        return _proses_palsu("print('ok')")
+
+    k = _job_ui(luncur)
+    assert k["status"] == "selesai" and Path(panggilan[-1][1]).name == "rekap_waktu.py", k
+    assert not any("--judul" in a for a in panggilan)       # tidak dobel kalau tidak dihentikan
+
+
+def uji_server_download_ulang_dan_pulih_memunculkan_wajib_cek():
+    panggilan = []
+
+    def luncur(argumen, env):
+        panggilan.append((argumen, env))
+        return _proses_palsu("print('keluaran')")
+
+    item = {"picklist": "PICK-1", "nama": "x", "sesi": "2026-11-26/1"}
+    with mock.patch.object(su.jh, "_luncurkan", luncur):
+        job = {"status": "jalan", "lines": [], "total": 2, "maju": 0, "gagal": 0}
+        su._kerjakan_lanjut(job, [item, {**item, "picklist": "PICK-2"}])
+        assert job["status"] == "selesai" and len(panggilan) == 3
+        assert panggilan[-1][0] == w.perintah("Download ulang")    # SEKALI, sesudah semua
+        assert all(env[w.ENV_PEMANGGIL] == "1" for _, env in panggilan)
+        for mode, jumlah in (("jalankan", 2), ("cek", 1)):          # mode uji: tanpa pop up
+            panggilan.clear()
+            job = {"mode": mode, "status": "jalan", "lines": [], "hasil": {}, "aktif": {},
+                   "tahap": {}, "maju": 0, "folder": None, "kode": None}
+            su._kerjakan_pulih(job, ["python", "main.py", "--pulihkan-sesi", "x/1"])
+            assert job["status"] == "selesai" and len(panggilan) == jumlah, (mode, panggilan)
+            if mode == "jalankan":
+                assert panggilan[-1][0] == w.perintah("Pemulihan sesi")
+
+
+def uji_main_dijalankan_langsung():
+    def args(**kw):
+        dasar = dict(jalankan=False, lanjut=None, upload_iresis=False, pulihkan_sesi=None,
+                     resi_susulan=False)
+        return type("A", (), {**dasar, **kw})()
+
+    assert m.judul_wajib_cek(args()) is None                              # mode uji
+    assert m.judul_wajib_cek(args(jalankan=True, upload_iresis=True)) is None
+    assert m.judul_wajib_cek(args(pulihkan_sesi="x/1")) is None
+    assert m.judul_wajib_cek(args(jalankan=True)) == "main.py"
+    assert m.judul_wajib_cek(args(lanjut="PICK-9")) == "download ulang PICK-9"
+    assert m.judul_wajib_cek(args(jalankan=True, pulihkan_sesi="x/1")) == "pemulihan sesi"
+    assert m.judul_wajib_cek(args(jalankan=True, resi_susulan=True)) == "resi susulan"
+
+    for judul, di_menu, galat, harapan in (("main.py", False, None, ["main.py"]),
+                                           ("main.py", True, None, []), (None, False, None, []),
+                                           ("main.py", False, RuntimeError, ["main.py"]),
+                                           ("main.py", False, KeyboardInterrupt, ["main.py"])):
+        dipanggil = []
+
+        def tiruan(galat=galat):
+            if galat:
+                raise galat()
+            return 3
+
+        env = {w.ENV_PEMANGGIL: "1" if di_menu else ""}
+        with mock.patch.object(m, "main", tiruan), mock.patch.object(w, "jalankan", dipanggil.append), \
+                mock.patch.object(m, "_judul_wajib_cek", judul), mock.patch.dict(os.environ, env):
+            try:
+                assert m.jalankan_cli() == 3
+            except (RuntimeError, KeyboardInterrupt):
+                assert galat
+        assert dipanggil == harapan, (judul, di_menu, galat, dipanggil)
+    sumber = (SRC / "main.py").read_text(encoding="utf-8")
+    assert "sys.exit(jalankan_cli())" in sumber
 
 
 def main() -> int:

@@ -126,6 +126,7 @@ import serah_terima
 import snapshot_siap_proses
 import transfer_stok
 import util_umum
+import wajib_cek
 from proses_label import durasi
 from sku_spesial import (baca_excel, buat_pdf, grup_rak_per_pesanan, hitung_sku_spesial,
                          lantai_per_pesanan, rak_dominan_per_sku, resi_kandidat,
@@ -447,6 +448,32 @@ def main() -> int:
         peringatan_sisa.cetak(peringatan_sisa._sesi)
 
 
+# diisi _main() kalau proses ini SUNGGUHAN memproses pesanan (dipakai jalankan_cli())
+_judul_wajib_cek: str | None = None
+
+
+def judul_wajib_cek(args) -> str | None:
+    """Judul pop up WAJIB CEK untuk argumen ini; None = bukan proses pesanan sungguhan (mode uji,
+    atau hanya upload IRESIS)."""
+    if not (args.jalankan or args.lanjut) or args.upload_iresis:
+        return None
+    if args.lanjut:
+        return f"download ulang {args.lanjut}"
+    if args.pulihkan_sesi:
+        return "pemulihan sesi"
+    return "resi susulan" if args.resi_susulan else "main.py"
+
+
+def jalankan_cli() -> int:
+    """Entry point command line: main(), lalu pop up WAJIB CEK kalau pesanan diproses sungguhan
+    (juga saat error/Ctrl+C) dan bukan langkah milik menu/UI yang memunculkannya sendiri."""
+    try:
+        return main()
+    finally:
+        if _judul_wajib_cek and not os.environ.get(wajib_cek.ENV_PEMANGGIL):
+            wajib_cek.jalankan(_judul_wajib_cek)
+
+
 def _main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--excel", type=Path, help="proses file Excel ini tanpa download")
@@ -616,6 +643,8 @@ def _main() -> int:
     if (galat := ambil_kunci(log, args)):
         log.error(galat)
         return 1
+    global _judul_wajib_cek
+    _judul_wajib_cek = judul_wajib_cek(args)
     if args.resi_susulan:
         return resi_susulan(log, args)
     if args.pulihkan_sesi:
@@ -1283,4 +1312,4 @@ def isi_scan_picklist(log: logging.Logger, username: str, password: str, hari: i
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(jalankan_cli())

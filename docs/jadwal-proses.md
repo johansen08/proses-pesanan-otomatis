@@ -5,12 +5,19 @@ dipetakan ke menu/perintah program yang sebenarnya. Ini dokumentasi
 **kebijakan/SOP tim**, bukan kode — perubahan jadwal cukup edit file ini,
 tidak perlu ubah program.
 
-**Revisi 2026-11-26 (pop up WAJIB CEK)**: setiap TIPE/MALAM/EVENT selesai (menu konsol, termasuk mode uji, maupun UI web)
-muncul pop up **"WAJIB CEK"** berisi total pesanan Siap Proses yang **batas kirim hari ini** dan yang **tanggal pesanannya
-kemarin**. Pop up tampil sebagai jendela di layar PC dan, kalau UI web terbuka, juga di halaman web. Warna **merah berkedip +
-alarm** = ada pesanan mendesak; **oranye** = ada yang harus dicek manual; **hijau** = tidak ada yang mendesak; angka **"?"** =
-data gagal diambil, cek manual di Jubelio. Tim resi wajib memeriksa angkanya lalu menekan **SUDAH SAYA CEK** (cukup sekali,
-di jendela PC atau di web). Cek ulang kapan saja: `python src/wajib_cek.py`.
+**Revisi 2026-11-26/27 (pop up WAJIB CEK)**: setiap proses pesanan **selesai atau dihentikan** (menu konsol termasuk mode
+uji, UI web Harian/Event, Download ulang, Pulih, dan perintah `--jalankan` manual) muncul pop up **"WAJIB CEK"**:
+- **dua angka besar** = pesanan **belum diproses** (Siap Proses, Stok Kosong, Request Cancel, picklist belum selesai, gagal;
+  rinciannya tertulis di tiap kotak) yang **batas kirimnya hari ini** dan yang **tanggal pesanannya kemarin**;
+- **kotak terpisah** = pesanan **sudah diproses tapi belum terkirim** yang batasnya hari ini (pastikan diserahkan ke kurir),
+  dan yang **belum punya nomor resi** (periksa segera).
+
+Warna **merah berkedip + alarm** = ada pesanan mendesak belum diproses / belum beresi; **oranye** = ada yang harus dicek
+atau dipastikan terkirim; **hijau** = tidak ada apa pun; angka **"?"** = data gagal diambil, cek manual di Jubelio. Kalau
+tertulis "data mungkin kurang", cek manual juga. Angka hanya benar pada **jam yang tertulis** di pop up (pesanan yang masuk
+sesudahnya belum terhitung). Tim resi wajib memeriksa angkanya lalu menekan **SUDAH SAYA CEK** (cukup sekali, di jendela PC
+atau di web). Cek ulang kapan saja: `python src/wajib_cek.py`. Kalau jendela program ditutup paksa atau PC mati di tengah
+proses, pop up tidak muncul: jalankan cek ulang itu.
 
 **Revisi 2026-10-12 (menu konsol)**: isi tiap TIPE/MALAM (daftar langkah, flag, `--lewati-malam`, `--non-wajib*`) kini
 HANYA ditulis di `src/alur.py` (`PRESET`); `bat\proses-harian.bat`, `proses-event.bat`, `proses-malam.bat` dan kembaran

@@ -267,8 +267,9 @@ def uji_server_ui_pulih_status_dan_job():
                 assert j["tahap"]["PICK-000000001"] == "minta resi", j["tahap"]
                 assert j["hasil"]["PICK-000000002"] == {"resi": 1, "total": 3, "sisa": 2}
                 assert j["hasil"]["PICK-000000004"] == {"gagal": "boom"}
+                assert "wajib_cek.py" in diluncurkan[1][1]          # sesudah pemulihan sungguhan
                 su.mulai_pulih({"tanggal": tgl, "sesi": "10"}, "cek")
-                assert "--jalankan" not in diluncurkan[1]
+                assert "--jalankan" not in diluncurkan[2]
     peringatan_resi._file_peringatan = None
     peringatan_gagal._file_peringatan = None
     print("  server_ui pulih: status picklist dari data lokal, validasi, job membaca hasil per picklist & folder tujuan")
@@ -493,8 +494,8 @@ def uji_server_ui_download_ulang_picklist_terhenti():
                         break
                     time.sleep(0.1)
                 assert j["status"] == "selesai" and j["maju"] == 2 and j["gagal"] == 0, j
-                assert len(panggilan) == 2
-                a, b = panggilan
+                assert len(panggilan) == 3 and "wajib_cek.py" in panggilan[2][1]   # satu WAJIB CEK di akhir
+                a, b = panggilan[:2]
                 assert a[a.index("--lanjut") + 1] == "PICK-000000001" and "--tag" in a and "SPX_SPESIAL" in a
                 assert b[b.index("--lanjut") + 1] == "PICK-000000002" and b[b.index("--subfolder") + 1] == "URGENT"
                 assert a[a.index("--sesi") + 1] == "2026-10-09/2" and a[-1] == "--jalankan"
