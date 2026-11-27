@@ -6,6 +6,9 @@ master "PICK LIST - EXCEL ... MASTER" - program TIDAK PERNAH membuka/menulis fil
 (dulu salinan ~51 ribu baris: buka ~48 detik + simpan ~67 detik per proses, lihat riwayat
 insiden 2026-10-06). Template dibuat ulang lewat src/buat_template_picklist.py.
 
+Download ulang picklist yang gagal (`--lanjut`, catat(..., perbarui=True)) MEMPERBARUI baris
+nomor picklist itu (lihat _perbarui_baris()), tidak menambah baris baru.
+
 Kolom P (SCAN) diisi terpisah oleh isi_scan() setelah upload IRESIS (total resi per picklist).
 
 Kolom yang diisi (nilainya saja, rumus bawaan template dibiarkan): F=operator (operator aktif,
@@ -84,9 +87,21 @@ class _Buku:
                       if str(ws.cell(BARIS_DATA_AWAL, c).value or "").startswith("=")}
         self.gaya = [copy.copy(ws.cell(BARIS_DATA_AWAL, c)._style)
                      for c in range(1, KOLOM_TERAKHIR + 1)]
+        self.isian = _isian_template(ws)     # warna asli per kolom, bebas dari kuning baris 6
         self.tinggi = ws.row_dimensions[BARIS_DATA_AWAL].height
         self.kotor = False            # ada perubahan yang belum tersimpan
         self.dicatat = 0              # picklist yang ditambahkan proses ini
+
+
+def _isian_template(ws) -> list:
+    """Fill asli kolom 1..KOLOM_TERAKHIR baris contoh, diambil dari TEMPLATE: baris 6 file sesi
+    bisa sudah kuning (picklist pertama TERHENTI/CANCEL) dan tidak boleh ikut tersalin. Tanpa
+    template, dipakai baris 6 `ws` apa adanya."""
+    if TEMPLATE.exists():
+        from openpyxl import load_workbook
+
+        ws = load_workbook(TEMPLATE).worksheets[0]
+    return [copy.copy(ws.cell(BARIS_DATA_AWAL, c).fill) for c in range(1, KOLOM_TERAKHIR + 1)]
 
 
 _buku: dict[Path, _Buku] = {}
@@ -128,19 +143,27 @@ def _buka(folder_sesi: Path) -> _Buku | None:
 
 
 # ============================================================== catat
-def catat(folder_sesi: Path, baris_riwayat: dict, nomor_terlompat: list[int] | None = None) -> None:
+def catat(folder_sesi: Path, baris_riwayat: dict, nomor_terlompat: list[int] | None = None,
+          perbarui: bool = False) -> None:
     """Panggil di titik yang sama dengan proses_label.catat_riwayat() - 1 baris
     riwayat_picklist.xlsx = 1 baris PICKLIST.xlsx di folder sesi `folder_sesi`. `nomor_terlompat`:
     hasil peringatan_picklist.ambil_nomor_hilang() diambil SEGERA setelah picklist ini dibuat -
-    tiap nomor dapat baris kuning tersendiri sebelum baris picklist ini."""
-    if _angka_picklist(baris_riwayat.get("No Picklist", "")) is None:
+    tiap nomor dapat baris kuning tersendiri sebelum baris picklist ini. `perbarui` (download
+    ulang picklist gagal): baris nomor picklist yang sudah ada diperbarui; baru ditambahkan hanya
+    kalau nomor itu belum ada di file."""
+    nomor = _angka_picklist(baris_riwayat.get("No Picklist", ""))
+    if nomor is None:
         return
     try:
         with _lock:
             buku = _buka(Path(folder_sesi))
             if buku is None:
                 return
-            _tulis_baris(buku, baris_riwayat, nomor_terlompat)
+            baris_lama = _cari_baris(buku, nomor) if perbarui else None
+            if baris_lama is None:
+                _tulis_baris(buku, baris_riwayat, nomor_terlompat)
+            else:
+                _perbarui_baris(buku, baris_lama, baris_riwayat)
             buku.kotor = True
             buku.dicatat += 1
             _simpan(buku)
@@ -252,6 +275,7 @@ def _baris_kosong(buku: _Buku, tanggal: date) -> int:
         for c in range(1, KOLOM_TERAKHIR + 1):
             sel = ws.cell(r, c)
             sel._style = copy.copy(buku.gaya[c - 1])
+            sel.fill = copy.copy(buku.isian[c - 1])
             rumus = buku.rumus.get(c)
             if rumus:
                 sel.value = Translator(rumus, origin=f"{ws.cell(BARIS_DATA_AWAL, c).coordinate}"
@@ -268,6 +292,79 @@ def _tandai_kuning(ws, baris: int, kolom_awal: int = KOLOM_FILL_AWAL,
     isian = _isian_kuning()
     for c in range(kolom_awal, kolom_akhir + 1):
         ws.cell(baris, c).fill = isian
+
+
+def _gagal(baris_riwayat: dict) -> bool:
+    return str(baris_riwayat.get("Catatan", "")).startswith(("GAGAL", "TERHENTI"))
+
+
+def _warnai(ws, r: int, baris_gagal: bool) -> None:
+    """Baris GAGAL/TERHENTI kuning seluruhnya; selain itu hanya sel O kalau MINUS > 0."""
+    total, resi = ws.cell(r, KOLOM_M_LOLOS).value, ws.cell(r, KOLOM_N_PRINT).value
+    if baris_gagal:
+        _tandai_kuning(ws, r)
+    elif isinstance(total, (int, float)) and isinstance(resi, (int, float)) and total - resi > 0:
+        _tandai_kuning(ws, r, KOLOM_O_MINUS, KOLOM_O_MINUS)      # MINUS > 0
+
+
+def _cari_baris(buku: _Buku, nomor: int) -> int | None:
+    """Baris milik picklist `nomor` (kolom L, angka atau teks angka hasil edit tim). Baris biasa
+    didahulukan dari "PICKLIST CANCEL"; kalau dobel, dipakai yang paling atas."""
+    ws = buku.ws
+    cocok = [r for r in range(BARIS_DATA_AWAL, max(ws.max_row + 1, buku.baris_berikut))
+             if str(ws.cell(r, KOLOM_L_PICKLIST).value).strip() == str(nomor)]
+    biasa = [r for r in cocok if ws.cell(r, KOLOM_T_JENIS).value != TEKS_TERLOMPAT]
+    return (biasa or cocok or [None])[0]
+
+
+def gabung_resi(lama, baru, total):
+    """Resi Keluar sesudah download ulang. `baru` None (gagal lagi) = tetap `lama`. Kalau baris
+    sudah pernah berisi resi: download ulang hanya mengambil pesanan yang labelnya belum dicetak,
+    jadi dijumlahkan; jumlah yang melebihi total berarti pesanan yang sama terunduh lagi."""
+    if baru is None:
+        return lama
+    if not isinstance(lama, (int, float)):
+        return baru
+    if isinstance(total, (int, float)) and lama + baru > total:
+        return max(lama, baru)
+    return lama + baru
+
+
+# nomor pesanan: tanpa spasi & mengandung angka ("NON WAJIB KELUAR" / tulisan tim bukan)
+POLA_NO_PESANAN = re.compile(r"(?=\S*\d)[A-Za-z0-9_./#-]+")
+
+
+def _daftar_pesanan(teks: str) -> bool:
+    return all(POLA_NO_PESANAN.fullmatch(x.strip()) for x in teks.split(","))
+
+
+def _perbarui_baris(buku: _Buku, r: int, baris_riwayat: dict) -> None:
+    """Perbarui baris `r` dengan hasil download ulang. Operator, tanggal, jam & jenis proses awal
+    dipertahankan (juga catatan kolom U seperti NON WAJIB KELUAR / tulisan tim, dan kolom SCAN).
+    Baris "PICKLIST CANCEL" yang ternyata ada picklist-nya diubah jadi baris biasa."""
+    ws = buku.ws
+    jenis = ws.cell(r, KOLOM_T_JENIS).value
+    if jenis in (None, "", TEKS_TERLOMPAT):
+        ws.cell(r, KOLOM_T_JENIS).value = baris_riwayat.get("SKU")
+    if ws.cell(r, KOLOM_H_JAM).value is None and baris_riwayat.get("Waktu"):
+        ws.cell(r, KOLOM_H_JAM).value = _jam_desimal(
+            datetime.strptime(baris_riwayat["Waktu"], "%d-%m-%Y %H:%M"))
+    total = baris_riwayat.get("Total Pesanan")
+    if total is not None:
+        ws.cell(r, KOLOM_M_LOLOS).value = total
+    resi = baris_riwayat.get("Resi Keluar")
+    if resi is not None:      # None = gagal lagi: resi & catatan lama dibiarkan
+        ws.cell(r, KOLOM_N_PRINT).value = gabung_resi(ws.cell(r, KOLOM_N_PRINT).value, resi, total)
+        # daftar pesanan tanpa resi yang baru menggantikan yang lama; catatan lain tetap
+        bagian = [x for x in str(ws.cell(r, KOLOM_U_CATATAN).value or "").split(" | ")
+                  if x and not _daftar_pesanan(x)]
+        if _catatan_proses and _catatan_proses not in bagian:
+            bagian.insert(0, _catatan_proses)
+        bagian.append(", ".join(baris_riwayat.get("Tanpa Resi") or []))
+        ws.cell(r, KOLOM_U_CATATAN).value = " | ".join(x for x in bagian if x) or None
+    for c in range(KOLOM_FILL_AWAL, KOLOM_FILL_AKHIR + 1):
+        ws.cell(r, c).fill = copy.copy(buku.isian[c - 1])
+    _warnai(ws, r, _gagal(baris_riwayat))
 
 
 def _tulis_baris(buku: _Buku, baris_riwayat: dict, nomor_terlompat: list[int] | None) -> None:
@@ -295,7 +392,4 @@ def _tulis_baris(buku: _Buku, baris_riwayat: dict, nomor_terlompat: list[int] | 
         _catatan_proses, ", ".join(baris_riwayat.get("Tanpa Resi") or [])) if x)
     if catatan:
         ws.cell(r, KOLOM_U_CATATAN, catatan)
-    if str(baris_riwayat.get("Catatan", "")).startswith(("GAGAL", "TERHENTI")):
-        _tandai_kuning(ws, r)
-    elif isinstance(total, (int, float)) and isinstance(resi, (int, float)) and total - resi > 0:
-        _tandai_kuning(ws, r, KOLOM_O_MINUS, KOLOM_O_MINUS)      # MINUS > 0
+    _warnai(ws, r, _gagal(baris_riwayat))

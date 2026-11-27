@@ -528,7 +528,7 @@ async function muatTerhenti(){
 }
 function konfirmasiUlang(){
   const pilih=[...pilPdf];
-  modal(`<h2>Download ulang ${pilih.length} picklist?</h2><p>Picklist dilanjutkan berurutan dari langkah yang gagal (picking → resi → unduh label PDF) dan dicatat di Jubelio. PDF masuk ke folder sesi asalnya.</p><div class="chips">${pilih.map(p=>`<span class="chip mono" style="pointer-events:none">${esc(p)}</span>`).join('')}</div>
+  modal(`<h2>Download ulang ${pilih.length} picklist?</h2><p>Picklist dilanjutkan berurutan dari langkah yang gagal (picking → resi → unduh label PDF) dan dicatat di Jubelio. PDF masuk ke folder sesi asalnya, baris picklist di Excel diperbarui, lalu faktur &amp; pesanan hari ini diunggah ulang ke IRESIS.</p><div class="chips">${pilih.map(p=>`<span class="chip mono" style="pointer-events:none">${esc(p)}</span>`).join('')}</div>
    <div class="acts"><button class="btn line" onclick="tutup()">Batal</button><button class="btn" id="yaUlang">Ya, jalankan</button></div>`);
   $('#yaUlang').onclick=async()=>{
     if(!TERSAMBUNG){ATT.pdf=ATT.pdf.filter(r=>!pilPdf.has(r.picklist));pilPdf.clear();tutup();toast('Unduh ulang selesai ✓');return bangun('harian')}
@@ -545,7 +545,7 @@ function tampilUlang(){
 async function tickUlang(){
   try{const d=await muatTerhenti(),j=d.job;if(!j||!$('#uT'))return;
     const run=j.status==='jalan';
-    $('#uT').textContent=run?`Download ulang — ${j.maju}/${j.total}`:(j.status==='selesai'?'Selesai ✓ semua berhasil':`Selesai — ${j.gagal} masih gagal`);
+    $('#uT').textContent=run?`Download ulang — ${j.maju}/${j.total}`:(j.status==='selesai'?'Selesai ✓ semua berhasil':`Selesai — ${[j.gagal?j.gagal+' masih gagal':'',j.iresis_gagal?'upload ulang IRESIS gagal':''].filter(Boolean).join(', ')}`);
     $('#uBar').style.width=Math.round(j.maju/Math.max(1,j.total)*100)+'%';
     $('#uLog').textContent=j.lines.slice(-80).join('\n');$('#uLog').scrollTop=1e6;$('#uTutup').disabled=run;
     bangun('harian');

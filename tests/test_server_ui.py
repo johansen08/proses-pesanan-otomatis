@@ -494,7 +494,9 @@ def uji_server_ui_download_ulang_picklist_terhenti():
                         break
                     time.sleep(0.1)
                 assert j["status"] == "selesai" and j["maju"] == 2 and j["gagal"] == 0, j
-                assert len(panggilan) == 3 and "wajib_cek.py" in panggilan[2][1]   # satu WAJIB CEK di akhir
+                assert len(panggilan) == 4 and "wajib_cek.py" in panggilan[3][1]   # satu WAJIB CEK di akhir
+                assert "--upload-iresis" in panggilan[2] and "--tanpa-cek-sisa" in panggilan[2]   # sekali
+                assert j["iresis_gagal"] is False, j
                 a, b = panggilan[:2]
                 assert a[a.index("--lanjut") + 1] == "PICK-000000001" and "--tag" in a and "SPX_SPESIAL" in a
                 assert b[b.index("--lanjut") + 1] == "PICK-000000002" and b[b.index("--subfolder") + 1] == "URGENT"

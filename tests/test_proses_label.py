@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 from pathlib import Path
+from unittest import mock
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -345,6 +346,55 @@ def uji_pesanan_tanpa_resi_dicatat_peringatan():
     pesan = pl.peringatan_resi._sesi[0]
     assert "SO9068214" in pesan and "SO9068180" in pesan and "PICK-000154839" in pesan, pesan
     print("  pesanan tanpa resi (bukan batal): dicatat peringatan_resi untuk diinfokan ke CS")
+
+
+def uji_lanjutkan_memperbarui_baris_excel_yang_terhenti():
+    """Alur nyata: picklist TERHENTI sudah tercatat di riwayat & PICKLIST.xlsx, lalu --lanjut
+    (gagal sekali, lalu berhasil) memperbarui baris itu - tidak menambah baris."""
+    from openpyxl import load_workbook
+
+    j = JubelioPalsu(_html_label())
+    k = pl.Klien("TKN", sesi=j, tidur=lambda s: None)
+    _picklist_selesai(j, [9068214, 9068180])
+    with tempfile.TemporaryDirectory() as d:
+        sesi, riwayat = Path(d) / "label", Path(d) / "riwayat.xlsx"
+        sesi.mkdir()
+        for no in ("PICK-000154839", "PICK-000154840"):
+            gagal = {"Waktu": "01-10-2026 08:00", "SKU": "AWAL-" + no[-2:], "No Picklist": no,
+                     "Total Pesanan": 2, "Catatan": "TERHENTI: timeout"}
+            pl.catat_riwayat(riwayat, gagal)
+            pl.rekap_master_excel.catat(sesi, gagal)
+        pl.tutup_riwayat()
+        pl.rekap_master_excel._buku.clear()
+
+        def isi():
+            r = list(load_workbook(riwayat).active.values)
+            p = load_workbook(sesi / "PICKLIST.xlsx").worksheets[0]
+            return r, p, [p.cell(n, 12).value for n in (6, 7, 8)]
+
+        with mock.patch.object(pl, "lanjutkan_picklist", side_effect=pl.ProsesError("410")):
+            try:
+                pl.lanjutkan(k, "PICK-000154839", sesi, riwayat)
+            except pl.ProsesError:
+                pass
+            else:
+                raise AssertionError("harus tetap melempar")
+        pl.tutup_riwayat()
+        r, p, nomor = isi()
+        assert nomor == [154839, 154840, None] and len(r) == 3, (nomor, r)
+        assert r[1][6] == "TERHENTI lagi: 410" and r[1][0] == "01-10-2026 08:00", r[1]
+
+        pl.rekap_master_excel._buku.clear()
+        baris = pl.lanjutkan(k, "PICK-000154839", sesi, riwayat)
+        pl.tutup_riwayat()
+        r, p, nomor = isi()
+        assert nomor == [154839, 154840, None] and len(r) == 3, (nomor, r)
+        assert r[1][:5] == ("01-10-2026 08:00", "AWAL-39", "PICK-000154839", 2, baris["Resi Keluar"]), r[1]
+        assert r[1][5] == baris["File Label"] and not r[1][6] and r[2][6] == "TERHENTI: timeout", r
+        assert p["N6"].value == baris["Resi Keluar"] and p["T6"].value == "AWAL-39"
+        assert p["B7"].fill.fgColor.rgb == "FFFFFF00" and p["B6"].fill.fgColor.rgb != "FFFFFF00"
+        pl.rekap_master_excel._buku.clear()
+    print("  --lanjut: riwayat & PICKLIST.xlsx memperbarui baris picklist, tidak menambah baris")
 
 
 def uji_lewati_jika_kurang_dari_3():

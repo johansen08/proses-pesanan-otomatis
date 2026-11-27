@@ -2412,11 +2412,36 @@ def _wb_riwayat(file: Path) -> tuple["Workbook", "Worksheet"]:
                     _tambah_kolom_durasi)
 
 
-def catat_riwayat(file: Path, baris: dict) -> None:
+def _perbarui_riwayat(ws, baris: dict) -> bool:
+    """Perbarui baris riwayat TERAKHIR picklist yang sama dengan hasil download ulang. Waktu & SKU
+    proses awal dipertahankan; Resi Keluar/File Label lama tetap kalau hasil baru kosong (gagal
+    lagi). False kalau picklist itu belum ada di riwayat."""
+    kol = {nama: i for i, nama in enumerate(KOLOM_RIWAYAT, 1)}
+    for r in range(ws.max_row, 1, -1):
+        if ws.cell(r, kol["No Picklist"]).value != baris.get("No Picklist"):
+            continue
+        for nama in ("Waktu", "SKU"):
+            if not ws.cell(r, kol[nama]).value:
+                ws.cell(r, kol[nama]).value = baris.get(nama)
+        ws.cell(r, kol["Resi Keluar"]).value = rekap_master_excel.gabung_resi(
+            ws.cell(r, kol["Resi Keluar"]).value or None, baris.get("Resi Keluar"),
+            baris.get("Total Pesanan"))
+        for nama in ("Total Pesanan", "File Label", "Durasi"):
+            if baris.get(nama) not in (None, ""):
+                ws.cell(r, kol[nama]).value = baris[nama]
+        ws.cell(r, kol["Catatan"]).value = baris.get("Catatan", "")
+        return True
+    return False
+
+
+def catat_riwayat(file: Path, baris: dict, perbarui: bool = False) -> None:
+    """Tambah 1 baris ke riwayat. `perbarui` (download ulang picklist gagal): baris picklist yang
+    sama diperbarui, bukan ditambah."""
     try:
         with _lock_wb:
             wb, ws = _wb_riwayat(file)
-            ws.append([baris.get(kol, "") for kol in KOLOM_RIWAYAT])
+            if not (perbarui and _perbarui_riwayat(ws, baris)):
+                ws.append([baris.get(kol, "") for kol in KOLOM_RIWAYAT])
     except PermissionError:
         cadangan = file.with_suffix(".csv")
         log.warning("  %s sedang dibuka di Excel; riwayat ditulis ke %s", file.name, cadangan.name)
@@ -2912,11 +2937,11 @@ def lanjutkan(k: Klien, picklist_no: str, folder_label: Path, file_riwayat: Path
                        "No Picklist": p["picklist_no"], "Total Pesanan": jumlah,
                        "Catatan": f"TERHENTI lagi: {e}",
                        "Durasi": durasi(time.monotonic() - mulai)}
-        catat_riwayat(file_riwayat, baris_gagal)
-        rekap_master_excel.catat(folder_label, baris_gagal)
+        catat_riwayat(file_riwayat, baris_gagal, perbarui=True)
+        rekap_master_excel.catat(folder_label, baris_gagal, perbarui=True)
         raise
     baris["Durasi"] = durasi(time.monotonic() - mulai)
-    catat_riwayat(file_riwayat, baris)
-    rekap_master_excel.catat(folder_label, baris)
+    catat_riwayat(file_riwayat, baris, perbarui=True)
+    rekap_master_excel.catat(folder_label, baris, perbarui=True)
     peringatan_gagal.tandai_selesai(p["picklist_no"])
     return baris

@@ -3,15 +3,23 @@ menyentuh Jubelio: `main.py --lanjut` ditiru, log ditulis ke folder sementara.
 
 Jalankan:  .venv\\Scripts\\python tests\\test_coba_ulang.py
 """
+import logging
+import os
 import shlex
+import subprocess
 import sys
 import tempfile
+from datetime import date
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 import coba_ulang  # noqa: E402
+import jalankan_harian as jh  # noqa: E402
+import main as m  # noqa: E402
+import wajib_cek  # noqa: E402
 import menu_konsol as mk  # noqa: E402
 import peringatan_gagal  # noqa: E402
 
@@ -40,7 +48,7 @@ def uji_hanya_gagal_sejak_awal_yang_dicoba_sekali():
     assert coba_ulang.jalankan(0, True, jalan, lambda *_: None) == (0, 0) and not dipanggil   # uji
     assert coba_ulang.jalankan(9e12, False, jalan, lambda *_: None) == (0, 0)                 # terlalu baru
     assert coba_ulang.jalankan(0, False, jalan, lambda *_: None) == (1, 1)
-    assert len(dipanggil) == 1
+    assert len(dipanggil) == 2 and "--upload-iresis" in dipanggil[1], dipanggil
     a = dipanggil[0]
     assert a[2:5] == ["--lanjut", "PICK-1", "--nama"] and "--tag" in a and "--jalankan" in a, a
     assert a[a.index("--sesi") + 1] == "2026-10-13/4", a
@@ -51,7 +59,7 @@ def uji_gagal_lagi_tidak_diulang_dan_dihitung():
     _siapkan()
     peringatan_gagal.catat_terhenti("PICK-1", "A", SESI, "x")
     peringatan_gagal.catat_terhenti("PICK-2", "B", SESI, "x")
-    kode = iter([1, 0])
+    kode = iter([1, 0, 0])
     teks = []
     dicoba, pulih = coba_ulang.jalankan(0, False, lambda a: next(kode), lambda t="": teks.append(t))
     assert (dicoba, pulih) == (2, 1) and any("PICK-1 masih gagal" in t for t in teks), teks
@@ -82,7 +90,8 @@ def uji_menu_konsol_menjalankan_coba_ulang_sebelum_rekap():
     waktu = mk.jalankan_tipe("TIPE 3", False, "2026-10-13/4", jalankan=jalankan,
                              sekarang=iter(range(1000, 9999)).__next__, cetak=lambda *_: None)
     nama_skrip = [Path(a[1]).name for a in panggilan]
-    assert nama_skrip[-1] == "rekap_waktu.py" and "--lanjut" in panggilan[-2], panggilan[-2:]
+    assert nama_skrip[-1] == "rekap_waktu.py" and "--lanjut" in panggilan[-3], panggilan[-3:]
+    assert "--tanpa-cek-sisa" in panggilan[-2], panggilan[-2]      # upload ulang sebelum rekap
     assert waktu[-1].startswith("COBA ULANG GAGAL:"), waktu[-1]
     assert "COBA ULANG GAGAL" in shlex.join(panggilan[-1])
     panggilan.clear()
@@ -90,6 +99,128 @@ def uji_menu_konsol_menjalankan_coba_ulang_sebelum_rekap():
                      sekarang=iter(range(1000, 9999)).__next__, cetak=lambda *_: None)
     assert not any("--lanjut" in a for a in panggilan)
     print("  menu konsol: coba ulang jalan setelah semua langkah, sebelum rekap; mode uji tidak")
+
+
+def uji_upload_ulang_iresis_hanya_hari_ini_sekali_sesudah_semua_retry():
+    _siapkan()
+    peringatan_gagal.catat_terhenti("PICK-1", "A", SESI, "x")
+    peringatan_gagal.catat_terhenti("PICK-2", "B", SESI, "x")
+    dipanggil = []
+    assert coba_ulang.jalankan(0, False, lambda a: dipanggil.append(a) or 1,       # semua gagal
+                               lambda *_: None) == (2, 0)
+    assert ["--lanjut" in a for a in dipanggil] == [True, True, False], dipanggil
+    hari_ini = date.today().isoformat()
+    assert dipanggil[-1][2:] == ["--upload-iresis", "--tanpa-cek-sisa", "--dari", hari_ini,
+                                 "--sampai", hari_ini, "--jalankan"], dipanggil[-1]
+    assert "--paksa" not in dipanggil[-1]          # jendela malam tetap dihormati
+    print("  upload ulang IRESIS sekali sesudah semua retry (juga kalau masih gagal), hari ini saja")
+
+
+def uji_upload_ulang_dilewati_tanpa_retry_atau_menu_tanpa_iresis():
+    _siapkan()
+    dipanggil = []
+    jalan = lambda a: dipanggil.append(a) or 0                                    # noqa: E731
+    assert coba_ulang.jalankan(0, False, jalan, lambda *_: None) == (0, 0) and not dipanggil
+    peringatan_gagal.catat_terhenti("PICK-1", "A", SESI, "x")
+    assert coba_ulang.jalankan(0, True, jalan, lambda *_: None) == (0, 0) and not dipanggil
+    coba_ulang.jalankan(0, False, jalan, lambda *_: None, iresis=False)
+    assert len(dipanggil) == 1 and "--lanjut" in dipanggil[0], dipanggil
+    for judul in ("MALAM", "EVENT - MALAM", "TIPE 4", "EVENT - TIPE 1"):
+        panggilan = []
+        mk.jalankan_tipe(judul, False, "2026-10-13/4",
+                         jalankan=lambda a, env: panggilan.append(list(a)) or 0,
+                         sekarang=iter(range(1000, 9999)).__next__, cetak=lambda *_: None)
+        ulang = [a for a in panggilan if "--tanpa-cek-sisa" in a]
+        assert len(ulang) == (0 if "MALAM" in judul else 1), (judul, ulang)
+    print("  tanpa retry / mode uji / menu MALAM: tidak ada upload ulang")
+
+
+def uji_upload_ulang_gagal_dilaporkan_dengan_perintah_manual():
+    teks = []
+    assert coba_ulang.upload_ulang_iresis(lambda a: 1, lambda t="": teks.append(t)) is False
+    assert "jalankan manual" in teks[-1] and "--upload-iresis" in teks[-1], teks
+
+    def rusak(a):
+        raise OSError("python hilang")
+
+    assert coba_ulang.upload_ulang_iresis(rusak, lambda t="": teks.append(t)) is False
+    assert coba_ulang.upload_ulang_iresis(lambda a: 0, lambda t="": None) is True
+    print("  upload ulang gagal: False + perintah manual dicetak")
+
+
+def uji_perintah_upload_ulang_diterima_main_rentang_hari_ini_tanpa_cek_sisa():
+    """Perintah sungguhan diurai argparse main.py; Jubelio/IRESIS tidak disentuh."""
+    terima = {}
+
+    def upload_palsu(log, args):
+        terima["rentang"] = m.rentang_laporan_iresis(args, date.today())
+        return 0
+
+    argv = coba_ulang.perintah_upload_iresis()[1:]
+    for tambah, harus_cek in (([], False), (None, True)):
+        pakai = argv if tambah is not None else [a for a in argv if a != "--tanpa-cek-sisa"]
+        with mock.patch.object(sys, "argv", pakai), \
+                mock.patch.object(m, "siapkan_log", return_value=logging.getLogger("uji")), \
+                mock.patch.object(m, "bersihkan_laporan_lama"), mock.patch.object(m, "muat_env"), \
+                mock.patch.object(m, "ambil_kunci", return_value=None), \
+                mock.patch.object(m, "jam_tanpa_iresis", return_value=False), \
+                mock.patch.object(m, "cek_pesanan_tak_tersentuh") as cek, \
+                mock.patch.object(m, "folder_label_sesi", side_effect=AssertionError("sesi baru")), \
+                mock.patch.object(m, "upload_faktur_iresis", upload_palsu):
+            assert m._main() == 0
+        assert cek.called is harus_cek, (pakai, cek.called)
+        hari_ini = date.today()
+        assert terima["rentang"] == (hari_ini, hari_ini, hari_ini), terima
+    print("  main.py: faktur & pesanan hari ini saja, cek sisa dilewati, tanpa folder sesi baru")
+
+
+def uji_lanjut_manual_memicu_upload_ulang_sekali_dan_tidak_di_bawah_menu_ui():
+    for nama, env_menu, flag, galat, harapan in (
+            ("manual", False, True, None, 1), ("manual gagal", False, True, RuntimeError, 1),
+            ("Ctrl+C", False, True, KeyboardInterrupt, 0), ("di menu/UI", True, True, None, 0),
+            ("bukan --lanjut sungguhan", False, False, None, 0)):
+        def main_palsu(flag=flag, galat=galat):
+            m._upload_sesudah_lanjut = flag
+            if galat:
+                raise galat("x")
+            return 0
+
+        env = {wajib_cek.ENV_PEMANGGIL: "1"} if env_menu else {}
+        m._upload_sesudah_lanjut, m._judul_wajib_cek = False, None
+        with mock.patch.dict(os.environ, env), mock.patch.object(m, "main", main_palsu), \
+                mock.patch.object(m.coba_ulang, "upload_ulang_iresis") as unggah:
+            if not env_menu:
+                os.environ.pop(wajib_cek.ENV_PEMANGGIL, None)
+            try:
+                m.jalankan_cli()
+            except BaseException as e:      # noqa: BLE001
+                assert galat and isinstance(e, galat), e
+        assert unggah.call_count == harapan, (nama, unggah.call_count)
+    m._upload_sesudah_lanjut = False
+    print("  --lanjut manual: upload ulang sekali (juga saat gagal); tidak saat Ctrl+C / menu / UI")
+
+
+def uji_job_ui_hentikan_saat_coba_ulang_tidak_meluncurkan_proses_lagi():
+    folder = _siapkan()
+    peringatan_gagal.catat_terhenti("PICK-1", "A", SESI, "x")
+    peringatan_gagal.catat_terhenti("PICK-2", "B", SESI, "x")
+    panggilan = []
+    job = {"judul": "TIPE 3", "mulai": 0, "berhenti": False, "status": "jalan", "lines": [],
+           "flag": {}, "langkah": [{"nama": "Recheck stok", "status": "antri", "kode": None}]}
+
+    def luncur(argumen, env):
+        panggilan.append(list(argumen))
+        if "--lanjut" in argumen:
+            job["berhenti"] = True          # operator menekan Hentikan selagi retry pertama
+        return subprocess.Popen([sys.executable, "-c", "print('ok')"], stdout=subprocess.PIPE,
+                                text=True)
+
+    with mock.patch.object(jh, "_luncurkan", luncur):
+        jh._kerjakan(job, "x/1")
+    assert sum("--lanjut" in a for a in panggilan) == 1, panggilan
+    assert not any("--upload-iresis" in a for a in panggilan), panggilan
+    assert job["status"] == "dihentikan" and folder
+    print("  UI Hentikan saat coba ulang: sisa retry & upload ulang tidak diluncurkan")
 
 
 if __name__ == "__main__":

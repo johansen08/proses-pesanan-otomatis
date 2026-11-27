@@ -193,6 +193,16 @@ project secara umum, root tidak boleh berisi file `.py`):
   selama TIPE itu (`peringatan_gagal.daftar_terhenti()` op "tambah", bukan yatim) dilanjutkan SEKALI lewat
   `main.py --lanjut ... --jalankan` (perintah sama dengan tombol "Download ulang" UI). Mode uji tidak mencoba.
   Yang berhasil hilang dari rekap (`peringatan_gagal.baca_belum_pulih`). Tes: `tests/test_coba_ulang.py`.
+  **Download ulang = perbarui + upload ulang (2026-11-27)**: `proses_label.lanjutkan()` MEMPERBARUI baris nomor picklist
+  itu di `PICKLIST.xlsx` sesi & `riwayat_picklist.xlsx` (`catat(..., perbarui=True)` / `catat_riwayat(..., perbarui=True)`;
+  belum ada = ditambah). Operator/tanggal/jam/jenis awal, NON WAJIB KELUAR & catatan tim di kolom U, dan SCAN tetap; warna
+  kuning dipulihkan; gagal lagi = baris tetap kuning. Resi Keluar yang sudah terisi digabung (`gabung_resi()`). Sesudah ada
+  download ulang, `upload_ulang_iresis()` mengunggah faktur & pesanan **hari ini saja** (`--upload-iresis --tanpa-cek-sisa
+  --dari <hari ini> --sampai <hari ini> --jalankan`; tanpa `--paksa`, jadi 20.00-05.00 dilewati) lalu SCAN diisi: sekali
+  per TIPE di akhir coba ulang (juga bila retry masih gagal; menu MALAM tidak), sekali per job tombol "Download ulang" UI
+  (gagal = job berstatus gagal, `iresis_gagal`), dan sesudah `--lanjut ... --jalankan` manual (`main.jalankan_cli()`,
+  tidak bila env `wajib_cek.ENV_PEMANGGIL` ada). Pemanggil `main.py` baru yang memakai `--lanjut` wajib mengisi env itu
+  kalau mengurus upload sendiri.
 - `src/jalankan_harian.py` — menjalankan langkah menu Harian dari UI (SUNGGUHAN, mengubah data di
   Jubelio): tiap langkah di `KATALOG` (dari `alur.py`) = satu proses `main.py <flag> --jalankan` berurutan
   (BUKAN memanggil fungsi langsung), lalu `rekap_waktu.py`. Perilaku sama dengan `menu_konsol.py` (satu

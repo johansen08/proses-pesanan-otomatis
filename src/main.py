@@ -107,6 +107,7 @@ import json
 import logging
 import os
 import re
+import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -115,6 +116,7 @@ from pathlib import Path
 
 import pandas as pd
 
+import coba_ulang
 import nama_sesi
 import peringatan_gagal
 import peringatan_picklist
@@ -450,6 +452,8 @@ def main() -> int:
 
 # diisi _main() kalau proses ini SUNGGUHAN memproses pesanan (dipakai jalankan_cli())
 _judul_wajib_cek: str | None = None
+# diisi _main() kalau proses ini download ulang SUNGGUHAN (--lanjut ... --jalankan)
+_upload_sesudah_lanjut = False
 
 
 def judul_wajib_cek(args) -> str | None:
@@ -465,13 +469,25 @@ def judul_wajib_cek(args) -> str | None:
 
 
 def jalankan_cli() -> int:
-    """Entry point command line: main(), lalu pop up WAJIB CEK kalau pesanan diproses sungguhan
-    (juga saat error/Ctrl+C) dan bukan langkah milik menu/UI yang memunculkannya sendiri."""
+    """Entry point command line: main(), lalu kalau dijalankan LANGSUNG (bukan langkah milik
+    menu/UI, yang mengurusnya sendiri): upload ulang IRESIS sesudah --lanjut (juga saat gagal,
+    tidak saat Ctrl+C) dan pop up WAJIB CEK kalau pesanan diproses sungguhan (juga saat
+    error/Ctrl+C)."""
+    global _upload_sesudah_lanjut
+    langsung = not os.environ.get(wajib_cek.ENV_PEMANGGIL)
     try:
         return main()
+    except KeyboardInterrupt:
+        _upload_sesudah_lanjut = False
+        raise
     finally:
-        if _judul_wajib_cek and not os.environ.get(wajib_cek.ENV_PEMANGGIL):
-            wajib_cek.jalankan(_judul_wajib_cek)
+        try:
+            if _upload_sesudah_lanjut and langsung:
+                coba_ulang.upload_ulang_iresis(
+                    lambda argumen: subprocess.call(argumen, cwd=str(ROOT)))
+        finally:
+            if _judul_wajib_cek and langsung:
+                wajib_cek.jalankan(_judul_wajib_cek)
 
 
 def _main() -> int:
@@ -573,6 +589,9 @@ def _main() -> int:
                          "membuat picklist baru. Tanpa --jalankan hanya melapor")
     ap.add_argument("--paralel", type=int, default=5, metavar="N",
                     help="dengan --pulihkan-sesi: jumlah picklist yang dipulihkan bersamaan (1-10, bawaan 5)")
+    ap.add_argument("--tanpa-cek-sisa", action="store_true",
+                    help="dipakai bersama --upload-iresis: lewati cek pesanan tak tersentuh (dipakai "
+                        "upload ulang otomatis sesudah download ulang picklist gagal)")
     ap.add_argument("--paksa", action="store_true",
                     help="dipakai bersama --upload-iresis: tetap jalan walau jam 20.00-04.59 "
                         "(jendela yang biasanya melewati IRESIS)")
@@ -649,7 +668,7 @@ def _main() -> int:
         return resi_susulan(log, args)
     if args.pulihkan_sesi:
         return pulihkan_sesi_cli(log, args)
-    if args.upload_iresis:
+    if args.upload_iresis and not args.tanpa_cek_sisa:
         # penjaga pesanan tak tersentuh: langkah terakhir tiap TIPE, TETAP jalan walau upload
         # IRESIS dilewati di jendela malam (jam_tanpa_iresis()) - tidak pernah menggagalkan TIPE
         cek_pesanan_tak_tersentuh(log)
@@ -675,6 +694,8 @@ def _main() -> int:
         log.info("Catatan kolom U PICKLIST.xlsx: %s", TEKS_NON_WAJIB)
     try:
         if args.lanjut:
+            global _upload_sesudah_lanjut
+            _upload_sesudah_lanjut = args.jalankan
             return lanjut_picklist(log, args)
         if args.recheck_stok:
             return recheck_stok_pesanan(log, args)

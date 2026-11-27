@@ -141,8 +141,11 @@ def _kerjakan(job: dict, sesi: str) -> None:
     if not job["berhenti"] and waktu:
         mulai_t = time.time()      # coba ulang otomatis picklist gagal/gagal unduh PDF (sekali lagi)
         try:
-            if coba_ulang.jalankan(job["mulai"], False, lambda arg: _jalankan_proses(job, arg, env),
-                                   lambda teks="": _tambah(job, teks))[0]:
+            if coba_ulang.jalankan(
+                    job["mulai"], False,       # Hentikan ditekan: jangan meluncurkan proses lagi
+                    lambda arg: -1 if job["berhenti"] else _jalankan_proses(job, arg, env),
+                    lambda teks="": _tambah(job, teks),
+                    iresis=job["judul"] not in JUDUL_TANPA_IRESIS)[0]:
                 waktu.append(f"{coba_ulang.NAMA_LANGKAH}:{mulai_t}:{time.time()}")
         except Exception as e:   # noqa: BLE001 - rekap & WAJIB CEK tetap harus jalan
             _tambah(job, f"{coba_ulang.NAMA_LANGKAH} gagal: {e}")

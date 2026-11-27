@@ -262,6 +262,104 @@ def uji_isi_scan_dari_iresis():
     print("  isi_scan(): kolom P diisi dari total resi IRESIS per nomor picklist, idempoten")
 
 
+def _terhenti(no: int, **lain) -> dict:
+    return {"Waktu": "06-10-2026 13:45", "SKU": f"SKU{no}", "No Picklist": f"PICK-000{no}",
+            "Total Pesanan": 10, "Catatan": "TERHENTI: timeout unduh PDF", **lain}
+
+
+def _kuning_baris(ws, r) -> list[int]:
+    return [c for c in range(1, 28) if _kuning(ws.cell(r, c))]
+
+
+def uji_download_ulang_memperbarui_baris_bukan_menambah():
+    _reset()
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        rme.atur_catatan_proses("NON WAJIB KELUAR")
+        try:
+            rme.catat(folder, _terhenti(158201))                      # gagal di baris contoh (6)
+        finally:
+            rme.atur_catatan_proses("")
+        _reset()                                                      # langkah berikutnya
+        rme.catat(folder, _baris(158202))
+        rme.catat(folder, _terhenti(158203))
+        rme.isi_scan(folder, {158201: 4})
+        ws = _muat(folder)[1]
+        assert _kuning_baris(ws, 6) and not _kuning_baris(ws, 7), "kuning baris 6 tidak boleh menular"
+        _reset()                                                      # proses --lanjut
+        operator_lama = ws["F6"].value
+        rme.catat(folder, _baris(158201, "06-10-2026 17:30", SKU="LAIN", **{
+            "Total Pesanan": 10, "Resi Keluar": 10}), perbarui=True)
+        rme.catat(folder, _baris(158203, "06-10-2026 17:31", **{
+            "Total Pesanan": 10, "Resi Keluar": 8, "Tanpa Resi": ["SP-1A", "TP-22"]}), perbarui=True)
+        ws = _muat(folder)[1]
+        assert [ws.cell(r, 12).value for r in (6, 7, 8, 9)] == [158201, 158202, 158203, None]
+        assert (ws["M6"].value, ws["N6"].value, ws["P6"].value) == (10, 10, 4)
+        assert (ws["H6"].value, ws["T6"].value, ws["F6"].value) == (13.45, "SKU158201", operator_lama)
+        assert ws["U6"].value == "NON WAJIB KELUAR" and ws["U8"].value == "SP-1A, TP-22"
+        assert _kuning_baris(ws, 6) == [] and _kuning_baris(ws, 8) == [15]
+        for sel in ("E6", "O8", "Q8", "B7"):
+            assert str(ws[sel].value).startswith("="), sel
+        assert ws.cell(6, 2).fill.fill_type == _muat_template().cell(6, 2).fill.fill_type
+    print("  download ulang: baris picklist diperbarui, warna dipulihkan, catatan & jam awal tetap")
+
+
+def _muat_template():
+    from openpyxl import load_workbook
+
+    return load_workbook(rme.TEMPLATE).worksheets[0]
+
+
+def uji_download_ulang_gagal_lagi_dan_diulang_lagi():
+    _reset()
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        rme.catat(folder, _terhenti(158301))
+        _reset()
+        rme.catat(folder, _terhenti(158301, Catatan="TERHENTI lagi: x"), perbarui=True)
+        ws = _muat(folder)[1]
+        assert ws["L7"].value is None and ws["N6"].value is None and len(_kuning_baris(ws, 6)) == 20
+        for resi, tanpa, harapan_n, harapan_u in ((8, ["SO1", "SO2"], 8, "SO1, SO2"),
+                                                  (2, [], 10, None),       # sisanya menyusul
+                                                  (10, [], 10, None)):     # terunduh lagi
+            _reset()
+            rme.catat(folder, _baris(158301, **{"Total Pesanan": 10, "Resi Keluar": resi,
+                                                "Tanpa Resi": tanpa}), perbarui=True)
+            ws = _muat(folder)[1]
+            assert (ws["N6"].value, ws["U6"].value, ws["L7"].value) == (harapan_n, harapan_u, None), \
+                (resi, ws["N6"].value, ws["U6"].value)
+        _reset()
+        ws.parent["HARI IN - FORM KOSONG"]["U6"] = "dicek ADMIN | SO7"
+        ws.parent.save(folder / rme.NAMA_FILE)
+        rme.catat(folder, _baris(158301, **{"Total Pesanan": 10, "Resi Keluar": 10}), perbarui=True)
+        assert _muat(folder)[1]["U6"].value == "dicek ADMIN"
+    print("  gagal lagi tetap 1 baris kuning; diulang lagi: resi digabung, catatan tim tetap")
+
+
+def uji_download_ulang_baris_cancel_teks_angka_dan_belum_ada():
+    _reset()
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        rme.catat(folder, _baris(158403), [158402])                   # 158402 = PICKLIST CANCEL
+        _reset()
+        rme.catat(folder, _baris(158402, "06-10-2026 15:10"), perbarui=True)
+        wb, ws = _muat(folder)
+        assert (ws["L6"].value, ws["T6"].value, ws["N6"].value, ws["H6"].value) == (
+            158402, "SKU158402", 3, 15.1)
+        assert _kuning_baris(ws, 6) == [] and ws["L8"].value is None
+        ws["L7"] = "158403"                                           # diketik ulang tim sebagai teks
+        wb.save(folder / rme.NAMA_FILE)
+        _reset()
+        rme.catat(folder, _baris(158403, **{"Resi Keluar": 3}), perbarui=True)
+        assert _muat(folder)[1]["L8"].value is None
+        rme.catat(folder, _baris(158499), perbarui=True)             # belum ada -> ditambah
+        rme.catat(folder, _baris(158499), perbarui=True)             # proses yang sama -> tetap 1
+        ws = _muat(folder)[1]
+        assert ws["L8"].value == 158499 and ws["L9"].value is None
+        assert ws["E8"].value == '=IF(L8="","",IF(G8=G7,E7+1,1))'
+    print("  baris CANCEL / L berupa teks diperbarui; nomor yang belum ada ditambahkan sekali")
+
+
 if __name__ == "__main__":
     for nama, f in list(globals().items()):
         if nama.startswith("uji_"):

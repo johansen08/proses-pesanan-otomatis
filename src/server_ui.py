@@ -321,7 +321,8 @@ def info_terhenti() -> dict:
     return {"daftar": peringatan_gagal.daftar_terhenti(),
             "job": None if not j else {"status": j["status"], "lines": j["lines"],
                                        "total": j["total"], "maju": j["maju"],
-                                       "gagal": j["gagal"]}}
+                                       "gagal": j["gagal"],
+                                       "iresis_gagal": j.get("iresis_gagal", False)}}
 
 
 def mulai_lanjut(picklist: list[str]) -> None:
@@ -352,14 +353,22 @@ def _perintah_lanjut(d: dict) -> list[str]:
 def _kerjakan_lanjut(job: dict, pilih: list[dict]) -> None:
     env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1",
            wajib_cek.ENV_PEMANGGIL: "1"}      # satu pop up sesudah semua picklist
+    import coba_ulang
+
+    def tambah(teks: str = "") -> None:
+        job["lines"].append(teks)
+        del job["lines"][:-BARIS_LOG_MAKS]
+
+    def jalankan_proses(argumen: list[str]) -> int:
+        p = jh._luncurkan(argumen, env)
+        for baris in p.stdout:
+            tambah(baris.rstrip())
+        return p.wait()
+
     for i, d in enumerate(pilih, 1):
-        job["lines"].append(f"=== {i}/{len(pilih)} {d['picklist']} ({d['nama']}) ===")
+        tambah(f"=== {i}/{len(pilih)} {d['picklist']} ({d['nama']}) ===")
         try:
-            p = jh._luncurkan(_perintah_lanjut(d), env)
-            for baris in p.stdout:
-                job["lines"].append(baris.rstrip())
-                del job["lines"][:-BARIS_LOG_MAKS]
-            kode = p.wait()
+            kode = jalankan_proses(_perintah_lanjut(d))
         except OSError as e:
             job["lines"].append(f"GAGAL menjalankan: {e}")
             kode = -1
@@ -367,8 +376,9 @@ def _kerjakan_lanjut(job: dict, pilih: list[dict]) -> None:
             job["gagal"] += 1
             job["lines"].append(f"GAGAL: {d['picklist']} masih terhenti")
         job["maju"] = i
+    job["iresis_gagal"] = not coba_ulang.upload_ulang_iresis(jalankan_proses, tambah)
     _wajib_cek_sesudah(job, "Download ulang", env)
-    job["status"] = "gagal" if job["gagal"] else "selesai"
+    job["status"] = "gagal" if job["gagal"] or job["iresis_gagal"] else "selesai"
 
 
 def _wajib_cek_sesudah(job: dict, judul: str, env: dict) -> None:

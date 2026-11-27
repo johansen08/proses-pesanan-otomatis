@@ -78,7 +78,8 @@ def _jalankan_langkah(judul, uji, langkah, env, awal, waktu, jalankan, sekarang,
     # percobaan ulang otomatis picklist gagal/gagal unduh PDF selama TIPE ini (sekali lagi)
     mulai = sekarang()
     try:
-        if coba_ulang.jalankan(awal, uji, lambda arg: jalankan(arg, env), cetak)[0]:
+        if coba_ulang.jalankan(awal, uji, lambda arg: jalankan(arg, env), cetak,
+                               iresis=judul not in alur.JUDUL_TANPA_IRESIS)[0]:
             waktu.append(f"{coba_ulang.NAMA_LANGKAH}:{mulai}:{sekarang()}")
     except Exception as e:   # noqa: BLE001 - rekap & WAJIB CEK tetap harus jalan
         cetak(f"{coba_ulang.NAMA_LANGKAH} gagal: {e}")

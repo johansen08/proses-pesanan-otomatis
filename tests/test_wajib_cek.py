@@ -928,7 +928,8 @@ def uji_server_download_ulang_dan_pulih_memunculkan_wajib_cek():
     with mock.patch.object(su.jh, "_luncurkan", luncur):
         job = {"status": "jalan", "lines": [], "total": 2, "maju": 0, "gagal": 0}
         su._kerjakan_lanjut(job, [item, {**item, "picklist": "PICK-2"}])
-        assert job["status"] == "selesai" and len(panggilan) == 3
+        assert job["status"] == "selesai" and len(panggilan) == 4
+        assert "--upload-iresis" in panggilan[-2][0]
         assert panggilan[-1][0] == w.perintah("Download ulang")    # SEKALI, sesudah semua
         assert all(env[w.ENV_PEMANGGIL] == "1" for _, env in panggilan)
         for mode, jumlah in (("jalankan", 2), ("cek", 1)):          # mode uji: tanpa pop up
@@ -939,6 +940,18 @@ def uji_server_download_ulang_dan_pulih_memunculkan_wajib_cek():
             assert job["status"] == "selesai" and len(panggilan) == jumlah, (mode, panggilan)
             if mode == "jalankan":
                 assert panggilan[-1][0] == w.perintah("Pemulihan sesi")
+
+
+def uji_server_download_ulang_upload_iresis_gagal_ditandai():
+    def luncur(argumen, env):
+        kode = 1 if "--upload-iresis" in argumen else 0
+        return _proses_palsu(f"raise SystemExit({kode})")
+
+    item = {"picklist": "PICK-1", "nama": "x", "sesi": "2026-11-26/1"}
+    with mock.patch.object(su.jh, "_luncurkan", luncur):
+        job = {"status": "jalan", "lines": [], "total": 1, "maju": 0, "gagal": 0}
+        su._kerjakan_lanjut(job, [item])
+    assert job["status"] == "gagal" and job["gagal"] == 0 and job["iresis_gagal"] is True, job
 
 
 def uji_main_dijalankan_langsung():
