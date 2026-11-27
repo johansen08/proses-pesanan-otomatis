@@ -20,8 +20,8 @@ SISA menit saat data diambil, jadi tanggalnya = waktu ambil + sisa menit. Nilai 
     terkirim, sampai berumur berbulan-bulan, bernilai 0, bukan negatif).
 Nilai negatif (belum pernah terlihat) dianggap lewat.
 
-Daftar diambil per halaman (lihat ambil_daftar()): dari halaman TERAKHIR ke halaman 1, lalu
-dicek kelengkapannya - daftar yang bergeser saat diambil tidak boleh membuat pesanan hilang diam-diam.
+Daftar diambil per halaman lewat jubelio.ambil_semua_halaman() (lihat ambil_daftar()) dan dicek
+kelengkapannya - daftar yang bergeser saat diambil tidak boleh membuat pesanan hilang diam-diam.
 
 Hasilnya ditampilkan di DUA tempat dari SATU data (susun()):
   - pop up desktop (wajib_cek_desktop.py) di proses TERPISAH (lepas dari proses pemanggil): proses
@@ -76,23 +76,9 @@ TAB_BELUM_DIPROSES = (
     ("failed", "Gagal Proses"),
 )
 TAB_BELUM_TERKIRIM = ("ready-to-ship", "Sudah Diproses Belum Terkirim")
-UKURAN_HALAMAN = 200
-MAKS_BARIS = 30000      # pengaman per status
-# (arah urut, ukuran halaman) tiap putaran; putaran berikut hanya kalau daftar masih kurang, hasilnya
-# digabung. HARUS berbeda-beda: pesanan berjam pesan sama persis di batas halaman membuat Jubelio
-# menampilkan satu pesanan dua kali dan MENYEMBUNYIKAN yang lain secara tetap (nyata 27/11/2026:
-# ASC selalu 6792 unik dari 6793; yang tersembunyi baru muncul di DESC).
-PUTARAN = (("ASC", UKURAN_HALAMAN), ("DESC", UKURAN_HALAMAN), ("ASC", 150))
 
 
 # ---------------------------------------------------------------- pengambilan data
-
-def _halaman(k, tab: str, page: int, arah: str, ukuran: int) -> tuple[list[dict], int]:
-    j = k.get(f"wms/sales/v2/orders/{tab}/",
-              {"page": page, "page_size": ukuran, "q": "",
-               "sort_by": "transaction_date", "sort_direction": arah})
-    return j.get("data") or [], int(j.get("totalCount") or 0)
-
 
 def _kunci_pesanan(o: dict):
     return o.get("salesorder_id") or o.get("salesorder_no") or id(o)
@@ -100,28 +86,17 @@ def _kunci_pesanan(o: dict):
 
 def ambil_daftar(k, tab: str) -> tuple[list[dict], int]:
     """Ambil SEMUA pesanan satu status. Return (pesanan, jumlah yang KURANG; 0 = lengkap).
+    Pengambilannya lewat jubelio.ambil_semua_halaman() (satu logika dengan alur pemrosesan,
+    tahan pesanan tersembunyi di batas halaman). Kekurangan ditampilkan di pop up, bukan dicatat
+    sebagai peringatan proses."""
+    def halaman(page: int, arah: str, ukuran: int) -> dict:
+        return k.get(f"wms/sales/v2/orders/{tab}/",
+                     {"page": page, "page_size": ukuran, "q": "",
+                      "sort_by": "transaction_date", "sort_direction": arah})
 
-    Halaman diambil dari yang TERAKHIR ke halaman 1: pada urutan ASC, kalau ada pesanan keluar
-    dari daftar di tengah pengambilan, pesanan lain bergeser ke halaman yang BELUM diambil
-    (dobel, disaring) - bukan ke halaman yang sudah lewat (hilang). Pesanan baru menempel di
-    belakang. Pergeseran lain (jam pesan seri di batas halaman, pesanan lama masuk di tengah)
-    tertangkap karena jumlah unik < totalCount awal -> putaran berikut (lihat PUTARAN)."""
-    unik: dict = {}
-    kurang = 0
-    for putaran, (arah, ukuran) in enumerate(PUTARAN, 1):
-        data, total = _halaman(k, tab, 1, arah, ukuran)
-        unik.update((_kunci_pesanan(o), o) for o in data)
-        halaman, maks = -(-total // ukuran), -(-MAKS_BARIS // ukuran)
-        if halaman > 1:
-            for page in range(min(halaman, maks), 0, -1):
-                data, _ = _halaman(k, tab, page, arah, ukuran)
-                unik.update((_kunci_pesanan(o), o) for o in data)
-        kurang = max(0, total - len(unik))
-        if not kurang or halaman > maks:
-            break
-        log.info("%s: daftar %s kurang %d pesanan sesudah putaran %d/%d", JUDUL_POPUP, tab,
-                 kurang, putaran, len(PUTARAN))
-    return list(unik.values()), kurang
+    kurang: list[int] = []
+    data = jubelio.ambil_semua_halaman(halaman, tab, saat_kurang=kurang.append)
+    return data, sum(kurang)
 
 
 def ambil_semua(k) -> dict:

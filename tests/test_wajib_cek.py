@@ -461,7 +461,44 @@ def uji_urutan_seri_di_batas_halaman_terlihat_di_putaran_urutan_lain():
     data, kurang = w.ambil_daftar(k, "ready-to-ship")
     assert kurang == 0 and _ids(data) == set(range(450))
     assert list(dict.fromkeys(k.arah)) == [("ASC", 200), ("DESC", 200)], k.arah
-    assert len(set(w.PUTARAN)) == len(w.PUTARAN) >= 3          # tiap putaran harus berbeda
+    putaran = w.jubelio.PUTARAN_HALAMAN
+    assert len(set(putaran)) == len(putaran) >= 3          # tiap putaran harus berbeda
+
+
+def uji_pesanan_baru_masuk_tidak_menutupi_pesanan_tersembunyi():
+    """Celah salinan lama ambil_daftar() (27/11): 1 pesanan baru masuk sesudah request pertama
+    membuat jumlah unik tampak lengkap padahal 1 pesanan tersembunyi, tanpa peringatan."""
+    class SeriDanBaru(_Daftar):
+        def get(self, path, params=None):
+            j = super().get(path, params)
+            if (params["sort_direction"], params["page_size"], params["page"]) == ("ASC", 200, 2):
+                j["data"] = [{"salesorder_id": 199}, *j["data"][1:]]     # id 200 tersembunyi
+            return j
+
+    def ubah(k, ke):
+        if ke == 1:
+            k.isi.append({"salesorder_id": 999})
+
+    data, kurang = w.ambil_daftar(SeriDanBaru(450, ubah), "ready-to-process")
+    assert kurang == 0 and set(range(450)) | {999} == _ids(data), set(range(450)) - _ids(data)
+
+
+def uji_daftar_kurang_hanya_di_pop_up_bukan_peringatan_proses():
+    """Pengecekan tidak boleh menulis peringatan "tidak ikut diproses" ke rekap; alur pemrosesan
+    (tanpa saat_kurang) tetap mencatatnya."""
+    class Bolong(_Daftar):
+        def get(self, path, params=None):
+            j = super().get(path, params)
+            j["data"] = [o for o in j["data"] if o["salesorder_id"] != 7]
+            return j
+
+    with mock.patch.object(w.jubelio.peringatan_gagal, "catat") as catat:
+        assert w.ambil_daftar(Bolong(10), "empty-stock")[1] == 1
+        assert not catat.called
+        k = Bolong(10)
+        w.jubelio.ambil_semua_halaman(
+            lambda p, a, u: k.get("x", {"page": p, "page_size": u, "sort_direction": a}), "uji")
+        assert catat.call_count == 1 and "mungkin KURANG 1" in catat.call_args.args[0]
 
 
 def uji_daftar_tetap_kurang_dilaporkan():
@@ -478,7 +515,7 @@ def uji_daftar_tetap_kurang_dilaporkan():
     d = w.susun("", SEKARANG, h)
     assert d["level"] != "aman" and any("mungkin kurang 1" in c for c in d["catatan"])
     # melewati batas halaman pengaman: ditandai kurang, tidak diulang sia-sia
-    with mock.patch.object(w, "MAKS_BARIS", 400):
+    with mock.patch.object(w.jubelio, "MAKS_BARIS_DAFTAR", 400):
         k = _Daftar(900)
         data, kurang = w.ambil_daftar(k, "ready-to-ship")
         assert (len(data), kurang, k.halaman) == (400, 500, [1, 2, 1])

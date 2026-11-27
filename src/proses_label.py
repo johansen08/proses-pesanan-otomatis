@@ -636,18 +636,29 @@ def cari_pesanan(k: Klien, sku: str, kurir: str | None = None,
     `batas`: kalau diisi, hanya pesanan dengan jam pesan <= batas (lihat saring_sampai_batas();
     dipakai Shopee Pagi mode event)."""
     filter_kurir = _filter_kurir(kurir, KURIR_FILTER)
-    hasil, page = [], 1
-    while True:
-        params = {"q": sku, "page": page, "page_size": 200, "is_total_qty": 0,
-                  "sku_filter": "true", "sort_by": "transaction_date", "sort_direction": "DESC"}
-        params.update({f"couriers[{i}]": c for i, c in enumerate(filter_kurir)})
-        params.update({f"order_type[{i}]": t for i, t in enumerate(TIPE_PESANAN_FILTER)})
-        j = k.get("wms/sales/v2/orders/ready-to-process/", params)
-        data = j.get("data") or []
-        hasil += data
-        if not data or len(hasil) >= int(j.get("totalCount") or 0):
-            return saring_sampai_batas(_buang_kurir_kecuali(hasil, kurir), batas)
-        page += 1
+    params = {"q": sku, "is_total_qty": 0, "sku_filter": "true"}
+    params.update({f"couriers[{i}]": c for i, c in enumerate(filter_kurir)})
+    params.update({f"order_type[{i}]": t for i, t in enumerate(TIPE_PESANAN_FILTER)})
+    hasil = _ambil_berhalaman(k, "wms/sales/v2/orders/ready-to-process/", params,
+                              f"Siap Proses SKU {sku}")
+    hasil = _urut_waktu(hasil, terbaru_dulu=True)
+    return saring_sampai_batas(_buang_kurir_kecuali(hasil, kurir), batas)
+
+
+def _ambil_berhalaman(k: Klien, path: str, params: dict, nama: str) -> list[dict]:
+    """Semua pesanan dari satu endpoint daftar berhalaman lewat jubelio.ambil_semua_halaman()
+    (tahan pesanan tersembunyi di batas halaman, terlama dulu). `params` = filter saja;
+    page/page_size/sort diisi di sini. JANGAN menulis loop halaman pesanan sendiri."""
+    def _halaman(page: int, arah: str, ukuran: int) -> dict:
+        return k.get(path, {**params, "page": page, "page_size": ukuran,
+                            "sort_by": "transaction_date", "sort_direction": arah})
+
+    return jubelio.ambil_semua_halaman(_halaman, nama)
+
+
+def _urut_waktu(pesanan: list[dict], terbaru_dulu: bool = False) -> list[dict]:
+    return sorted(pesanan, key=lambda o: str(o.get("transaction_date") or ""),
+                  reverse=terbaru_dulu)
 
 
 def jumlah_siap_proses(k: Klien, kurir: str | None = None) -> int | None:
@@ -705,26 +716,17 @@ def _ambil_pesanan_channel_mentah(k: Klien, channel_ids: list[int] | None = None
     pesanan otomatis ditambahkan kalau channel-nya Shopee dan/atau kurirnya SPX."""
     pakai_filter_tipe = ((channel_ids and CHANNEL_ID_SHOPEE in channel_ids)
                          or any(c.lower().startswith("spx") for c in couriers or []))
-    hasil, page = [], 1
-    while True:
-        # ASC (terlama dulu): kalau totalnya > MAKS_PESANAN_PICKLIST dan dipecah beberapa
-        # picklist (bagi_batch()), resi yang lebih lama (mis. pesanan sebelum jam 12 saat
-        # program baru jalan jam 13) harus selalu masuk picklist PERTAMA, bukan tertahan di
-        # batch belakangan cuma karena kebetulan pesanannya lebih lama dari yang lain.
-        params = {"q": "", "page": page, "page_size": 200, "sku_filter": "false",
-                  "sort_by": "transaction_date", "sort_direction": "ASC"}
-        if channel_ids:
-            params.update({f"channel_ids[{i}]": c for i, c in enumerate(channel_ids)})
-        if couriers:
-            params.update({f"couriers[{i}]": c for i, c in enumerate(couriers)})
-        if pakai_filter_tipe:
-            params.update({f"order_type[{i}]": t for i, t in enumerate(TIPE_PESANAN_FILTER)})
-        j = k.get("wms/sales/v2/orders/ready-to-process/", params)
-        data = j.get("data") or []
-        hasil += data
-        if not data or len(hasil) >= int(j.get("totalCount") or 0):
-            break
-        page += 1
+    params = {"q": "", "sku_filter": "false"}
+    if channel_ids:
+        params.update({f"channel_ids[{i}]": c for i, c in enumerate(channel_ids)})
+    if couriers:
+        params.update({f"couriers[{i}]": c for i, c in enumerate(couriers)})
+    if pakai_filter_tipe:
+        params.update({f"order_type[{i}]": t for i, t in enumerate(TIPE_PESANAN_FILTER)})
+    # terlama dulu: kalau totalnya > MAKS_PESANAN_PICKLIST dan dipecah beberapa picklist
+    # (bagi_batch()), resi yang lebih lama (mis. pesanan sebelum jam 12 saat program baru jalan
+    # jam 13) harus selalu masuk picklist PERTAMA, bukan tertahan di batch belakangan.
+    hasil = _ambil_berhalaman(k, "wms/sales/v2/orders/ready-to-process/", params, "Siap Proses")
     if channel_ids:
         # jaga-jaga: saring lagi di sisi kita terhadap channel_id sungguhan, jangan andalkan
         # filter API saja (lihat catatan "Shop | Tokopedia" di atas)
@@ -1285,26 +1287,17 @@ def ambil_id_per_grup_rak(k: Klien, kombinasi_per_grup: dict[str, list[str]],
         grup, daftar = item
         ids = set()
         for potongan in _potong(daftar, MAKS_KOMBINASI_PER_PANGGILAN):
-            page, ambil = 1, 0
-            while True:
-                params = {"q": "", "page": page, "page_size": 200, "sku_filter": "false",
-                          "sort_by": "transaction_date", "sort_direction": "ASC",
-                          "combination_type": "racks"}
-                params.update({f"combination[{i}]": c for i, c in enumerate(potongan)})
-                if channel_ids:
-                    params.update({f"channel_ids[{i}]": c for i, c in enumerate(channel_ids)})
-                if couriers:
-                    params.update({f"couriers[{i}]": c for i, c in enumerate(couriers)})
-                if pakai_filter_tipe:
-                    params.update({f"order_type[{i}]": t
-                                   for i, t in enumerate(TIPE_PESANAN_FILTER)})
-                j = k.get("wms/sales/v2/orders/ready-to-process/", params)
-                data = j.get("data") or []
-                ambil += len(data)
-                ids.update(o["salesorder_id"] for o in data)
-                if not data or ambil >= int(j.get("totalCount") or 0):
-                    break
-                page += 1
+            params = {"q": "", "sku_filter": "false", "combination_type": "racks"}
+            params.update({f"combination[{i}]": c for i, c in enumerate(potongan)})
+            if channel_ids:
+                params.update({f"channel_ids[{i}]": c for i, c in enumerate(channel_ids)})
+            if couriers:
+                params.update({f"couriers[{i}]": c for i, c in enumerate(couriers)})
+            if pakai_filter_tipe:
+                params.update({f"order_type[{i}]": t for i, t in enumerate(TIPE_PESANAN_FILTER)})
+            data = _ambil_berhalaman(k, "wms/sales/v2/orders/ready-to-process/", params,
+                                     f"Siap Proses rak {grup}")
+            ids.update(o["salesorder_id"] for o in data)
         return grup, ids
 
     if not kombinasi_per_grup:
@@ -2133,17 +2126,11 @@ def pesanan_selesai_pick(k: Klien, picklist_no: str, jumlah: int) -> list[dict]:
     batas = time.monotonic() + TUNGGU_FINISH_PICK_S
     backoff = _mulai_backoff(1, 5)
     while True:
-        hasil, ambil, page = [], 0, 1
-        while True:
-            j = k.get("wms/sales/v2/orders/finish-pick/", {
-                "q": picklist_no, "page": page, "page_size": 200, "is_printed": 0,
-                "sort_by": "transaction_date", "sort_direction": "DESC"})
-            data = j.get("data") or []
-            ambil += len(data)
-            hasil += [o for o in data if o.get("picklist_no") in (None, picklist_no)]
-            if not data or ambil >= int(j.get("totalCount") or 0):
-                break
-            page += 1
+        data = _ambil_berhalaman(k, "wms/sales/v2/orders/finish-pick/",
+                                 {"q": picklist_no, "is_printed": 0},
+                                 f"Picking Selesai {picklist_no}")
+        hasil = _urut_waktu([o for o in data if o.get("picklist_no") in (None, picklist_no)],
+                            terbaru_dulu=True)
         if len(hasil) >= jumlah or time.monotonic() > batas:
             return hasil
         k.tidur(next(backoff))
@@ -2749,18 +2736,12 @@ def _pesanan_picklist(k: Klien, picklist_no: str) -> dict[str, dict]:
     """{no pesanan: baris finish-pick} untuk satu picklist (is_printed 0 dan 1 digabung)."""
     hasil = {}
     for printed in (0, 1):
-        page = 1
-        while True:
-            j = k.get("wms/sales/v2/orders/finish-pick/", {
-                "q": picklist_no, "page": page, "page_size": 200, "is_printed": printed,
-                "sort_by": "transaction_date", "sort_direction": "DESC"})
-            data = j.get("data") or []
-            for o in data:
-                if o.get("picklist_no") in (None, picklist_no):
-                    hasil[str(o.get("salesorder_no"))] = o
-            if not data or page * 200 >= int(j.get("totalCount") or 0):
-                break
-            page += 1
+        data = _ambil_berhalaman(k, "wms/sales/v2/orders/finish-pick/",
+                                 {"q": picklist_no, "is_printed": printed},
+                                 f"Picking Selesai {picklist_no}")
+        for o in _urut_waktu(data, terbaru_dulu=True):
+            if o.get("picklist_no") in (None, picklist_no):
+                hasil[str(o.get("salesorder_no"))] = o
     return hasil
 
 

@@ -257,12 +257,12 @@ project secara umum, root tidak boleh berisi file `.py`):
   2026-11-26), jadi batas = waktu ambil + sisa menit (toleransi mundur 2 menit). Nilai 0: `channel_status` "Pending" (Lazada
   baru) = "tanpa info batas kirim"; status lain = **mungkin sudah lewat** (pesanan lama belum terkirim bernilai 0); negatif =
   lewat. Data "belum terkirim" lama bernilai 0 tidak dihitung sebagai tanpa-resi (alarm palsu).
-  **Pengambilan** (`ambil_daftar()`, JANGAN ganti dengan `_ambil_pesanan_channel_mentah`): halaman TERAKHIR dulu lalu mundur
-  (pesanan yang keluar dari daftar saat diambil hanya bikin dobel, bukan hilang); jumlah unik < `totalCount` awal = ambil
-  putaran berikut `PUTARAN` (ASC 200 -> DESC 200 -> ASC 150), hasil digabung; masih kurang = catatan "mungkin kurang N".
-  Putaran WAJIB berbeda urutan/ukuran: jam pesan seri di batas halaman membuat Jubelio menyembunyikan satu pesanan secara
-  TETAP (nyata 27/11: ASC selalu 6792 unik dari 6793, yang tersembunyi baru muncul di DESC). Alur lain yang memakai
-  `_ambil_pesanan_channel_mentah` masih punya celah ini.
+  **Pengambilan**: `ambil_daftar()` hanya membungkus `jubelio.ambil_semua_halaman()` (lihat "Daftar pesanan berhalaman" —
+  satu logika dengan alur pemrosesan; JANGAN menyalinnya lagi, salinan lama bisa kehilangan 1 pesanan tersembunyi tanpa
+  peringatan kalau bersamaan ada pesanan baru masuk). Tidak memakai `_ambil_pesanan_channel_mentah` (khusus Siap Proses).
+  Bedanya lewat `saat_kurang=`: kekurangan jadi catatan "mungkin kurang N" di pop up, bukan peringatan proses
+  `peringatan_gagal`. Putaran WAJIB berbeda urutan/ukuran: jam pesan seri di batas halaman membuat Jubelio menyembunyikan
+  satu pesanan secara TETAP (nyata 27/11: ASC selalu 6792 unik dari 6793, yang tersembunyi baru muncul di DESC).
   Gagal Siap Proses = pop up "CEK MANUAL" (angka "?"); gagal status lain = level `gagal`, angka 0 jadi "?". Tidak pernah
   menggagalkan TIPE.
   **Pemicu**: `rekap_waktu.py` (dalam `finally`, tetap jalan walau rekap error; menu konsol termasuk `-uji`, dan job UI);
@@ -342,6 +342,15 @@ project secara umum, root tidak boleh berisi file `.py`):
   `bersihkan_laporan_lama()` (dipanggil tiap `main.py` jalan, setelah log siap) menghapus unduhan di
   `data/laporan-siap-proses|faktur|sku-spesial` yang lebih tua dari `MASA_SIMPAN_LAPORAN_HARI` (3 hari);
   folder sesi label & riwayat tidak disentuh. Tes: `tests/test_main.py`.
+
+**Daftar pesanan berhalaman** (celah seri di batas halaman, lihat `wajib_cek`): semua daftar pesanan diambil lewat
+`jubelio.ambil_semua_halaman()` (di `proses_label.py` lewat `_ambil_berhalaman()`; JANGAN menulis loop halaman pesanan
+sendiri) - dipakai `_ambil_pesanan_channel_mentah()` (reguler/urgent/J&T Siang/sampel/`peringatan_sisa`), `cari_pesanan()`,
+`ambil_id_per_grup_rak()`, `pesanan_selesai_pick()`, `_pesanan_picklist()`, dan `jubelio.ambil_stok_kosong()`. Aturan: ASC
+dari halaman terakhir ke 1, jumlah unik vs `totalCount`, kalau kurang ulangi `PUTARAN_HALAMAN` lalu hasil digabung &
+diurutkan ulang menurut `transaction_date` (filter sama di semua putaran). Tetap kurang = proses lanjut dengan peringatan
+"mungkin KURANG N pesanan" yang ikut rekap akhir (`peringatan_gagal`). `ambil_nilai_pesanan()` sengaja tidak memakainya
+(nomor yang dicari dan tak muncul dicari satu-satu lewat `q`). Tes: `tests/test_proses_label.py` (`_SesiSeriBatasHalaman`).
 
 **Lima alur CLI berbeda dan independen** (dijabarkan lengkap di README.md): `--label`
 (SKU spesial → otomatis lanjut `--reguler` kecuali dibatasi `--sku`), `--urgent` (Lazada /

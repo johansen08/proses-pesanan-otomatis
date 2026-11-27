@@ -2307,7 +2307,7 @@ def uji_saring_sampai_batas_jam():
     assert [o["id"] for o in pl.saring_sampai_batas(data, batas)] == [1, 4]
     assert pl.saring_sampai_batas(data, None) is data, "batas None = tidak menyaring sama sekali"
     k = pl.Klien("TKN", sesi=_SesiRekam([
-        {"salesorder_no": "A", "shipper": "SPX Hemat", **d} for d in data]),
+        {"salesorder_no": f"A{d['id']}", "shipper": "SPX Hemat", **d} for d in data]),
         tidur=lambda s: None)
     assert [o["id"] for o in pl.cari_pesanan(k, "X", "spx-hemat", batas)] == [1, 4]
     assert len(pl.cari_pesanan(k, "X", "spx-hemat")) == 4, "tanpa batas: perilaku lama"
@@ -3082,6 +3082,119 @@ def uji_urgent_gtl_sicepat_spesial_minimal_3_sku_lalu_sisa_per_lantai():
             setattr(pl, n, f)
     print("  lanjutkan_picklist: detail-resi-spesial-gtl-sicepat.xlsx (No Picklist, SKU asli, No Pesanan, "
           "No Resi) hanya untuk picklist spesial GTL; picklist lantai tidak menulis detail")
+
+
+class _SesiSeriBatasHalaman:
+    """Meniru Jubelio saat dua pesanan berjam pesan sama persis ada di batas halaman (nyata di
+    ready-to-ship 27/11/2026): pada ASC page_size 200, baris pertama halaman 2 mengulang baris
+    terakhir halaman 1 sehingga satu pesanan TERSEMBUNYI SECARA TETAP (diulang pun sama); urutan /
+    ukuran halaman lain memunculkannya. `selalu_sembunyi`: tersembunyi di semua urutan."""
+
+    HILANG = 201            # salesorder_id yang tersembunyi
+
+    def __init__(self, jumlah=250, selalu_sembunyi=False):
+        self.pesanan = [{"salesorder_id": i, "salesorder_no": f"SO{i}", "source": pl.CHANNEL_ID_LAZADA,
+                         "grand_total": "1000", "picklist_no": "PICK-1",
+                         # id 200 & 201 (posisi ke-200 dan 201) berjam sama persis
+                         "transaction_date": f"2026-11-27T00:{min(i, 200) if i <= 201 else i:05d}Z"}
+                        for i in range(1, jumlah + 1)]
+        self.selalu_sembunyi = selalu_sembunyi
+        self.params = []
+
+    def get(self, url, params=None, headers=None, timeout=None, cookies=None):
+        self.params.append(dict(params))
+        page, n = params["page"], params["page_size"]
+        turun = params["sort_direction"] == "DESC"
+        urut = sorted(self.pesanan, key=lambda o: o["transaction_date"], reverse=turun)
+        if self.selalu_sembunyi or (not turun and n == 200):
+            posisi = next(i for i, o in enumerate(urut) if o["salesorder_id"] == self.HILANG)
+            urut[posisi] = urut[posisi - 1]
+        if params.get("is_printed") == 1:
+            urut = []
+        return Resp(data={"data": [dict(o) for o in urut[(page - 1) * n:page * n]],
+                          "totalCount": len(urut)})
+
+
+def _klien_seri(**kw):
+    sesi = _SesiSeriBatasHalaman(**kw)
+    return pl.Klien("TKN", sesi=sesi, tidur=lambda s: None), sesi
+
+
+def uji_seri_di_batas_halaman_tidak_menghilangkan_pesanan():
+    semua = set(range(1, 251))
+    # tiruannya sungguh menyembunyikan: ASC 200 hanya 249 unik, berapa kali pun diulang
+    k, sesi = _klien_seri()
+    for _ in range(2):
+        unik = {o["salesorder_id"] for h in (1, 2) for o in k.get(
+            "x", {"page": h, "page_size": 200, "sort_direction": "ASC"})["data"]}
+        assert unik == semua - {sesi.HILANG}
+
+    k, sesi = _klien_seri()
+    hasil = [o["salesorder_id"] for o in pl.ambil_pesanan_channel(k, [pl.CHANNEL_ID_LAZADA])]
+    assert set(hasil) == semua and len(hasil) == 250, len(hasil)
+    waktu = [o["transaction_date"] for o in sorted(sesi.pesanan, key=lambda o: o["salesorder_id"])]
+    assert [waktu[i - 1] for i in hasil] == sorted(waktu), "tetap TERLAMA dulu untuk bagi_batch()"
+    assert pl.bagi_batch(hasil)[1] == list(range(201, 251)), "50 terbaru di picklist kedua"
+    assert [(p["sort_direction"], p["page_size"], p["page"]) for p in sesi.params] == [
+        ("ASC", 200, 1), ("ASC", 200, 2), ("ASC", 200, 1),      # halaman terakhir dulu
+        ("DESC", 200, 1), ("DESC", 200, 2), ("DESC", 200, 1)], sesi.params
+    assert all(p["channel_ids[0]"] == pl.CHANNEL_ID_LAZADA and p["sku_filter"] == "false"
+               for p in sesi.params), "filter sama di semua putaran"
+
+    k, sesi = _klien_seri()
+    pl.cari_pesanan(k, "X")
+    assert all(p["q"] == "X" and "couriers[0]" in p and "order_type[0]" in p for p in sesi.params)
+
+    k, _ = _klien_seri()
+    assert pl.ambil_id_per_grup_rak(k, {"2A": ["2A-1"]}) == {"2A": semua}
+    k, _ = _klien_seri()
+    hasil = pl.pesanan_selesai_pick(k, "PICK-1", 250)
+    assert sorted(o["salesorder_id"] for o in hasil) == sorted(semua), "dobel tidak menutupi yang hilang"
+    k, _ = _klien_seri()
+    assert set(pl._pesanan_picklist(k, "PICK-1")) == {f"SO{i}" for i in semua}
+    print("  seri di batas halaman: pesanan tersembunyi di ASC ditemukan lewat DESC (channel/urgent, "
+          "grup rak, Picking Selesai, resi susulan); urutan terlama dulu & filter tetap")
+
+
+def uji_cari_pesanan_terbaru_dulu_sesudah_gabungan():
+    k, _ = _klien_seri()
+    hasil = pl.cari_pesanan(k, "X")
+    waktu = [o["transaction_date"] for o in hasil]
+    assert len(hasil) == 250 and waktu == sorted(waktu, reverse=True), "urutan lama: terbaru dulu"
+    print("  cari_pesanan: hasil gabungan tetap terbaru dulu")
+
+
+def uji_daftar_masih_kurang_diperingatkan_dan_masuk_rekap():
+    import peringatan_gagal
+    pesan = []
+    asli = peringatan_gagal.catat
+    peringatan_gagal.catat = pesan.append
+    try:
+        k, sesi = _klien_seri(selalu_sembunyi=True)
+        hasil = pl._ambil_pesanan_channel_mentah(k)
+    finally:
+        peringatan_gagal.catat = asli
+    assert len(hasil) == 249, "pesanan lain tetap diproses (bukan error)"
+    assert {(p["sort_direction"], p["page_size"]) for p in sesi.params} == set(pl.jubelio.PUTARAN_HALAMAN)
+    assert len(pesan) == 1 and "KURANG 1 pesanan" in pesan[0], pesan
+    print("  tetap kurang sesudah semua putaran: 1 peringatan ke rekap akhir, sisanya tetap diproses")
+
+
+def uji_pesanan_baru_di_tengah_pengambilan_tidak_menutupi_yang_tersembunyi():
+    k, sesi = _klien_seri()
+    asli = sesi.get
+
+    def get(url, params=None, **kw):
+        r = asli(url, params=params, **kw)
+        if len(sesi.params) == 1:       # pesanan baru masuk tepat sesudah request pertama
+            sesi.pesanan.append({"salesorder_id": 251, "salesorder_no": "SO251",
+                                 "transaction_date": "2026-11-27T00:00999Z"})
+        return r
+
+    sesi.get = get
+    hasil = {o["salesorder_id"] for o in pl._ambil_pesanan_channel_mentah(k)}
+    assert hasil == set(range(1, 252)), set(range(1, 252)) - hasil
+    print("  pesanan baru di tengah pengambilan tidak menutupi hitungan pesanan tersembunyi")
 
 
 if __name__ == "__main__":

@@ -37,6 +37,8 @@ from urllib.parse import urlsplit, urlunsplit
 
 import requests
 
+import peringatan_gagal
+
 log = logging.getLogger("sku-spesial")
 
 API = "https://open.jubelio.com/core-api"
@@ -221,6 +223,74 @@ def _halaman_pesanan(sesi: requests.Session, token: str, page: int, q: str = "",
     return r.json()
 
 
+# (arah urut, ukuran halaman) tiap putaran ambil_semua_halaman(); putaran berikut hanya kalau daftar masih
+# kurang, hasilnya digabung. HARUS berbeda-beda: pesanan berjam pesan sama persis di batas halaman membuat
+# Jubelio menampilkan satu pesanan dua kali dan MENYEMBUNYIKAN yang lain secara tetap (terbukti di
+# ready-to-ship 27/11/2026: ASC 200 selalu kurang 1; yang tersembunyi baru muncul di DESC) - mengulang
+# dengan parameter sama tidak menolong.
+PUTARAN_HALAMAN = (("ASC", UKURAN_HALAMAN_PESANAN), ("DESC", UKURAN_HALAMAN_PESANAN), ("ASC", 150))
+MAKS_BARIS_DAFTAR = 30000       # pengaman per daftar
+
+
+def _kunci_pesanan(o: dict):
+    for kolom in ("salesorder_id", "salesorder_no"):
+        if o.get(kolom) is not None:
+            return o[kolom]
+    return id(o)
+
+
+def ambil_semua_halaman(halaman, nama: str, saat_kurang=None) -> list[dict]:
+    """Ambil SEMUA baris daftar pesanan berhalaman tanpa ada yang hilang diam-diam.
+    `halaman(page, arah, ukuran)` mengembalikan respons JSON ("data" & "totalCount"); `arah` =
+    sort_direction menurut transaction_date. Hasil unik per pesanan; kalau satu putaran sudah
+    lengkap urutannya = urutan server ASC (terlama dulu), kalau gabungan beberapa putaran
+    diurutkan ulang terlama dulu. Pemanggil yang butuh terbaru dulu mengurutkan sendiri.
+
+    Putaran pertama ASC, halaman diambil dari yang TERAKHIR ke halaman 1: kalau ada pesanan keluar
+    dari daftar di tengah pengambilan, pesanan lain bergeser ke halaman yang BELUM diambil (dobel,
+    disaring), bukan ke halaman yang sudah lewat (hilang); pesanan baru menempel di belakang.
+    Jumlah unik yang kurang dari totalCount -> putaran berikut (lihat PUTARAN_HALAMAN). Masih kurang
+    sesudah semua putaran: hasil tetap dikembalikan, dengan peringatan yang ikut ke rekap akhir
+    (peringatan_gagal) - bukan error, supaya pesanan lain tetap diproses. `saat_kurang(jumlah)`
+    (opsional) menggantikan peringatan itu: dipakai pemanggil yang hanya MENGECEK, bukan memproses
+    (wajib_cek.ambil_daftar())."""
+    unik: dict = {}
+    kurang = putaran = 0
+    for putaran, (arah, ukuran) in enumerate(PUTARAN_HALAMAN, 1):
+        j = halaman(1, arah, ukuran)
+        total = int(j.get("totalCount") or 0)
+        isi = {1: j.get("data") or []}
+        jumlah_halaman, maks = -(-total // ukuran), -(-MAKS_BARIS_DAFTAR // ukuran)
+        if jumlah_halaman > 1:
+            terakhir = min(jumlah_halaman, maks)
+            for page in range(terakhir, 0, -1):
+                j = halaman(page, arah, ukuran)
+                # halaman 1 terbaca dua kali: kedua isinya disimpan (dobel disaring di bawah)
+                isi[page] = (j.get("data") or []) + isi.get(page, [])
+                if page == terakhir:
+                    # pesanan baru yang masuk sebelum halaman terakhir diambil ikut terbaca di
+                    # halaman itu - tanpa ini ia bisa menutupi hitungan satu pesanan tersembunyi
+                    total = max(total, int(j.get("totalCount") or 0))
+        for page in sorted(isi):        # gabung menurut nomor halaman, urutan server terjaga
+            unik.update((_kunci_pesanan(o), o) for o in isi[page])
+        kurang = max(0, total - len(unik))
+        if not kurang or jumlah_halaman > maks:
+            break
+        log.info("Daftar %s kurang %d pesanan sesudah putaran %d/%d", nama, kurang, putaran,
+                 len(PUTARAN_HALAMAN))
+    hasil = list(unik.values())
+    if putaran > 1:
+        hasil.sort(key=lambda o: str(o.get("transaction_date") or ""))
+    if kurang and saat_kurang:
+        saat_kurang(kurang)
+    elif kurang:
+        pesan = (f"Daftar {nama} dari Jubelio mungkin KURANG {kurang} pesanan (tidak ikut diproses). "
+                 "Cek Siap Proses di Jubelio sesudah proses selesai.")
+        log.warning("  %s", pesan)
+        peringatan_gagal.catat(pesan)
+    return hasil
+
+
 def _angka(v) -> float:
     """None/"" (field grand_total kosong di API) dianggap 0 - sama dengan pesanan
     kreator bernilai 0, bukan error. Lihat proses_label._angka (aturan yang sama)."""
@@ -231,7 +301,9 @@ def ambil_nilai_pesanan(token: str, dicari: set[str], semua_halaman: bool = True
     """Ambil grand_total per No pesanan dari daftar 'Siap Proses'.
 
     Semua halaman diambil dulu; No pesanan di `dicari` yang belum ketemu
-    dicari satu per satu lewat parameter q. No pesanan yang sama sekali tidak
+    dicari satu per satu lewat parameter q (ini juga menutup pesanan yang tersembunyi
+    di batas halaman, lihat PUTARAN_HALAMAN - jadi di sini tidak perlu
+    ambil_semua_halaman()). No pesanan yang sama sekali tidak
     ketemu di API (bukan field grand_total-nya yang kosong, tapi pesanannya
     sendiri tidak ada di hasil) tidak masuk dict ini - lihat sku_spesial.hitung_sku_spesial
     yang mengeluarkannya lewat nilai.notna().
@@ -270,24 +342,19 @@ def ambil_stok_kosong(token: str, timeout: int = 60) -> list[dict]:
     """Ambil daftar pesanan yang berstatus EMPTY_STOCK (stok kosong saat pembuatan picklist
     sebelumnya - tombol "Stok Kosong" di web, lihat rekaman sniff 05-10-2026 15:17). Bentuk
     tiap pesanan sama dengan _halaman_pesanan()/ambil_nilai_pesanan() (salesorder_no, dst)."""
-    hasil: list[dict] = []
     sesi = _sesi()
-    page, total = 1, None
-    while page <= MAKS_HALAMAN:
+
+    def _halaman(page: int, arah: str, ukuran: int) -> dict:
         r = _kirim_dengan_retry429(
             sesi.get, URL_STOK_KOSONG, headers=_header(token), timeout=timeout,
             params={"page": page, "q": "", "sort_by": "transaction_date",
-                    "page_size": UKURAN_HALAMAN_PESANAN, "sort_direction": "DESC"})
+                    "page_size": ukuran, "sort_direction": arah})
         if r.status_code != 200:
             raise JubelioError(f"Gagal ambil daftar stok kosong (HTTP {r.status_code}): {_pesan(r)}")
-        j = r.json()
-        data = j.get("data") or []
-        hasil.extend(data)
-        total = j.get("totalCount", total)
-        if not data or (total is not None and page * UKURAN_HALAMAN_PESANAN >= int(total)):
-            break
-        page += 1
-    return hasil
+        return r.json()
+
+    hasil = ambil_semua_halaman(_halaman, "Stok Kosong")
+    return sorted(hasil, key=lambda o: str(o.get("transaction_date") or ""), reverse=True)
 
 
 def recheck_stok(token: str, timeout: int = 60) -> None:
