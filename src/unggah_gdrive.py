@@ -49,6 +49,12 @@ NAMA_MY_DRIVE = ("My Drive", "Drive Saya")          # nama folder tergantung bah
 PROSES_DRIVE = "GoogleDriveFS.exe"
 MAKS_COBA_SALIN = 3
 JEDA_COBA_SALIN_S = 5
+# Drive for Desktop (drive virtual G:) melaporkan ukuran berkas BELUM final sesaat setelah penulisan selesai: tepat
+# setelah shutil.copyfile() zip 6,3 MB terbaca 6.291.456 byte (kelipatan 6 MiB), ~0,1 dtk kemudian 6.309.438 dan
+# isinya identik (insiden 2026-12-03 15.22: "ukuran hasil salinan 6291456 != 6309438" = kegagalan PALSU). Jadi
+# ukuran DITUNGGU sampai sama (maks TUNGGU_UKURAN_S), lalu isi diverifikasi dengan checksum.
+TUNGGU_UKURAN_S = 30.0
+JEDA_CEK_UKURAN_S = 0.2
 ABAIKAN_AWALAN = ("~$",)                            # file kunci Excel
 ABAIKAN_AKHIRAN = (".tmp", ".part")
 
@@ -183,19 +189,41 @@ def _simpan_catatan(file: Path, catatan: dict) -> None:
 
 
 # ------------------------------------------------------------------ salin
-def salin_utuh(sumber: Path, tujuan: Path, tidur=time.sleep) -> None:
-    """Salin ke `tujuan` lewat nama sementara (.part) lalu ganti nama, dan pastikan ukurannya sama. Diulang
-    MAKS_COBA_SALIN kali (drive virtual Drive for Desktop kadang menolak sesaat). Melempar GDriveError."""
+def tunggu_ukuran(file: Path, ukuran: int, tidur=time.sleep, jam=time.monotonic,
+                  batas_s: float | None = None) -> int:
+    """Tunggu sampai ukuran `file` == `ukuran` (lihat TUNGGU_UKURAN_S: drive virtual menunda laporan ukuran final).
+    Mengembalikan ukuran terakhir yang terbaca (sama dengan `ukuran` kalau berhasil, selain itu batas waktu habis)."""
+    batas_s = TUNGGU_UKURAN_S if batas_s is None else batas_s
+    mulai = jam()
+    while True:
+        sekarang = file.stat().st_size
+        if sekarang == ukuran or jam() - mulai >= batas_s:
+            return sekarang
+        tidur(JEDA_CEK_UKURAN_S)
+
+
+def salin_utuh(sumber: Path, tujuan: Path, tidur=time.sleep) -> dict:
+    """Salin ke `tujuan` lewat nama sementara (.part), TUNGGU ukurannya sama dengan sumber (tunggu_ukuran()), cek isi
+    dengan checksum SHA-256, baru ganti nama. Diulang MAKS_COBA_SALIN kali (drive virtual Drive for Desktop kadang
+    menolak sesaat). Mengembalikan {"percobaan", "tunggu_ukuran_s"} untuk metrik. Melempar GDriveError."""
     sementara = tujuan.with_name(tujuan.name + ".part")
     galat: Exception | None = None
     for coba in range(1, MAKS_COBA_SALIN + 1):
         try:
             tujuan.parent.mkdir(parents=True, exist_ok=True)
+            ukuran = sumber.stat().st_size
             shutil.copyfile(sumber, sementara)
-            if sementara.stat().st_size != sumber.stat().st_size:
-                raise OSError(f"ukuran hasil salinan {sementara.stat().st_size} != {sumber.stat().st_size}")
+            mulai_tunggu = time.monotonic()
+            akhir = tunggu_ukuran(sementara, ukuran, tidur)
+            tunggu = time.monotonic() - mulai_tunggu
+            if akhir != ukuran:
+                raise OSError(f"ukuran hasil salinan {akhir} != {ukuran} (sudah ditunggu {tunggu:.0f} dtk)")
+            if tunggu > 0.05:
+                log.info("  Drive virtual menunda ukuran final salinan %.1f dtk (normal untuk Drive for Desktop)", tunggu)
+            if sidik(sementara) != sidik(sumber):
+                raise OSError("isi hasil salinan berbeda dari sumber (checksum SHA-256 tidak cocok)")
             os.replace(sementara, tujuan)
-            return
+            return {"percobaan": coba, "tunggu_ukuran_s": round(tunggu, 2)}
         except OSError as e:
             galat = e
             log.warning("  Salin ke folder Drive gagal (percobaan %d/%d): %s", coba, MAKS_COBA_SALIN, e)
@@ -309,8 +337,9 @@ def _unggah_zip(sesi: str, folder_label, folder_drive, folder_zip, file_catatan,
             return _hasil("sudah", "zip identik sudah ada di folder Drive", tujuan, peringatan)
 
         t0 = time.monotonic()
-        salin_utuh(zip_lokal, tujuan, tidur)
+        stat_salin = salin_utuh(zip_lokal, tujuan, tidur)
         tahap["salin_s"] = round(time.monotonic() - t0, 2)
+        tahap["percobaan_salin"], tahap["tunggu_ukuran_s"] = stat_salin["percobaan"], stat_salin["tunggu_ukuran_s"]
         catatan[sesi] = {"sha256": sha, "ukuran": zip_lokal.stat().st_size, "tujuan": str(tujuan),
                          "waktu": datetime.now().astimezone().isoformat(timespec="seconds")}
         _simpan_catatan(file_catatan, catatan)

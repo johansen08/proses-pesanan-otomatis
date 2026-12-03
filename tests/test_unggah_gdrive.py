@@ -265,6 +265,106 @@ def uji_laporan_gagal_disalin_jadi_peringatan_dan_nonaktif_dilewati():
     print("  laporan gagal disalin (zip ok) -> peringatan; GDRIVE_UPLOAD=0 -> dilewati")
 
 
+# ------------------------------------------------------------------ drive virtual melaporkan ukuran terlambat
+BATAS_6_MIB = 6 * 1024 * 1024
+
+
+def _salin_tertunda(asli, hanya_akhiran=".zip.part", jeda=0.3):
+    """Tiruan perilaku nyata Drive for Desktop (insiden 2026-12-03): tepat setelah copyfile ukuran baru 6 MiB, ukuran
+    penuh baru terlihat `jeda` detik kemudian."""
+    import threading
+
+    def salin(src, dst, *a, **kw):
+        data = Path(src).read_bytes()
+        if str(dst).endswith(hanya_akhiran) and len(data) > BATAS_6_MIB:
+            Path(dst).write_bytes(data[:BATAS_6_MIB])
+            threading.Timer(jeda, lambda: Path(dst).write_bytes(data)).start()
+            return dst
+        return asli(src, dst, *a, **kw)
+    return salin
+
+
+def uji_ukuran_drive_virtual_tertunda_ditunggu_bukan_dianggap_gagal():
+    """Reproduksi kegagalan di lapangan: zip 6,3 MB, ukuran tepat setelah salin = 6291456 != 6309438."""
+    import os
+    import time
+
+    with tempfile.TemporaryDirectory() as tmp:
+        e = Lingkungan(tmp)
+        (e.sesi / "besar.pdf").write_bytes(os.urandom(6_309_438))        # acak: zip tetap > 6 MiB
+        asli = ug.shutil.copyfile
+        n = []
+        pembungkus = _salin_tertunda(asli)
+
+        def hitung(src, dst, *a, **kw):
+            n.append(str(dst))
+            return pembungkus(src, dst, *a, **kw)
+        with mock.patch.object(ug.shutil, "copyfile", hitung):
+            h = e.unggah(tidur=lambda s: time.sleep(0.02))
+        assert h["status"] == "ok" and h["peringatan"] == [], h
+        assert sum(1 for x in n if x.endswith(".zip.part")) == 1, "ditunggu, BUKAN disalin ulang"
+        assert zipfile.ZipFile(e.zip_tujuan).testzip() is None
+        assert e.zip_tujuan.stat().st_size > BATAS_6_MIB and not list(e.drive.rglob("*.part"))
+    print("  ukuran drive virtual tertunda (6 MiB dulu): ditunggu sampai penuh, zip utuh, tanpa salin ulang")
+
+
+def uji_tunggu_ukuran_unit_dengan_jam_palsu():
+    class Berkas:
+        def __init__(self, ukuran):
+            self.urutan = list(ukuran)
+
+        def stat(self):
+            return type("S", (), {"st_size": self.urutan.pop(0) if len(self.urutan) > 1 else self.urutan[0]})()
+    waktu = [0.0]
+
+    def jam():
+        return waktu[0]
+
+    def tidur(d):
+        waktu[0] += d
+    assert ug.tunggu_ukuran(Berkas([6291456, 6291456, 6309438]), 6309438, tidur, jam) == 6309438
+    assert waktu[0] == 2 * ug.JEDA_CEK_UKURAN_S
+    waktu[0] = 0.0
+    assert ug.tunggu_ukuran(Berkas([100]), 200, tidur, jam, batas_s=1.0) == 100         # tak pernah sama: menyerah
+    assert 1.0 <= waktu[0] < 1.0 + ug.JEDA_CEK_UKURAN_S + 1e-9
+    waktu[0] = 0.0
+    assert ug.tunggu_ukuran(Berkas([5]), 5, tidur, jam) == 5 and waktu[0] == 0.0           # sudah sama: tanpa menunggu
+    print("  tunggu_ukuran(): menunggu bertahap, menyerah di batas waktu, langsung kembali kalau sudah sama")
+
+
+def uji_ukuran_tak_kunjung_sama_atau_isi_beda_tetap_gagal_dan_bersih():
+    import os
+
+    with tempfile.TemporaryDirectory() as tmp:
+        e = Lingkungan(tmp)
+        sumber = Path(tmp) / "sumber.zip"
+        sumber.write_bytes(os.urandom(2000))
+        tujuan = e.drive / "label-pengiriman" / "x" / "1" / "sumber.zip"
+        # (a) salinan terpotong selamanya
+        with mock.patch.object(ug, "TUNGGU_UKURAN_S", 0.2), mock.patch.object(
+                ug.shutil, "copyfile", lambda s, d, *a, **k: Path(d).write_bytes(Path(s).read_bytes()[:1000])):
+            try:
+                ug.salin_utuh(sumber, tujuan, tidur=lambda s: None)
+            except ug.GDriveError as err:
+                assert "ukuran hasil salinan 1000 != 2000" in str(err) and "sudah ditunggu" in str(err), err
+            else:
+                raise AssertionError("terpotong selamanya harus gagal")
+        assert not tujuan.exists() and not list(e.drive.rglob("*.part"))
+        # (b) ukuran sama tapi isi rusak -> ditolak checksum
+        with mock.patch.object(ug.shutil, "copyfile", lambda s, d, *a, **k: Path(d).write_bytes(b"x" * 2000)):
+            try:
+                ug.salin_utuh(sumber, tujuan, tidur=lambda s: None)
+            except ug.GDriveError as err:
+                assert "checksum" in str(err), err
+            else:
+                raise AssertionError("isi beda harus ditolak")
+        assert not tujuan.exists() and not list(e.drive.rglob("*.part"))
+        # (c) normal: kembalian untuk metrik
+        info = ug.salin_utuh(sumber, tujuan, tidur=lambda s: None)
+        assert info["percobaan"] == 1 and info["tunggu_ukuran_s"] >= 0 and tujuan.read_bytes() == sumber.read_bytes()
+    print("  salinan terpotong selamanya / isi beda walau ukuran sama: ditolak (ukuran/checksum), tanpa sisa .part")
+
+
 if __name__ == "__main__":
     for nama, f in list(globals().items()):
         if nama.startswith("uji_"):

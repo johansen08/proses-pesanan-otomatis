@@ -203,7 +203,10 @@ project secara umum, root tidak boleh berisi file `.py`):
   label-pengiriman-<tanggal>-sesi-<N>.zip` lewat Google Drive for Desktop (BUKAN API/OAuth: dipilih supaya tanpa login ulang; akun layanan tak punya
   kuota di My Drive Gmail, OAuth mode Testing kedaluwarsa 7 hari). Dipanggil `rekap_waktu._unggah_gdrive()` SESUDAH laporan sesi (laporan ikut ter-zip;
   gagal/peringatan -> laporan ditulis ulang dengan butir `laporan_sesi.butir_gdrive()`; mode uji tidak mengunggah). Folder Drive otomatis (`G:\My Drive`,
-  `Drive Saya`, profil user) atau `GDRIVE_FOLDER` di .env; `GDRIVE_UPLOAD=0` mematikan. Salin lewat `.part` lalu ganti nama + cek ukuran, diulang 3x;
+  `Drive Saya`, profil user) atau `GDRIVE_FOLDER` di .env; `GDRIVE_UPLOAD=0` mematikan. Salin lewat `.part`, TUNGGU ukuran sama dengan sumber
+  (`tunggu_ukuran()`, maks `TUNGGU_UKURAN_S` 30 dtk: drive virtual G: melaporkan ukuran belum final ~0,1-0,2 dtk setelah `copyfile` selesai - zip 6,3 MB
+  sempat terbaca 6291456 = 6 MiB; insiden 2026-12-03 15.22 "ukuran hasil salinan 6291456 != 6309438" itu kegagalan PALSU) + cek checksum SHA-256, baru
+  ganti nama, diulang 3x;
   zip identik (SHA-256, `logs/gdrive_terunggah.json`) dilewati. Program TIDAK bisa memastikan sinkron ke internet: proses `GoogleDriveFS.exe` mati =
   peringatan. `laporan-sesi-N.txt` JUGA disalin polos ke folder sesi di Drive (di samping zip; `salin_laporan()`, selalu dicoba walau zip gagal, ditimpa
   bila isinya berubah; `rekap_waktu` menyalin ulang setelah laporan ditulis ulang) supaya terbaca dari Drive tanpa extract; tes WAJIB meniru `salin_laporan`/
