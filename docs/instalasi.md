@@ -146,6 +146,22 @@ Kalau di PC lama ada jadwal otomatis (Task Scheduler) yang menjalankan
 
 ---
 
+## 8b. (Opsional) Zip hasil sesi otomatis ke Google Drive
+
+Di akhir tiap TIPE, seluruh folder sesi (PDF label, Excel, `laporan-sesi-N.txt`) di-zip dan disalin ke
+`<My Drive>/label-pengiriman/<tanggal>/<sesi>/label-pengiriman-<tanggal>-sesi-<N>.zip`. Yang mengunggah ke internet
+adalah aplikasi **Google Drive for Desktop** (tanpa API, tanpa login ulang, melanjutkan sendiri kalau internet putus).
+
+1. Pasang **Drive for Desktop** (drive.google.com/drive/download), login dengan akun Gmail tujuan, biarkan berjalan
+   saat Windows menyala (opsi "Launch Google Drive on system startup").
+2. Folder "My Drive" dicari otomatis (`G:\My Drive`, `G:\Drive Saya`, `%USERPROFILE%\My Drive`, dst). Kalau tidak
+   ketemu, isi `.env`: `GDRIVE_FOLDER=G:\My Drive`. Matikan upload: `GDRIVE_UPLOAD=0`.
+3. Cek tanpa menulis apa pun: `.venv\Scripts\python src\unggah_gdrive.py --cek`.
+4. Unggah ulang manual: `.venv\Scripts\python src\unggah_gdrive.py --sesi 2026-12-03/1` (atau `--tanggal 2026-12-03`).
+
+Program hanya memastikan salinan ke folder Drive berhasil & utuh. Kalau Drive for Desktop tidak berjalan, laporan
+sesi memberi `PERLU TINDAKAN` (zip belum tersinkron). Mode uji (`-uji.bat`) tidak mengunggah.
+
 ## 9. (Opsional) Dipakai bergantian di 2 perangkat (PC siang, laptop malam)
 
 Kalau PC ini dipakai bergantian dengan perangkat lain, data kerja (`logs/`, `label-pengiriman/`,

@@ -147,6 +147,8 @@ def uji_rekap_waktu_menulis_laporan_sekali_setelah_wajib_cek():
         s.enter_context(mock.patch.object(rekap_waktu.wajib_cek, "baca", lambda: {
             "judul": "TIPE 1", "epoch": 5000.0, "level": "bahaya", "pesan": "ADA PESANAN", "kartu": []}))
         s.enter_context(mock.patch.object(ls, "FOLDER_LABEL", Path(tmp)))
+        s.enter_context(mock.patch.object(rekap_waktu.unggah_gdrive, "unggah_sesi",
+                                          lambda sesi: {"status": "ok", "pesan": "x", "tujuan": None, "peringatan": []}))
         s.enter_context(mock.patch.object(jaringan, "baca_sejak", lambda e, file=None: []))
         s.enter_context(mock.patch.object(sys, "argv", ["rekap_waktu.py", "TIPE 1", "A:1000:2000"]))
         s.enter_context(mock.patch.dict(os.environ, {"LABEL_SESI_DIR": "2026-12-03/2", ls.ENV_GAGAL: "",
@@ -166,6 +168,8 @@ def uji_wajib_cek_dari_proses_lain_tidak_dipakai():
         s.enter_context(mock.patch.object(rekap_waktu.wajib_cek, "baca", lambda: {
             "judul": "TIPE 2", "epoch": 5000.0, "level": "bahaya", "pesan": "LAMA", "kartu": []}))
         s.enter_context(mock.patch.object(ls, "FOLDER_LABEL", Path(tmp)))
+        s.enter_context(mock.patch.object(rekap_waktu.unggah_gdrive, "unggah_sesi",
+                                          lambda sesi: {"status": "ok", "pesan": "x", "tujuan": None, "peringatan": []}))
         s.enter_context(mock.patch.object(jaringan, "baca_sejak", lambda e, file=None: []))
         s.enter_context(mock.patch.object(sys, "argv", ["rekap_waktu.py", "TIPE 1", "A:1000:2000"]))
         s.enter_context(mock.patch.dict(os.environ, {"LABEL_SESI_DIR": "2026-12-03/2", ls.ENV_GAGAL: "",
@@ -174,6 +178,60 @@ def uji_wajib_cek_dari_proses_lain_tidak_dipakai():
         teks = (Path(tmp) / "2026-12-03" / "2" / "laporan-sesi-2.txt").read_text("utf-8")
     assert teks.startswith(ls.KALIMAT_LANCAR), teks
     print("  hasil WAJIB CEK milik TIPE/proses lain diabaikan")
+
+
+def uji_rekap_waktu_unggah_gagal_menulis_ulang_laporan_dengan_butir_gdrive():
+    panggilan = []
+
+    def unggah(sesi):
+        panggilan.append(sesi)
+        return {"status": "gagal", "pesan": "folder Google Drive tidak ditemukan", "tujuan": None,
+                "peringatan": []}
+
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as s:
+        s.enter_context(_sumber())
+        s.enter_context(mock.patch.object(rekap_waktu, "_cetak_rekap", lambda j: None))
+        s.enter_context(mock.patch.object(rekap_waktu.wajib_cek, "jalankan", lambda j: None))
+        s.enter_context(mock.patch.object(rekap_waktu.wajib_cek, "baca", lambda: None))
+        s.enter_context(mock.patch.object(rekap_waktu.unggah_gdrive, "unggah_sesi", unggah))
+        s.enter_context(mock.patch.object(ls, "FOLDER_LABEL", Path(tmp)))
+        s.enter_context(mock.patch.object(jaringan, "baca_sejak", lambda e, file=None: []))
+        s.enter_context(mock.patch.object(sys, "argv", ["rekap_waktu.py", "TIPE 1", "A:1000:2000"]))
+        s.enter_context(mock.patch.dict(os.environ, {"LABEL_SESI_DIR": "2026-12-03/4", ls.ENV_GAGAL: "",
+                                                     ls.ENV_UJI: ""}))
+        rekap_waktu.main()
+        teks = (Path(tmp) / "2026-12-03" / "4" / "laporan-sesi-4.txt").read_text("utf-8")
+    assert panggilan == ["2026-12-03/4"], panggilan
+    assert teks.startswith("PERLU TINDAKAN:\n1. Zip sesi TIDAK terunggah ke Google Drive"), teks
+    assert "unggah_gdrive.py --sesi 2026-12-03/4" in teks, teks
+    print("  upload Drive gagal -> laporan ditulis ulang dengan butir + perintah unggah ulang")
+
+
+def uji_mode_uji_tidak_mengunggah_ke_drive():
+    panggilan = []
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as s:
+        s.enter_context(_sumber())
+        s.enter_context(mock.patch.object(rekap_waktu, "_cetak_rekap", lambda j: None))
+        s.enter_context(mock.patch.object(rekap_waktu.wajib_cek, "jalankan", lambda j: None))
+        s.enter_context(mock.patch.object(rekap_waktu.wajib_cek, "baca", lambda: None))
+        s.enter_context(mock.patch.object(rekap_waktu.unggah_gdrive, "unggah_sesi",
+                                          lambda sesi: panggilan.append(sesi)))
+        s.enter_context(mock.patch.object(ls, "FOLDER_LABEL", Path(tmp)))
+        s.enter_context(mock.patch.object(sys, "argv", ["rekap_waktu.py", "TIPE 1", "A:1000:2000"]))
+        s.enter_context(mock.patch.dict(os.environ, {"LABEL_SESI_DIR": "2026-12-03/5", ls.ENV_GAGAL: "",
+                                                     ls.ENV_UJI: "1"}))
+        rekap_waktu.main()
+    assert panggilan == [], panggilan
+    print("  mode uji: laporan & upload Drive sama-sama dilewati")
+
+
+def uji_butir_gdrive_gagal_peringatan_dan_ok():
+    assert ls.butir_gdrive({"status": "ok", "peringatan": []}, "x/1") == []
+    assert ls.butir_gdrive({"status": "nonaktif", "peringatan": []}, "x/1") == []
+    assert ls.butir_gdrive(None, "x/1") == []
+    w = ls.butir_gdrive({"status": "ok", "peringatan": ["Drive for Desktop tidak berjalan"]}, "x/1")
+    assert len(w) == 1 and "Drive for Desktop tidak berjalan" in w[0] and "Yang perlu dilakukan" in w[0]
+    print("  butir_gdrive: ok/nonaktif = kosong; peringatan & gagal = butir tindakan")
 
 
 if __name__ == "__main__":

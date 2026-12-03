@@ -43,6 +43,7 @@ bat\jalankan.bat --label --sku <SKU> --jalankan
 .venv\Scripts\python tests\test_jalankan_harian.py
 .venv\Scripts\python tests\test_jaringan.py # retry koneksi putus (jaringan.py) + buat picklist tidak ganda
 .venv\Scripts\python tests\test_laporan_sesi.py # laporan-sesi-N.txt per TIPE (PERLU TINDAKAN)
+.venv\Scripts\python tests\test_unggah_gdrive.py # zip sesi -> folder Google Drive for Desktop
 .venv\Scripts\python tests\test_alur.py     # definisi langkah/TIPE + menu konsol (WAJIB setelah mengubah langkah/flag)
 .venv\Scripts\python tests\test_bat.py      # WAJIB setelah mengubah file .bat apa pun
 ```
@@ -194,6 +195,13 @@ project secara umum, root tidak boleh berisi file `.py`):
   WAJIB CEK bukan "aman", gangguan jaringan yang `menyerah`/`tidak-pasti` — yang `pulih` sendiri TIDAK dilaporkan) + langkah yang exit code != 0
   (`menu_konsol`/`jalankan_harian` meneruskan lewat env `LAPORAN_SESI_GAGAL`; mode uji = env `LAPORAN_SESI_UJI=1` -> file tidak ditulis).
   Kegagalan menulis tidak menggagalkan TIPE; TIPE yang dihentikan (Ctrl+C/tombol Hentikan) tidak membuat laporan. Tes: `tests/test_laporan_sesi.py`.
+- `src/unggah_gdrive.py` — zip folder sesi (`data/gdrive-zip`, dihapus sesudahnya) lalu salin ke `<My Drive>/label-pengiriman/<tanggal>/<N>/
+  label-pengiriman-<tanggal>-sesi-<N>.zip` lewat Google Drive for Desktop (BUKAN API/OAuth: dipilih supaya tanpa login ulang; akun layanan tak punya
+  kuota di My Drive Gmail, OAuth mode Testing kedaluwarsa 7 hari). Dipanggil `rekap_waktu._unggah_gdrive()` SESUDAH laporan sesi (laporan ikut ter-zip;
+  gagal/peringatan -> laporan ditulis ulang dengan butir `laporan_sesi.butir_gdrive()`; mode uji tidak mengunggah). Folder Drive otomatis (`G:\My Drive`,
+  `Drive Saya`, profil user) atau `GDRIVE_FOLDER` di .env; `GDRIVE_UPLOAD=0` mematikan. Salin lewat `.part` lalu ganti nama + cek ukuran, diulang 3x;
+  zip identik (SHA-256, `logs/gdrive_terunggah.json`) dilewati. Program TIDAK bisa memastikan sinkron ke internet: proses `GoogleDriveFS.exe` mati =
+  peringatan. CLI: `--cek` (read-only), `--sesi`, `--tanggal`. Tes: `tests/test_unggah_gdrive.py`.
 - `src/alur.py` — SATU-SATUNYA sumber definisi alur menu: `KATALOG`/`KATALOG_EVENT` (nama langkah -> flag
   `main.py`), `PRESET` (isi tiap TIPE 1-4/MALAM, harian & `EVENT - ...`), `susun_argumen()` (menambah
   `--jalankan`, `--lewati-malam` hanya judul TIPE 1/KUSTOM/EVENT 1,3,4, `--non-wajib*`), teks menu konsol.

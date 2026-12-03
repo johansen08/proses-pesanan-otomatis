@@ -122,6 +122,20 @@ def _butir_wajib_cek(wajib: dict | None) -> list[str]:
                          "(detail lengkap ada di pop up WAJIB CEK).")]
 
 
+def butir_gdrive(hasil: dict | None, sesi: str) -> list[str]:
+    """Butir tindakan dari hasil unggah_gdrive.unggah_sesi(): gagal = zip TIDAK ada di Drive; peringatan =
+    zip tersalin tapi belum tentu tersinkron (mis. Drive for Desktop mati). nonaktif/ok/sudah = tidak ada butir."""
+    if not hasil:
+        return []
+    if hasil.get("status") == "gagal":
+        return [_butir(f"Zip sesi TIDAK terunggah ke Google Drive: {hasil.get('pesan')}",
+                       "perbaiki penyebabnya (pastikan Drive for Desktop terpasang, login, dan berjalan), "
+                       f"lalu jalankan: .venv\\Scripts\\python src\\unggah_gdrive.py --sesi {sesi}")]
+    return [_butir(f"Google Drive: {p}", "buka Drive for Desktop, pastikan login & tidak ada pesan error; "
+                   "zip akan tersinkron sendiri setelah aplikasi berjalan.")
+            for p in hasil.get("peringatan") or []]
+
+
 def susun_teks(butir: list[str], judul: str, sesi: str, waktu: datetime | None = None) -> str:
     waktu = waktu or datetime.now()
     if butir:
@@ -145,7 +159,8 @@ def tulis_atomik(file: Path, teks: str) -> None:
 
 def tulis(judul: str, awal: float, sesi: str | None = None, langkah_gagal: list[str] | None = None,
           wajib: dict | None = None, uji: bool = False, folder_label: Path | None = None,
-          jaringan_gangguan: list[dict] | None = None, cetak=print) -> Path | None:
+          jaringan_gangguan: list[dict] | None = None, butir_tambahan: list[str] | None = None,
+          cetak=print) -> Path | None:
     """Tulis laporan sesi. Mengembalikan path file, atau None kalau tidak ditulis (mode uji / sesi tidak
     diketahui / gagal menulis - tidak pernah melempar error)."""
     if uji:
@@ -156,7 +171,7 @@ def tulis(judul: str, awal: float, sesi: str | None = None, langkah_gagal: list[
         cetak("Laporan sesi tidak ditulis (folder sesi tidak diketahui).")
         return None
     try:
-        butir = kumpulkan(awal, langkah_gagal, wajib, jaringan_gangguan)
+        butir = kumpulkan(awal, langkah_gagal, wajib, jaringan_gangguan) + list(butir_tambahan or [])
         sesi = sesi.replace("\\", "/").strip("/")
         file = (folder_label or FOLDER_LABEL) / sesi / nama_file(sesi)
         tulis_atomik(file, susun_teks(butir, judul, sesi))

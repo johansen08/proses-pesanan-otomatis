@@ -8,11 +8,13 @@ tidak mengukur waktu sendiri (supaya .bat tetap satu sumber kebenaran urutan lan
 Pemakaian:
     python src/rekap_waktu.py "TIPE 1" "URGENT LAZADA:<mulai>:<selesai>" "...:<mulai>:<selesai>"
 """
+import os
 import sys
 from pathlib import Path
 
 import jaringan
 import laporan_sesi
+import unggah_gdrive
 import peringatan_gagal
 import peringatan_picklist
 import peringatan_resi
@@ -64,8 +66,10 @@ def _tulis_laporan(judul: str) -> None:
         wajib = wajib_cek.baca()
         if wajib and (wajib.get("judul") != judul or wajib.get("epoch", 0) < awal):
             wajib = None        # hasil lama / proses lain
-        laporan_sesi.tulis(judul, awal, langkah_gagal=laporan_sesi.langkah_gagal_dari_env(),
-                           wajib=wajib, uji=laporan_sesi.uji_dari_env())
+        gagal, uji = laporan_sesi.langkah_gagal_dari_env(), laporan_sesi.uji_dari_env()
+        file = laporan_sesi.tulis(judul, awal, langkah_gagal=gagal, wajib=wajib, uji=uji)
+        if file is not None:
+            _unggah_gdrive(judul, awal, gagal, wajib)
     except Exception as e:      # noqa: BLE001
         print(f"Laporan sesi gagal dibuat: {e}")
 
@@ -107,6 +111,21 @@ def _cetak_rekap(judul: str) -> None:
         peringatan_gagal.cetak(peringatan_gagal.baca_belum_pulih(awal))
         peringatan_sisa.atur_folder(folder_log)
         peringatan_sisa.cetak(peringatan_sisa.baca_sejak(awal))
+
+
+def _unggah_gdrive(judul: str, awal: float, gagal: list[str], wajib: dict | None) -> None:
+    """Zip sesi + salin ke folder Google Drive (unggah_gdrive.py), SESUDAH laporan sesi supaya laporan ikut
+    ter-zip. Kalau gagal / ada peringatan, laporan ditulis ULANG dengan butir tambahan (zip yang sudah tersalin
+    tidak diubah; kalau gagal memang tidak ada zip di Drive)."""
+    sesi = os.environ.get("LABEL_SESI_DIR")
+    hasil = unggah_gdrive.unggah_sesi(sesi)
+    print(f"Google Drive: [{hasil['status'].upper()}] {hasil['pesan']}")
+    for p in hasil["peringatan"]:
+        print(f"  PERINGATAN: {p}")
+    tambahan = laporan_sesi.butir_gdrive(hasil, sesi)
+    if tambahan:
+        laporan_sesi.tulis(judul, awal, langkah_gagal=gagal, wajib=wajib, butir_tambahan=tambahan,
+                           cetak=lambda *a: None)
 
 
 if __name__ == "__main__":
