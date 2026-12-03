@@ -42,6 +42,7 @@ bat\jalankan.bat --label --sku <SKU> --jalankan
 .venv\Scripts\python tests\test_wajib_cek.py
 .venv\Scripts\python tests\test_jalankan_harian.py
 .venv\Scripts\python tests\test_jaringan.py # retry koneksi putus (jaringan.py) + buat picklist tidak ganda
+.venv\Scripts\python tests\test_laporan_sesi.py # laporan-sesi-N.txt per TIPE (PERLU TINDAKAN)
 .venv\Scripts\python tests\test_alur.py     # definisi langkah/TIPE + menu konsol (WAJIB setelah mengubah langkah/flag)
 .venv\Scripts\python tests\test_bat.py      # WAJIB setelah mengubah file .bat apa pun
 ```
@@ -186,6 +187,13 @@ project secara umum, root tidak boleh berisi file `.py`):
   "picklist kemungkinan SUDAH terbentuk". POST yang aman diulang (items-to-pick, empty-stock, selesaikan picking, resi, slot pickup) wajib
   diberi `idempoten=True` secara eksplisit. Episode gangguan dicatat `logs/gangguan_jaringan.jsonl` (`baca_sejak()`, bahan laporan sesi Fase 2).
   Tes WAJIB mengganti `jaringan.probe_bawaan = lambda targets=None: True` (tes tidak boleh menyentuh jaringan). Tes: `tests/test_jaringan.py`.
+- `src/laporan_sesi.py` — `label-pengiriman/<tanggal>/<N>/laporan-sesi-<N>.txt` (sesi pemulihan: `laporan-sesi-N-PEMULIHAN.txt`), ditulis SEKALI per TIPE
+  oleh `rekap_waktu._tulis_laporan()` (SESUDAH pop up WAJIB CEK, hasilnya `wajib_cek.baca()` ikut dibaca bila milik TIPE itu) - jadi sama untuk
+  menu konsol & job UI. Baris pertama selalu `PERLU TINDAKAN:`: lancar = persis `PERLU TINDAKAN: Proses berjalan lancar.`; ada masalah = daftar
+  bernomor (masalah + "Yang perlu dilakukan"). Sumber = jurnal yang sudah ada sejak TIPE mulai (picklist terhenti/terlompat, tanpa resi, tak tersentuh,
+  WAJIB CEK bukan "aman", gangguan jaringan yang `menyerah`/`tidak-pasti` — yang `pulih` sendiri TIDAK dilaporkan) + langkah yang exit code != 0
+  (`menu_konsol`/`jalankan_harian` meneruskan lewat env `LAPORAN_SESI_GAGAL`; mode uji = env `LAPORAN_SESI_UJI=1` -> file tidak ditulis).
+  Kegagalan menulis tidak menggagalkan TIPE; TIPE yang dihentikan (Ctrl+C/tombol Hentikan) tidak membuat laporan. Tes: `tests/test_laporan_sesi.py`.
 - `src/alur.py` — SATU-SATUNYA sumber definisi alur menu: `KATALOG`/`KATALOG_EVENT` (nama langkah -> flag
   `main.py`), `PRESET` (isi tiap TIPE 1-4/MALAM, harian & `EVENT - ...`), `susun_argumen()` (menambah
   `--jalankan`, `--lewati-malam` hanya judul TIPE 1/KUSTOM/EVENT 1,3,4, `--non-wajib*`), teks menu konsol.

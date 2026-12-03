@@ -27,6 +27,7 @@ from datetime import datetime
 from pathlib import Path
 
 import coba_ulang
+import laporan_sesi
 import snapshot_siap_proses
 import transfer_stok
 import wajib_cek
@@ -155,7 +156,9 @@ def _kerjakan(job: dict, sesi: str) -> None:
         _tambah(job, "DIHENTIKAN oleh pengguna.")
     elif waktu:
         try:   # rekap waktu + peringatan, sama seperti akhir tiap TIPE di .bat
-            _jalankan_proses(job, [sys.executable, str(SRC / "rekap_waktu.py"), job["judul"], *waktu], env)
+            gagal = [lg["nama"] for lg in job["langkah"] if lg["status"] == "gagal"]
+            env_rekap = {**env, laporan_sesi.ENV_GAGAL: "|".join(gagal), laporan_sesi.ENV_UJI: ""}
+            _jalankan_proses(job, [sys.executable, str(SRC / "rekap_waktu.py"), job["judul"], *waktu], env_rekap)
         except OSError as e:
             _tambah(job, f"Rekap waktu gagal: {e}")
     if job["berhenti"] and any(lg["status"] != "antri" for lg in job["langkah"]):

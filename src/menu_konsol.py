@@ -24,6 +24,7 @@ from pathlib import Path
 
 import alur
 import coba_ulang
+import laporan_sesi
 import snapshot_siap_proses
 import wajib_cek
 
@@ -55,11 +56,14 @@ def jalankan_tipe(judul: str, uji: bool, sesi: str, jalankan=_jalankan_proses,
     env = {**os.environ, "LABEL_SESI_DIR": sesi, "WAKTU_MENU_MULAI": str(awal),
            wajib_cek.ENV_PEMANGGIL: "1",      # pop up cukup sekali di akhir TIPE, bukan per langkah
            snapshot_siap_proses.ENV: snapshot_siap_proses.jalur_baru(awal)}
-    waktu = []
+    waktu, gagal = [], []
     try:
-        _jalankan_langkah(judul, uji, langkah, env, awal, waktu, jalankan, sekarang, cetak)
+        _jalankan_langkah(judul, uji, langkah, env, awal, waktu, jalankan, sekarang, cetak, gagal)
         cetak(f"{judul} selesai.")
-        jalankan([sys.executable, str(SRC / "rekap_waktu.py"), judul, *waktu], env)
+        # laporan sesi (laporan_sesi.py) ditulis rekap_waktu.py: ia perlu tahu langkah yang error & mode uji
+        env_rekap = {**env, laporan_sesi.ENV_GAGAL: "|".join(gagal),
+                     laporan_sesi.ENV_UJI: "1" if uji else ""}
+        jalankan([sys.executable, str(SRC / "rekap_waktu.py"), judul, *waktu], env_rekap)
     except KeyboardInterrupt:
         # dihentikan (Ctrl+C): sebagian pesanan mungkin belum diproses -> tetap WAJIB CEK
         jalankan(wajib_cek.perintah(f"{judul} (DIHENTIKAN)"), env)
@@ -67,12 +71,15 @@ def jalankan_tipe(judul: str, uji: bool, sesi: str, jalankan=_jalankan_proses,
     return waktu
 
 
-def _jalankan_langkah(judul, uji, langkah, env, awal, waktu, jalankan, sekarang, cetak) -> None:
+def _jalankan_langkah(judul, uji, langkah, env, awal, waktu, jalankan, sekarang, cetak,
+                      gagal=None) -> None:
     cetak("")
     for i, nama in enumerate(langkah, 1):
         cetak(f"=== {i}/{len(langkah)} {'Uji ' if uji else ''}{tampil(nama).upper()} ===")
         mulai = sekarang()
-        jalankan([sys.executable, str(SRC / "main.py"), *alur.susun_argumen(judul, nama, uji)], env)
+        kode = jalankan([sys.executable, str(SRC / "main.py"), *alur.susun_argumen(judul, nama, uji)], env)
+        if gagal is not None and kode not in (0, None):      # None: tiruan di tes
+            gagal.append(tampil(nama))
         waktu.append(f"{tampil(nama).upper()}:{mulai}:{sekarang()}")
         cetak("")
     # percobaan ulang otomatis picklist gagal/gagal unduh PDF selama TIPE ini (sekali lagi)

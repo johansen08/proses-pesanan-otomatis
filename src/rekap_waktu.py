@@ -11,6 +11,8 @@ Pemakaian:
 import sys
 from pathlib import Path
 
+import jaringan
+import laporan_sesi
 import peringatan_gagal
 import peringatan_picklist
 import peringatan_resi
@@ -34,6 +36,38 @@ def main():
         # pop up "WAJIB CEK" PALING AKHIR (sesudah semua rekap & peringatan tercetak) - tetap
         # muncul walau pencetakan rekap/peringatan di atas error
         wajib_cek.jalankan(judul)
+    _tulis_laporan(judul)
+
+
+def _awal_dari_argumen() -> float | None:
+    """Waktu mulai TIPE (epoch) = mulai paling awal di argumen "NAMA:mulai:selesai"."""
+    awal = None
+    for arg in sys.argv[2:]:
+        mulai = float(arg.rsplit(":", 2)[1])
+        awal = mulai if awal is None else min(awal, mulai)
+    return awal
+
+
+def _tulis_laporan(judul: str) -> None:
+    """Laporan sesi (laporan_sesi.py) SEKALI per TIPE, sesudah pop up WAJIB CEK (hasilnya ikut dibaca).
+    Tidak pernah melempar error: laporan hanya pelengkap."""
+    try:
+        awal = _awal_dari_argumen()
+        if awal is None:
+            return
+        folder_log = Path(__file__).resolve().parent.parent / "logs"
+        peringatan_picklist.atur_folder(folder_log)
+        peringatan_resi.atur_folder(folder_log)
+        peringatan_gagal.atur_folder(folder_log)
+        peringatan_sisa.atur_folder(folder_log)
+        jaringan.atur_folder(folder_log)
+        wajib = wajib_cek.baca()
+        if wajib and (wajib.get("judul") != judul or wajib.get("epoch", 0) < awal):
+            wajib = None        # hasil lama / proses lain
+        laporan_sesi.tulis(judul, awal, langkah_gagal=laporan_sesi.langkah_gagal_dari_env(),
+                           wajib=wajib, uji=laporan_sesi.uji_dari_env())
+    except Exception as e:      # noqa: BLE001
+        print(f"Laporan sesi gagal dibuat: {e}")
 
 
 def _cetak_rekap(judul: str) -> None:

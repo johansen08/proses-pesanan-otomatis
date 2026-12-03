@@ -1,0 +1,184 @@
+"""Uji laporan_sesi.py (laporan-sesi-N.txt per TIPE) + sambungannya di menu_konsol & rekap_waktu.
+
+Tanpa Jubelio/jaringan: sumber peringatan, WAJIB CEK, dan proses anak ditiru.
+Jalankan:  .venv\\Scripts\\python tests\\test_laporan_sesi.py
+"""
+import os
+import sys
+import tempfile
+from contextlib import ExitStack
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+import jaringan  # noqa: E402
+import laporan_sesi as ls  # noqa: E402
+import menu_konsol as mk  # noqa: E402
+import rekap_waktu  # noqa: E402
+
+jaringan.probe_bawaan = lambda targets=None: True
+
+
+def _sumber(gagal=(), terlompat=(), tanpa_resi=(), sisa=()):
+    """Tiru semua sumber peringatan (kosong secara bawaan)."""
+    s = ExitStack()
+    s.enter_context(mock.patch.object(ls.peringatan_gagal, "baca_belum_pulih", lambda e: list(gagal)))
+    s.enter_context(mock.patch.object(ls.peringatan_picklist, "baca_sejak", lambda e: list(terlompat)))
+    s.enter_context(mock.patch.object(ls.peringatan_resi, "baca_sejak", lambda e: list(tanpa_resi)))
+    s.enter_context(mock.patch.object(ls.peringatan_sisa, "baca_sejak", lambda e: list(sisa)))
+    return s
+
+
+def _tulis(tmp, **kw):
+    sumber = kw.pop("sumber", None) or _sumber()
+    with sumber:
+        return ls.tulis("TIPE 1", 0.0, sesi=kw.pop("sesi", "2026-12-03/1"), folder_label=Path(tmp),
+                        jaringan_gangguan=kw.pop("jaringan_gangguan", []), cetak=lambda *a: None, **kw)
+
+
+# ------------------------------------------------------------------ isi laporan
+def uji_proses_lancar_satu_kalimat_baku():
+    with tempfile.TemporaryDirectory() as tmp:
+        f = _tulis(tmp)
+        assert f == Path(tmp) / "2026-12-03" / "1" / "laporan-sesi-1.txt", f
+        baris = f.read_text("utf-8").splitlines()
+        assert baris[0] == "PERLU TINDAKAN: Proses berjalan lancar.", baris
+        assert "Proses: TIPE 1" in baris and "Sesi: 2026-12-03/1" in baris, baris
+        assert not list(f.parent.glob("*.tmp"))
+    print("  lancar -> baris pertama persis 'PERLU TINDAKAN: Proses berjalan lancar.', tanpa sisa file .tmp")
+
+
+def uji_ada_masalah_daftar_bernomor_dengan_langkah_yang_harus_dilakukan():
+    wajib = {"level": "bahaya", "pesan": "3 PESANAN BATAS HARI INI BELUM DIPROSES - PROSES SEKARANG!",
+             "kartu": [{"label": "BATAS KIRIM HARI INI", "tanggal": "03/12", "angka": 3}]}
+    gangguan = [{"nama": "Jubelio", "hasil": "menyerah", "lama_s": 120.0, "waktu": "2026-12-03T10:00:00"},
+                {"nama": "Jubelio", "hasil": "tidak-pasti", "lama_s": 0, "waktu": "2026-12-03T10:05:00"},
+                {"nama": "Jubelio", "hasil": "pulih", "lama_s": 4, "waktu": "2026-12-03T10:06:00"}]
+    sumber = _sumber(gagal=["[03-12 09:00] PICK-0001: timeout unduh label"],
+                     terlompat=["[03-12 09:01] PICK-0002 terlompat"],
+                     tanpa_resi=["[03-12 09:02] 2 pesanan picklist PICK-0003 belum dapat resi: SO1, SO2"],
+                     sisa=["[03-12 09:03] 1 pesanan TP-1 tidak tersentuh"])
+    with tempfile.TemporaryDirectory() as tmp:
+        f = _tulis(tmp, sumber=sumber, langkah_gagal=["URGENT LAZADA"], wajib=wajib,
+                   jaringan_gangguan=gangguan)
+        teks = f.read_text("utf-8")
+    baris = teks.splitlines()
+    assert baris[0] == "PERLU TINDAKAN:", baris[0]
+    nomor = [b for b in baris if b[:2] in {f"{i}." for i in range(1, 10)}]
+    assert len(nomor) == 8, (len(nomor), teks)          # gagal langkah, 4 peringatan, 2 jaringan, 1 WAJIB CEK
+    assert "Proses berjalan lancar" not in teks
+    for kata in ("URGENT LAZADA", "PICK-0001", "PICK-0002", "SO1, SO2", "TP-1", "tidak pulih dalam 120.0",
+                 "tidak pasti", "WAJIB CEK", "Yang perlu dilakukan"):
+        assert kata in teks, kata
+    assert "pulih dalam 4" not in teks      # gangguan yang pulih sendiri tidak perlu tindakan
+    print("  ada masalah -> 'PERLU TINDAKAN:' + 8 butir bernomor, tiap butir ada 'Yang perlu dilakukan'")
+
+
+def uji_wajib_cek_aman_dan_gangguan_pulih_tidak_membuat_butir():
+    aman = {"level": "aman", "pesan": "Tidak ada pesanan mendesak", "kartu": []}
+    pulih = [{"nama": "Jubelio", "hasil": "pulih", "lama_s": 3, "waktu": "x"}]
+    with tempfile.TemporaryDirectory() as tmp:
+        f = _tulis(tmp, wajib=aman, jaringan_gangguan=pulih)
+        assert f.read_text("utf-8").splitlines()[0] == ls.KALIMAT_LANCAR
+    print("  WAJIB CEK aman + koneksi pulih sendiri -> tetap 'Proses berjalan lancar'")
+
+
+def uji_butir_berlebih_dipotong():
+    sumber = _sumber(tanpa_resi=[f"pesanan SO{i}" for i in range(40)])
+    with tempfile.TemporaryDirectory() as tmp:
+        teks = _tulis(tmp, sumber=sumber).read_text("utf-8")
+    assert "dan 25 lainnya" in teks and "SO14" in teks and "SO15" not in teks, teks
+    print("  >15 butir sejenis -> diringkas '... dan N lainnya'")
+
+
+# ------------------------------------------------------------------ penulisan
+def uji_nama_file_sesi_pemulihan_dan_mode_uji_tidak_menulis():
+    assert ls.nama_file("2026-12-03/3-PEMULIHAN") == "laporan-sesi-3-PEMULIHAN.txt"
+    assert ls.nama_file("2026-12-03\\2") == "laporan-sesi-2.txt"
+    with tempfile.TemporaryDirectory() as tmp:
+        assert _tulis(tmp, uji=True) is None and not list(Path(tmp).rglob("*.txt"))
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("LABEL_SESI_DIR", None)
+            with _sumber():
+                assert ls.tulis("TIPE 1", 0.0, folder_label=Path(tmp), cetak=lambda *a: None) is None
+    print("  nama file sesi biasa/pemulihan benar; mode uji & sesi tak dikenal tidak menulis")
+
+
+def uji_gagal_menulis_tidak_melempar_error():
+    pesan = []
+    with tempfile.TemporaryDirectory() as tmp, _sumber():
+        with mock.patch.object(ls, "tulis_atomik", side_effect=OSError("disk penuh")):
+            hasil = ls.tulis("TIPE 1", 0.0, sesi="2026-12-03/1", folder_label=Path(tmp),
+                             jaringan_gangguan=[], cetak=pesan.append)
+    assert hasil is None and any("disk penuh" in p for p in pesan), pesan
+    print("  gagal menulis -> None + pesan, tidak melempar error")
+
+
+# ------------------------------------------------------------------ sambungan
+def uji_menu_konsol_meneruskan_langkah_gagal_dan_mode_uji_ke_rekap():
+    panggilan = []
+
+    def jalankan(argumen, env=None):
+        panggilan.append((argumen, env))
+        return 1 if "main.py" in Path(argumen[1]).name and len([p for p in panggilan
+                                                                if Path(p[0][1]).name == "main.py"]) == 2 else 0
+
+    for uji in (False, True):
+        panggilan.clear()
+        mk.jalankan_tipe("TIPE 3", uji, "2026-12-03/1", jalankan=jalankan, cetak=lambda *a: None)
+        rekap = [e for a, e in panggilan if Path(a[1]).name == "rekap_waktu.py"]
+        assert len(rekap) == 1, panggilan
+        gagal = rekap[0][ls.ENV_GAGAL].split("|")
+        assert len(gagal) == 1 and gagal[0], rekap[0][ls.ENV_GAGAL]       # tepat langkah ke-2 yang error
+        assert rekap[0][ls.ENV_UJI] == ("1" if uji else ""), rekap[0][ls.ENV_UJI]
+        assert rekap[0]["LABEL_SESI_DIR"] == "2026-12-03/1"
+    print("  menu_konsol: nama langkah error + mode uji diteruskan ke rekap_waktu lewat env")
+
+
+def uji_rekap_waktu_menulis_laporan_sekali_setelah_wajib_cek():
+    urutan = []
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as s:
+        s.enter_context(_sumber())
+        s.enter_context(mock.patch.object(rekap_waktu, "_cetak_rekap", lambda j: urutan.append("rekap")))
+        s.enter_context(mock.patch.object(rekap_waktu.wajib_cek, "jalankan",
+                                          lambda j: urutan.append("wajib") or None))
+        s.enter_context(mock.patch.object(rekap_waktu.wajib_cek, "baca", lambda: {
+            "judul": "TIPE 1", "epoch": 5000.0, "level": "bahaya", "pesan": "ADA PESANAN", "kartu": []}))
+        s.enter_context(mock.patch.object(ls, "FOLDER_LABEL", Path(tmp)))
+        s.enter_context(mock.patch.object(jaringan, "baca_sejak", lambda e, file=None: []))
+        s.enter_context(mock.patch.object(sys, "argv", ["rekap_waktu.py", "TIPE 1", "A:1000:2000"]))
+        s.enter_context(mock.patch.dict(os.environ, {"LABEL_SESI_DIR": "2026-12-03/2", ls.ENV_GAGAL: "",
+                                                     ls.ENV_UJI: ""}))
+        rekap_waktu.main()
+        teks = (Path(tmp) / "2026-12-03" / "2" / "laporan-sesi-2.txt").read_text("utf-8")
+    assert urutan == ["rekap", "wajib"], urutan
+    assert teks.startswith("PERLU TINDAKAN:\n1. WAJIB CEK: ADA PESANAN"), teks
+    print("  rekap_waktu: laporan ditulis setelah WAJIB CEK, hasil WAJIB CEK ikut terbaca")
+
+
+def uji_wajib_cek_dari_proses_lain_tidak_dipakai():
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as s:
+        s.enter_context(_sumber())
+        s.enter_context(mock.patch.object(rekap_waktu, "_cetak_rekap", lambda j: None))
+        s.enter_context(mock.patch.object(rekap_waktu.wajib_cek, "jalankan", lambda j: None))
+        s.enter_context(mock.patch.object(rekap_waktu.wajib_cek, "baca", lambda: {
+            "judul": "TIPE 2", "epoch": 5000.0, "level": "bahaya", "pesan": "LAMA", "kartu": []}))
+        s.enter_context(mock.patch.object(ls, "FOLDER_LABEL", Path(tmp)))
+        s.enter_context(mock.patch.object(jaringan, "baca_sejak", lambda e, file=None: []))
+        s.enter_context(mock.patch.object(sys, "argv", ["rekap_waktu.py", "TIPE 1", "A:1000:2000"]))
+        s.enter_context(mock.patch.dict(os.environ, {"LABEL_SESI_DIR": "2026-12-03/2", ls.ENV_GAGAL: "",
+                                                     ls.ENV_UJI: ""}))
+        rekap_waktu.main()
+        teks = (Path(tmp) / "2026-12-03" / "2" / "laporan-sesi-2.txt").read_text("utf-8")
+    assert teks.startswith(ls.KALIMAT_LANCAR), teks
+    print("  hasil WAJIB CEK milik TIPE/proses lain diabaikan")
+
+
+if __name__ == "__main__":
+    for nama, f in list(globals().items()):
+        if nama.startswith("uji_"):
+            print(nama)
+            f()
+    print("SEMUA UJI LULUS")
