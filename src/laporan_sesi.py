@@ -18,6 +18,7 @@ from datetime import datetime
 from pathlib import Path
 
 import jaringan
+import metrik
 import nama_sesi
 import peringatan_gagal
 import peringatan_picklist
@@ -175,6 +176,8 @@ def tulis(judul: str, awal: float, sesi: str | None = None, langkah_gagal: list[
         sesi = sesi.replace("\\", "/").strip("/")
         file = (folder_label or FOLDER_LABEL) / sesi / nama_file(sesi)
         tulis_atomik(file, susun_teks(butir, judul, sesi))
+        metrik.catat("laporan", "tulis", None, judul=judul, sesi=sesi, butir=len(butir),
+                     lancar=not butir, file=str(file))
     except Exception as e:      # noqa: BLE001 - laporan hanya pelengkap, jangan menggagalkan TIPE
         cetak(f"Laporan sesi gagal ditulis: {e}")
         return None

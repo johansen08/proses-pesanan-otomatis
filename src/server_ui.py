@@ -73,6 +73,7 @@ from urllib.parse import parse_qs, urlparse
 
 import jalankan_harian as jh
 import kurasi_satuan
+import metrik
 import nama_sesi
 import operator_aktif as oa
 import print_spesial as ps
@@ -860,6 +861,7 @@ def main() -> int:
     ap.add_argument("--menu", choices=["harian", "event", "cetak"], default="harian",
                     help="Menu yang dibuka pertama oleh --buka (default harian)")
     args = ap.parse_args()
+    metrik.atur_folder(jh.FOLDER_LOG)       # metrik langkah menu Harian yang dijalankan dari UI (lihat metrik.py)
     url = f"http://127.0.0.1:{args.port}/#{args.menu}"
     try:
         server = Server(("127.0.0.1", args.port), Handler)

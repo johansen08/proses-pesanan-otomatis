@@ -10,10 +10,12 @@ Pemakaian:
 """
 import os
 import sys
+import time
 from pathlib import Path
 
 import jaringan
 import laporan_sesi
+import metrik
 import unggah_gdrive
 import peringatan_gagal
 import peringatan_picklist
@@ -62,11 +64,13 @@ def _tulis_laporan(judul: str) -> None:
         peringatan_resi.atur_folder(folder_log)
         peringatan_gagal.atur_folder(folder_log)
         peringatan_sisa.atur_folder(folder_log)
-        jaringan.atur_folder(folder_log)
         wajib = wajib_cek.baca()
         if wajib and (wajib.get("judul") != judul or wajib.get("epoch", 0) < awal):
             wajib = None        # hasil lama / proses lain
         gagal, uji = laporan_sesi.langkah_gagal_dari_env(), laporan_sesi.uji_dari_env()
+        if not uji:
+            metrik.catat("tipe", judul, max(0.0, time.time() - awal), ok=not gagal, mulai=awal,
+                         langkah=len(sys.argv) - 2, langkah_gagal=gagal)
         file = laporan_sesi.tulis(judul, awal, langkah_gagal=gagal, wajib=wajib, uji=uji)
         if file is not None:
             _unggah_gdrive(judul, awal, gagal, wajib)
@@ -134,4 +138,8 @@ def _unggah_gdrive(judul: str, awal: float, gagal: list[str], wajib: dict | None
 
 
 if __name__ == "__main__":
+    # hanya saat dijalankan sebagai program (tes memanggil main() langsung & tidak boleh menulis ke logs/ asli)
+    _folder_log = Path(__file__).resolve().parent.parent / "logs"
+    jaringan.atur_folder(_folder_log)
+    metrik.atur_folder(_folder_log)
     main()

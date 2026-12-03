@@ -28,6 +28,7 @@ from pathlib import Path
 
 import coba_ulang
 import laporan_sesi
+import metrik
 import snapshot_siap_proses
 import transfer_stok
 import wajib_cek
@@ -135,6 +136,8 @@ def _kerjakan(job: dict, sesi: str) -> None:
             lg["kode"] = -1
             _tambah(job, f"GAGAL menjalankan langkah: {e}")
         waktu.append(f"{lg['nama'].upper()}:{mulai_t}:{time.time()}")
+        metrik.catat("langkah", lg["nama"].upper(), time.time() - mulai_t, ok=lg["kode"] == 0, mulai=mulai_t,
+                     kode=lg["kode"], judul=job["judul"], uji=False, urutan=i, dari=total)
         lg["status"] = "selesai" if lg["kode"] == 0 else "gagal"
         if job["berhenti"]:
             lg["status"] = "gagal"

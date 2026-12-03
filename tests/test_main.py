@@ -18,6 +18,16 @@ sys.path.insert(0, str(ROOT / "src"))
 
 import main as m  # noqa: E402
 
+# main.main()/_main() memakai folder data PROYEK (logs/, data/, label-pengiriman/): tes TIDAK boleh menyentuhnya -
+# kunci serah-terima, log, metrik, dan pembersihan laporan lama harus jatuh di folder sementara.
+_TMP_TES = Path(tempfile.mkdtemp(prefix="uji-main-"))
+m.FOLDER_LOG = _TMP_TES / "logs"
+m.FOLDER_DATA = _TMP_TES / "data"
+m.FOLDER_EXCEL = m.FOLDER_DATA / "laporan-siap-proses"
+m.FOLDER_FAKTUR = m.FOLDER_DATA / "laporan-faktur"
+m.FOLDER_PDF = m.FOLDER_DATA / "laporan-sku-spesial"
+m.FOLDER_LABEL = _TMP_TES / "label-pengiriman"
+
 
 # -------------------------------------------------- dalam_jam_menu()
 def _jam(h, mnt=0):
@@ -421,7 +431,7 @@ def uji_upload_iresis_mode_uji_gagal_dan_sukses():
     unduh = Path(tempfile.mkdtemp()) / "faktur.xlsx"
     unduh.write_bytes(b"PK")
     env = {"IRESIS_USERNAME": "bot", "IRESIS_PASSWORD": "x"}
-    with mock.patch.dict(os.environ, env),             mock.patch.object(m, "login", return_value="TOK"),             mock.patch.object(jubelio, "ambil_url_faktur", return_value="u") as url,             mock.patch.object(jubelio, "ambil_url_pesanan", return_value="u2") as url_psn,             mock.patch.object(jubelio, "unduh_excel", return_value=unduh),             mock.patch.object(iresis, "unggah", return_value="ok") as unggah,             mock.patch.object(m, "cetak_bermasalah") as bermasalah:
+    with mock.patch.dict(os.environ, env),             mock.patch.object(m, "login", return_value="TOK"),             mock.patch.object(jubelio, "ambil_url_faktur", return_value="u") as url,             mock.patch.object(jubelio, "ambil_url_pesanan", return_value="u2") as url_psn,             mock.patch.object(jubelio, "unduh_excel", return_value=unduh),             mock.patch.object(iresis, "unggah", return_value="ok") as unggah,             mock.patch.object(m, "isi_scan_picklist", return_value=False) as isi_scan,             mock.patch.object(m, "cetak_bermasalah") as bermasalah:
         # mode uji: hanya unduh, tidak upload
         assert m.upload_faktur_iresis(log, SimpleNamespace(jalankan=False, hari=2)) == 0
         unggah.assert_not_called()
@@ -432,6 +442,8 @@ def uji_upload_iresis_mode_uji_gagal_dan_sukses():
         # sungguhan: upload dipanggil dengan file hasil unduh
         assert m.upload_faktur_iresis(log, SimpleNamespace(jalankan=True, hari=2)) == 0
         assert unggah.call_count == 2          # faktur lalu pesanan
+        isi_scan.assert_called_once()          # isi SCAN ditiru: JANGAN menghubungi IRESIS asli (login kredensial palsu)
+        isi_scan.reset_mock()
         unggah.reset_mock()
         # faktur gagal tidak membatalkan upload pesanan, tapi exit code tetap 1
         unggah.side_effect = [iresis.IresisError("faktur ditolak"), "ok"]
@@ -619,7 +631,7 @@ def uji_iresis_dilewati_jam_2000_sampai_0459():
 
 def uji_scan_iresis_dilewati_jam_malam_dan_jalan_dengan_paksa():
     for h, paksa, jalan in ((22, False, False), (3, False, False), (22, True, True), (10, False, True)):
-        with mock.patch.object(sys, "argv", ["main.py", "--upload-iresis", "--jalankan"] + (["--paksa"] if paksa else [])),                 mock.patch.object(m, "siapkan_log"), mock.patch.object(m, "muat_env"),                 mock.patch.object(m, "jam_tanpa_iresis", return_value=(h >= 20 or h < 5)),                 mock.patch.dict(os.environ, {"IRESIS_USERNAME": "u", "IRESIS_PASSWORD": "p"}),                 mock.patch.object(m, "login", return_value="TOK"),                 mock.patch("jubelio.ambil_url_faktur", return_value="u"),                 mock.patch("jubelio.ambil_url_pesanan", return_value="u"),                 mock.patch("jubelio.unduh_excel", return_value=Path("x.xlsx")),                 mock.patch("iresis.unggah", return_value="ok") as unggah,                 mock.patch.object(m, "isi_scan_picklist", return_value=False) as scan:
+        with mock.patch.object(sys, "argv", ["main.py", "--upload-iresis", "--jalankan"] + (["--paksa"] if paksa else [])),                 mock.patch.object(m, "siapkan_log"), mock.patch.object(m, "muat_env"),                 mock.patch.object(m, "jam_tanpa_iresis", return_value=(h >= 20 or h < 5)),                 mock.patch.dict(os.environ, {"IRESIS_USERNAME": "u", "IRESIS_PASSWORD": "p"}),                 mock.patch.object(m, "login", return_value="TOK"),                 mock.patch("jubelio.ambil_url_faktur", return_value="u"),                 mock.patch("jubelio.ambil_url_pesanan", return_value="u"),                 mock.patch("jubelio.unduh_excel", return_value=Path("x.xlsx")),                 mock.patch("iresis.unggah", return_value="ok") as unggah,                 mock.patch.object(m, "isi_scan_picklist", return_value=False) as scan,                 mock.patch.object(m.peringatan_sisa, "periksa", return_value=[]):      # JANGAN GET ke Jubelio asli (token palsu)
             m.main()
             assert unggah.called is jalan and scan.called is jalan, (h, paksa)
     print("  SCAN IRESIS: dilewati bersama upload 20.00-04.59 (kecuali --paksa)")

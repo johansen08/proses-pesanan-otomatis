@@ -100,6 +100,7 @@ import requests
 
 import jaringan
 import jubelio
+import metrik
 import peringatan_gagal
 import peringatan_picklist
 import peringatan_resi
@@ -312,6 +313,8 @@ JEDA_COBA_LABEL_S = 5
 # batas total 120 dtk); request yang MENGUBAH data hanya diulang kalau pasti belum terkirim.
 MAKS_COBA_KONEKSI = jaringan.MAKS_COBA
 JEDA_COBA_KONEKSI_S = jaringan.JEDA_AWAL_S
+# Request (termasuk semua percobaan ulangnya) yang lebih lama dari ini dicatat ke metrik (jenis http_lambat)
+BATAS_HTTP_LAMBAT_S = 5.0
 # HTTP 502/503/504 dari report-prod (mis. "Halaman label gagal dibuka (HTTP 504)" saat server
 # report Jubelio kelebihan beban, insiden 2026-10-06) - diulang dengan jatah MAKS_COBA_KONEKSI
 # yang sama. HANYA untuk report_get()/report_post(): request report-prod cuma membuat objek
@@ -513,6 +516,26 @@ class Klien:
         return True
 
     def _kirim(self, fn, *a, ulang_gateway: bool = False, idempoten: bool = True, **kw):
+        """Seperti _kirim_inti(), plus catatan metrik `http_lambat` untuk request yang total
+        durasinya (termasuk coba ulang & tunggu koneksi) >= BATAS_HTTP_LAMBAT_S - bahan analisis anomali."""
+        mulai, mulai_epoch, hasil, galat = time.monotonic(), time.time(), None, None
+        try:
+            hasil = self._kirim_inti(fn, *a, ulang_gateway=ulang_gateway, idempoten=idempoten, **kw)
+            return hasil
+        except BaseException as e:
+            galat = e
+            raise
+        finally:
+            detik = time.monotonic() - mulai
+            if detik >= BATAS_HTTP_LAMBAT_S:
+                url = urlsplit(str(a[0])) if a else None
+                status = getattr(hasil, "status_code", None)
+                metrik.catat("http_lambat", getattr(fn, "__name__", "?").upper(), detik, mulai=mulai_epoch,
+                             ok=galat is None and (status or 0) < 400, galat=galat,
+                             url=f"{url.scheme}://{url.netloc}{url.path}" if url else None,   # tanpa query (ada token)
+                             status=status, idempoten=idempoten)
+
+    def _kirim_inti(self, fn, *a, ulang_gateway: bool = False, idempoten: bool = True, **kw):
         """Panggil `fn` (sesi.get/sesi.post), ulangi kalau koneksi putus di tengah jalan
         (ConnectionError/RemoteDisconnected, Timeout) - lihat jaringan.kirim_tahan_putus - atau
         kalau Jubelio membalas HTTP 429 (Too Many Requests) - lihat MAKS_COBA_429.
@@ -846,6 +869,12 @@ def _kirim_picklist(k: Klien, items: list[dict], ids_pakai: list[int], coba: int
         "merge_location": False, "picker_id": None, "picklist_id": 0,
         "picklist_no": "[auto]", "salesorderIds": ids_pakai,
     }
+    mulai_buat, mulai_epoch = time.monotonic(), time.time()
+
+    def _metrik_buat(ok: bool, status=None, galat=None) -> None:
+        metrik.catat("picklist", "buat", time.monotonic() - mulai_buat, ok=ok, galat=galat, mulai=mulai_epoch,
+                     pesanan=len(ids_pakai), item=len(items), status=status, percobaan_ke=coba)
+
     try:
         r = k.post_mentah("wms/sales/picklists/", body)
     except jaringan.HasilTidakPasti as e:
@@ -854,15 +883,18 @@ def _kirim_picklist(k: Klien, items: list[dict], ids_pakai: list[int], coba: int
         # masuk picklist (PESAN_SUDAH_DIPAKAI), jadi tidak mungkin terbentuk picklist ganda.
         log.warning("  Pembuatan picklist: %s", e)
         if not k.tunggu_koneksi():
+            _metrik_buat(False, galat=e)
             raise ProsesError("Koneksi tidak pulih saat membuat picklist - picklist MUNGKIN sudah "
                               f"terbentuk di Jubelio, periksa pesanan {ids_pakai[:5]}...") from e
         r = k.post_mentah("wms/sales/picklists/", body, idempoten=True)
         if r.status_code >= 400 and PESAN_SUDAH_DIPAKAI in r.text:
+            _metrik_buat(False, r.status_code, galat=e)
             raise ProsesError(
                 "Koneksi putus saat membuat picklist, dan pesanan kini sudah dipakai picklist lain "
                 "- picklist kemungkinan SUDAH terbentuk di Jubelio tanpa tercatat program. Periksa "
                 f"di Jubelio (Picking) untuk pesanan {ids_pakai[:5]}{'...' if len(ids_pakai) > 5 else ''}"
                 " lalu lanjutkan manual/--pulihkan-sesi.") from e
+    _metrik_buat(r.status_code < 400, r.status_code)
     if r.status_code >= 400 and PESAN_SUDAH_DIPAKAI in r.text:
         log.warning("  Picklist ditolak (percobaan %d): %s -> %s",
                     coba, jubelio._pesan(r)[:250], tindak_lanjut)
@@ -2580,6 +2612,64 @@ def _log_fase(picklist_no: str, t: dict[str, float]) -> None:
 def lanjutkan_picklist(k: Klien, picklist_id: int, picklist_no: str, jumlah: int,
                        sku: str, folder_label: Path, nama_file: str | None = None,
                        tag: str | None = None, subfolder: str | None = None) -> dict:
+    """Langkah 3-6 (lihat _lanjutkan_picklist_inti()) + metrik durasi per fase (picking | resi | pdf): berhasil
+    maupun gagal (fase yang gagal, galatnya, dan durasi sampai gagal tercatat) di logs/metrik-*.jsonl."""
+    t_fase = {"mulai": time.monotonic()}
+    try:
+        baris = _lanjutkan_picklist_inti(k, picklist_id, picklist_no, jumlah, sku, folder_label,
+                                         nama_file, tag, subfolder, t_fase)
+    except Exception as e:
+        _catat_metrik_fase(picklist_no, sku, jumlah, t_fase, tag, subfolder, galat=e)
+        raise
+    _catat_metrik_fase(picklist_no, sku, jumlah, t_fase, tag, subfolder, hasil=baris)
+    return baris
+
+
+_URUTAN_FASE = (("picking", "mulai"), ("resi", "picking"), ("pdf", "resi"))
+
+
+def _catat_metrik_fase(picklist_no: str, sku: str, jumlah: int, t_fase: dict[str, float],
+                       tag: str | None, subfolder: str | None, hasil: dict | None = None,
+                       galat: BaseException | None = None) -> None:
+    """Metrik tiap fase langkah 3-6 satu picklist + satu baris total. Fase yang tidak sempat selesai (gagal)
+    dicatat ok=False dengan durasi sejak fase sebelumnya selesai. Tidak pernah melempar error."""
+    try:
+        sekarang_mono, sekarang_epoch = time.monotonic(), time.time()
+
+        def epoch(mono: float) -> float:
+            return sekarang_epoch - (sekarang_mono - mono)
+
+        ctx = {"picklist": picklist_no, "sku": sku, "pesanan": jumlah, "tag": tag, "subfolder": subfolder}
+        gagal_di = None
+        for fase, sebelum in _URUTAN_FASE:
+            if sebelum not in t_fase:
+                break
+            if fase in t_fase:
+                metrik.catat("fase", fase, t_fase[fase] - t_fase[sebelum], mulai=epoch(t_fase[sebelum]), **ctx)
+            else:
+                gagal_di = fase
+                metrik.catat("fase", fase, sekarang_mono - t_fase[sebelum], ok=False, galat=galat,
+                             mulai=epoch(t_fase[sebelum]), **ctx)
+                break
+        total = sekarang_mono - t_fase["mulai"]
+        tambahan = {"gagal_di": gagal_di}
+        if hasil is not None:
+            tambahan.update(resi_keluar=hasil.get("Resi Keluar"), tanpa_resi=len(hasil.get("Tanpa Resi") or []),
+                            catatan=hasil.get("Catatan") or None)
+            try:
+                if hasil.get("File Label"):
+                    tambahan["ukuran_pdf_kb"] = round(Path(hasil["File Label"]).stat().st_size / 1024, 1)
+            except OSError:
+                pass
+        metrik.catat("picklist", "langkah_3_6", total, ok=galat is None, galat=galat,
+                     mulai=epoch(t_fase["mulai"]), **ctx, **tambahan)
+    except Exception as e:      # noqa: BLE001 - metrik tidak boleh menggagalkan picklist
+        log.debug("Metrik fase tidak tertulis: %s", e)
+
+
+def _lanjutkan_picklist_inti(k: Klien, picklist_id: int, picklist_no: str, jumlah: int,
+                             sku: str, folder_label: Path, nama_file: str | None, tag: str | None,
+                             subfolder: str | None, t_fase: dict[str, float]) -> dict:
     """Langkah 3-6. Aman dipanggil ulang untuk picklist yang prosesnya terhenti.
     `nama_file`: varian `sku` yang dipakai untuk nama file PDF (mis. tanpa "&"); default
     sama dengan `sku`. `tag`: penanda opsional disisipkan setelah No Picklist di nama file
@@ -2595,7 +2685,6 @@ def lanjutkan_picklist(k: Klien, picklist_id: int, picklist_no: str, jumlah: int
     resinya benar-benar keluar dicatat juga ke catat_detail_spesial() - NAMA_DETAIL_SPESIAL
     kalau jumlahnya masih >= MIN_RESI, NAMA_DETAIL_BUKAN_SPESIAL kalau kurang (sebagian resi
     di picklist ini batal/tidak keluar saat proses, jadi SKU-nya gugur jadi tidak spesial)."""
-    t_fase = {"mulai": time.monotonic()}      # durasi per fase, dicatat di log (lihat _log_fase())
     log.info("  [3] Selesaikan picking %s", picklist_no)
     selesaikan_picking(k, picklist_id)
 

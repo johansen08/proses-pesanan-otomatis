@@ -44,6 +44,10 @@ bat\jalankan.bat --label --sku <SKU> --jalankan
 .venv\Scripts\python tests\test_jaringan.py # retry koneksi putus (jaringan.py) + buat picklist tidak ganda
 .venv\Scripts\python tests\test_laporan_sesi.py # laporan-sesi-N.txt per TIPE (PERLU TINDAKAN)
 .venv\Scripts\python tests\test_unggah_gdrive.py # zip sesi -> folder Google Drive for Desktop
+.venv\Scripts\python tests\test_metrik.py # metrik JSONL + analisis anomali/pembanding
+.venv\Scripts\python tests\test_alur_gagal_ulang.py # gagal di picking/resi/PDF -> ulang -> Excel 1 baris, warna, metrik (Jubelio tiruan)
+.venv\Scripts\python tests\test_penjaga_tes.py # penjaga tes (jaringan & tulis data asli diblokir)
+.venv\Scripts\python tests\jalankan_semua.py # SEMUA tes di bawah penjaga + snapshot sebelum/sesudah (bukti data tak tersentuh)
 .venv\Scripts\python tests\test_alur.py     # definisi langkah/TIPE + menu konsol (WAJIB setelah mengubah langkah/flag)
 .venv\Scripts\python tests\test_bat.py      # WAJIB setelah mengubah file .bat apa pun
 ```
@@ -205,6 +209,24 @@ project secara umum, root tidak boleh berisi file `.py`):
   bila isinya berubah; `rekap_waktu` menyalin ulang setelah laporan ditulis ulang) supaya terbaca dari Drive tanpa extract; tes WAJIB meniru `salin_laporan`/
   `unggah_sesi` di tes yang memanggil `rekap_waktu` (folder Drive asli bisa terdeteksi di PC ini). CLI: `--cek` (read-only), `--sesi`, `--tanggal`.
   Tes: `tests/test_unggah_gdrive.py`.
+- `src/metrik.py` + `src/analisis_metrik.py` — log TERSTRUKTUR untuk telusur masalah & analisis performa: `logs/metrik-YYYY-MM.jsonl`, satu baris JSON per
+  kejadian (`jenis`, `nama`, `durasi_s`, `ok`, `galat{tipe,pesan}`, `sesi`, `perangkat`, `pid`, `mulai`/`epoch`, `ctx{picklist,sku,pesanan,...}`). Jenis:
+  `main` (tiap proses main.py: argumen, kode, durasi + baris "mulai" berisi versi kode git), `langkah` (tiap langkah menu), `tipe` (total satu TIPE),
+  `picklist` (`buat` = POST buat picklist, `langkah_3_6` = total + `gagal_di`), `fase` (picking | resi | pdf; fase yang gagal ok=false + galat),
+  `http_lambat` (request >= `BATAS_HTTP_LAMBAT_S` 5 dtk termasuk coba ulang), `excel`, `gdrive` (zip_s, salin_s, ukuran_mb), `laporan`. Tanpa
+  `metrik.atur_folder()` TIDAK menulis apa pun (tes aman) - diaktifkan di `main.main()`, `rekap_waktu`/`menu_konsol`/`unggah_gdrive` HANYA di blok
+  `__main__`, dan `server_ui.main()`; JANGAN mengaktifkannya di fungsi yang dipanggil tes. `analisis_metrik.py` (READ-ONLY): ringkasan n/rata/median/p95/maks/gagal
+  per proses, ANOMALI (> max(3x median, median+3xMAD, median+2 dtk), min 5 sampel) + petunjuk penyebab dari kejadian yang waktunya bertumpuk (request
+  lambat, `gangguan_jaringan.jsonl`, kegagalan, picklist sama), daftar kegagalan, `--bandingkan A_dari A_sampai B_dari B_sampai` (sebelum/sesudah optimasi), `--json`.
+  Tes: `tests/test_metrik.py`.
+- **Tes tidak boleh menyentuh data asli** (insiden 2026-12-03: `test_main.py` memanggil `isi_scan_picklist` tanpa tiruan -> login ke IRESIS ASLI dengan kredensial
+  palsu `bot`/`x`; `main.main()` di tes menulis `logs/serah_terima.json` & `metrik` asli; `test_print_spesial.py` memakai `logs/cetak_sebagian.json(.lock)` asli;
+  tes rekap/laporan menulis `logs/metrik-*.jsonl` asli). Pagarnya: `python tests\jalankan_semua.py` = snapshot SHA-256 `logs/`, `data/`, `label-pengiriman/`, `.env`,
+  folder Drive -> tiap tes dijalankan di bawah `tests/penjaga_tes.py` (koneksi/DNS non-loopback & tulis ke jalur dilindungi DIBLOKIR + dicatat; `test_penjaga_tes.py`
+  dikecualikan karena menguji penjaga itu sendiri) -> snapshot sesudah harus IDENTIK; keluar 0 hanya kalau semua lulus, 0 diblokir, data identik. Tes baru yang memanggil
+  `main.main()`/modul yang punya jalur `logs/`/`data/` WAJIB mengarahkannya ke folder sementara (lihat awal `test_main.py`/`test_print_spesial.py`).
+  `python tests\bukti_data_utuh.py baca --keluar X.json` (sebelum & sesudah) + `bandingkan A B` = bukti READ-ONLY keadaan Jubelio (jumlah per status) & IRESIS (Total Picklist
+  hari ini) dengan pagar HTTP sendiri (hanya GET + login + laporan baca; POST lain diblokir). Selisih kecil bisa dari kerja operator (data hidup).
 - `src/alur.py` — SATU-SATUNYA sumber definisi alur menu: `KATALOG`/`KATALOG_EVENT` (nama langkah -> flag
   `main.py`), `PRESET` (isi tiap TIPE 1-4/MALAM, harian & `EVENT - ...`), `susun_argumen()` (menambah
   `--jalankan`, `--lewati-malam` hanya judul TIPE 1/KUSTOM/EVENT 1,3,4, `--non-wajib*`), teks menu konsol.
@@ -347,6 +369,12 @@ project secara umum, root tidak boleh berisi file `.py`):
   salinan master, ±2 menit) — hanya kalau tim mengubah format form; template sengaja disalin ke
   workbook BARU (menghapus baris saja tidak cukup: stylesheet 22 ribu fill membuat tiap save ~1
   detik).
+  **SATU nomor picklist = SATU baris (update, bukan append)**: `catat()` SELALU mencari baris nomor itu dulu (`_cari_baris()`, juga kalau pemanggil
+  lupa `perbarui=True`); ada -> `_perbarui_baris()`, belum ada -> tambah. Baris "PICKLIST CANCEL" untuk nomor yang sudah punya baris tidak ditambah.
+  Warna saat DIULANG (`--lanjut`/`coba_ulang`/pemulihan): gagal lagi = kuning penuh B:U; berhasil tapi masih ada pesanan tanpa resi (request cancel,
+  `Tanpa Resi` tidak kosong) dan barisnya tadinya kuning penuh = TETAP kuning penuh; berhasil & sesuai = kuning dihapus (sel O tetap kuning kalau
+  MINUS > 0 karena pesanan batal). `selesai()` memperingatkan nomor ganda hasil edit manual tim (tidak dihapus). Tiap `catat()` menulis log
+  "Excel <sesi>: PICK-N tambah/perbarui baris R (warna a -> b ...)" + metrik jenis `excel`. Tes: `tests/test_rekap_master_excel.py`, `tests/test_alur_gagal_ulang.py`.
 - `src/operator_aktif.py` — daftar operator & operator aktif di `data/operator.json` (tidak dikomit,
   per PC; bawaan PUTRI/ALFIANA/SAHRUL/DENADA/SELVI kalau file belum ada). Dibaca ULANG tiap
   `rekap_master_excel` menulis baris (kolom F), jadi ganti operator langsung berlaku di proses

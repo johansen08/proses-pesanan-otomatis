@@ -33,6 +33,8 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
+import metrik
+
 log = logging.getLogger("sku-spesial")
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -251,18 +253,28 @@ def unggah_sesi(sesi: str, folder_label: Path | None = None, folder_drive: Path 
     melempar error; mengembalikan {"status": "ok" | "sudah" | "nonaktif" | "gagal", "pesan", "tujuan",
     "peringatan": [..], "laporan": {hasil salin_laporan()}}. "peringatan" berisi hal yang perlu tindakan walau
     salinan berhasil (mis. Drive for Desktop tidak berjalan, laporan gagal disalin)."""
-    hasil = _unggah_zip(sesi, folder_label, folder_drive, folder_zip, file_catatan, env, proses, tidur)
+    mulai, mulai_epoch, tahap = time.monotonic(), time.time(), {}
+    hasil = _unggah_zip(sesi, folder_label, folder_drive, folder_zip, file_catatan, env, proses, tidur, tahap)
     if hasil["status"] == "nonaktif":
         return hasil
     lap = salin_laporan(sesi, folder_label, folder_drive, env, tidur)
+    log.info("Google Drive %s: zip %s (%s) | laporan %s | zip %.1f dtk, salin %.1f dtk, total %.1f dtk",
+             sesi, hasil["status"], hasil["pesan"], lap["status"], tahap.get("zip_s", 0), tahap.get("salin_s", 0),
+             time.monotonic() - mulai)
+    metrik.catat("gdrive", "unggah", time.monotonic() - mulai, ok=hasil["status"] != "gagal", mulai=mulai_epoch,
+                 galat=hasil["pesan"] if hasil["status"] == "gagal" else None, sesi_unggah=sesi,
+                 status=hasil["status"], laporan=lap["status"], peringatan=hasil["peringatan"], **tahap)
     hasil["laporan"] = lap
     if lap["status"] == "gagal" and hasil["status"] != "gagal":       # kalau zip gagal, penyebabnya sama & sudah dilaporkan
         hasil["peringatan"].append(f"laporan sesi (.txt) gagal disalin ke Drive: {lap['pesan']}")
     return hasil
 
 
-def _unggah_zip(sesi: str, folder_label, folder_drive, folder_zip, file_catatan, env, proses, tidur) -> dict:
-    """Bagian zip + salin dari unggah_sesi() (lihat di sana)."""
+def _unggah_zip(sesi: str, folder_label, folder_drive, folder_zip, file_catatan, env, proses, tidur,
+                tahap: dict | None = None) -> dict:
+    """Bagian zip + salin dari unggah_sesi() (lihat di sana). `tahap` (opsional) diisi durasi per tahap
+    (zip_s, salin_s) dan ukuran_mb untuk metrik."""
+    tahap = tahap if tahap is not None else {}
     if not aktif(env):
         return _hasil("nonaktif", f"upload Drive dimatikan ({ENV_AKTIF}=0)")
     folder_zip = folder_zip or FOLDER_ZIP
@@ -282,7 +294,10 @@ def _unggah_zip(sesi: str, folder_label, folder_drive, folder_zip, file_catatan,
                               f"{ENV_FOLDER} salah")
         tujuan = drive / NAMA_FOLDER_DRIVE / tanggal / nomor / nama_zip(sesi)
 
+        t0 = time.monotonic()
         zip_lokal = buat_zip(sumber, folder_zip / nama_zip(sesi), f"{tanggal}-sesi-{nomor}")
+        tahap["zip_s"] = round(time.monotonic() - t0, 2)
+        tahap["ukuran_mb"] = round(zip_lokal.stat().st_size / 1e6, 3)
         sha = sidik(zip_lokal)
         catatan = _baca_catatan(file_catatan)
         peringatan = []
@@ -293,7 +308,9 @@ def _unggah_zip(sesi: str, folder_label, folder_drive, folder_zip, file_catatan,
         if pernah.get("sha256") == sha and tujuan.exists() and tujuan.stat().st_size == zip_lokal.stat().st_size:
             return _hasil("sudah", "zip identik sudah ada di folder Drive", tujuan, peringatan)
 
+        t0 = time.monotonic()
         salin_utuh(zip_lokal, tujuan, tidur)
+        tahap["salin_s"] = round(time.monotonic() - t0, 2)
         catatan[sesi] = {"sha256": sha, "ukuran": zip_lokal.stat().st_size, "tujuan": str(tujuan),
                          "waktu": datetime.now().astimezone().isoformat(timespec="seconds")}
         _simpan_catatan(file_catatan, catatan)
@@ -371,4 +388,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    metrik.atur_folder(ROOT / "logs")      # hanya saat dijalankan sebagai program (tes memanggil main() langsung)
     sys.exit(main())

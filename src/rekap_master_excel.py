@@ -6,8 +6,12 @@ master "PICK LIST - EXCEL ... MASTER" - program TIDAK PERNAH membuka/menulis fil
 (dulu salinan ~51 ribu baris: buka ~48 detik + simpan ~67 detik per proses, lihat riwayat
 insiden 2026-10-06). Template dibuat ulang lewat src/buat_template_picklist.py.
 
-Download ulang picklist yang gagal (`--lanjut`, catat(..., perbarui=True)) MEMPERBARUI baris
-nomor picklist itu (lihat _perbarui_baris()), tidak menambah baris baru.
+SATU nomor picklist = SATU baris (update, BUKAN append): catat() selalu mencari baris nomor itu dulu; kalau
+sudah ada diperbarui (lihat _perbarui_baris()), baru ditambahkan hanya kalau belum ada. Jadi picklist yang gagal
+lalu diulang (`--lanjut`, coba_ulang, pemulihan) tidak pernah melahirkan baris kedua.
+
+Warna saat picklist diulang: gagal lagi = baris kuning penuh; berhasil tapi masih ada pesanan tanpa resi (request
+cancel) dan barisnya sebelumnya kuning penuh = TETAP kuning penuh; berhasil dan sesuai = warna dihapus.
 
 Kolom P (SCAN) diisi terpisah oleh isi_scan() setelah upload IRESIS (total resi per picklist).
 
@@ -43,6 +47,7 @@ import time
 from datetime import date, datetime
 from pathlib import Path
 
+import metrik
 import operator_aktif
 import peringatan_gagal
 
@@ -154,21 +159,48 @@ def catat(folder_sesi: Path, baris_riwayat: dict, nomor_terlompat: list[int] | N
     nomor = _angka_picklist(baris_riwayat.get("No Picklist", ""))
     if nomor is None:
         return
+    mulai = time.monotonic()
     try:
         with _lock:
             buku = _buka(Path(folder_sesi))
             if buku is None:
                 return
-            baris_lama = _cari_baris(buku, nomor) if perbarui else None
+            # SATU nomor = SATU baris: baris yang sudah ada SELALU diperbarui (juga kalau pemanggil lupa
+            # perbarui=True); baru ditambahkan kalau nomor itu belum ada di file
+            baris_lama = _cari_baris(buku, nomor)
+            warna_sebelum = _warna_baris(buku.ws, baris_lama) if baris_lama else None
             if baris_lama is None:
+                aksi = "tambah"
                 _tulis_baris(buku, baris_riwayat, nomor_terlompat)
+                baris_akhir = buku.baris_berikut - 1
             else:
+                aksi = "perbarui"
                 _perbarui_baris(buku, baris_lama, baris_riwayat)
+                baris_akhir = baris_lama
+            warna_sesudah = _warna_baris(buku.ws, baris_akhir)
             buku.kotor = True
             buku.dicatat += 1
-            _simpan(buku)
+            tersimpan = _simpan(buku)
+            _log_catat(buku, nomor, aksi, baris_akhir, warna_sebelum, warna_sesudah, baris_riwayat,
+                       perbarui, tersimpan, time.monotonic() - mulai)
     except Exception as e:     # noqa: BLE001 - jangan sampai proses picklist utama gagal
         log.warning("  Gagal catat %s ke %s: %s", baris_riwayat.get("No Picklist"), NAMA_FILE, e)
+        metrik.catat("excel", "catat", time.monotonic() - mulai, ok=False, galat=e,
+                     picklist=baris_riwayat.get("No Picklist"), sesi=str(folder_sesi))
+
+
+def _log_catat(buku: _Buku, nomor: int, aksi: str, baris: int, sebelum: str | None, sesudah: str,
+               baris_riwayat: dict, perbarui_diminta: bool, tersimpan: bool, detik: float) -> None:
+    """Satu baris log + satu metrik per catat(): apa yang dilakukan ke Excel, di baris mana, warnanya
+    berubah bagaimana, dan apakah tersimpan - bahan telusur kalau baris Excel terlihat janggal."""
+    tanpa_resi = baris_riwayat.get("Tanpa Resi") or []
+    log.info("  Excel %s: PICK-%d %s baris %d (warna %s -> %s, gagal=%s, tanpa resi=%d, %s)",
+             buku.file.parent.name, nomor, aksi, baris, sebelum or "-", sesudah,
+             _gagal(baris_riwayat), len(tanpa_resi), "tersimpan" if tersimpan else "BELUM tersimpan")
+    metrik.catat("excel", aksi, detik, ok=tersimpan, picklist=f"PICK-{nomor}", baris=baris,
+                 warna_sebelum=sebelum, warna_sesudah=sesudah, gagal=_gagal(baris_riwayat),
+                 tanpa_resi=len(tanpa_resi), perbarui_diminta=perbarui_diminta,
+                 sesi=str(buku.file.parent))
 
 
 def selesai() -> None:
@@ -181,6 +213,12 @@ def selesai() -> None:
             if buku.dicatat:
                 log.info("%d picklist ditulis ke %s", buku.dicatat, buku.file)
                 buku.dicatat = 0
+            ganda = nomor_ganda(buku)
+            if ganda:      # tidak boleh terjadi lewat program (1 nomor = 1 baris); mungkin hasil edit manual tim
+                log.warning("PERHATIAN: %s berisi nomor picklist ganda (1 nomor harus 1 baris): %s",
+                            buku.file, ", ".join(f"PICK-{n} ({c} baris)" for n, c in sorted(ganda.items())))
+                metrik.catat("excel", "nomor_ganda", None, ok=False, sesi=str(buku.file.parent),
+                             nomor={str(n): c for n, c in ganda.items()})
 
 
 # ============================================================== scan IRESIS
@@ -298,13 +336,47 @@ def _gagal(baris_riwayat: dict) -> bool:
     return str(baris_riwayat.get("Catatan", "")).startswith(("GAGAL", "TERHENTI"))
 
 
-def _warnai(ws, r: int, baris_gagal: bool) -> None:
-    """Baris GAGAL/TERHENTI kuning seluruhnya; selain itu hanya sel O kalau MINUS > 0."""
+def _warnai(ws, r: int, baris_gagal: bool, tetap_penuh: bool = False) -> None:
+    """Baris GAGAL/TERHENTI kuning seluruhnya (juga `tetap_penuh`: diulang berhasil tapi masih ada
+    request cancel); selain itu hanya sel O kalau MINUS > 0."""
     total, resi = ws.cell(r, KOLOM_M_LOLOS).value, ws.cell(r, KOLOM_N_PRINT).value
-    if baris_gagal:
+    if baris_gagal or tetap_penuh:
         _tandai_kuning(ws, r)
     elif isinstance(total, (int, float)) and isinstance(resi, (int, float)) and total - resi > 0:
         _tandai_kuning(ws, r, KOLOM_O_MINUS, KOLOM_O_MINUS)      # MINUS > 0
+
+
+def _sel_kuning(sel) -> bool:
+    return sel.fill.fill_type == "solid" and str(sel.fill.fgColor.rgb or "").upper() == WARNA_KUNING
+
+
+def _kuning_penuh(ws, r: int) -> bool:
+    """Seluruh baris B:U kuning (picklist gagal/terhenti/cancel), bukan hanya sel O."""
+    return all(_sel_kuning(ws.cell(r, c)) for c in range(KOLOM_FILL_AWAL, KOLOM_FILL_AKHIR + 1))
+
+
+def _warna_baris(ws, r: int) -> str:
+    """"penuh" = seluruh baris kuning, "O" = hanya sel MINUS, "sebagian" = lainnya, "tidak" = tanpa kuning."""
+    if _kuning_penuh(ws, r):
+        return "penuh"
+    kuning = [c for c in range(1, KOLOM_TERAKHIR + 1) if _sel_kuning(ws.cell(r, c))]
+    if not kuning:
+        return "tidak"
+    return "O" if kuning == [KOLOM_O_MINUS] else "sebagian"
+
+
+def nomor_ganda(buku: _Buku) -> dict[int, int]:
+    """Nomor picklist yang muncul di lebih dari satu baris kolom L -> jumlah barisnya."""
+    hitung: dict[int, int] = {}
+    ws = buku.ws
+    for r in range(BARIS_DATA_AWAL, max(ws.max_row + 1, buku.baris_berikut)):
+        v = ws.cell(r, KOLOM_L_PICKLIST).value
+        try:
+            n = int(str(v).strip())
+        except (TypeError, ValueError):
+            continue
+        hitung[n] = hitung.get(n, 0) + 1
+    return {n: c for n, c in hitung.items() if c > 1}
 
 
 def _cari_baris(buku: _Buku, nomor: int) -> int | None:
@@ -343,6 +415,7 @@ def _perbarui_baris(buku: _Buku, r: int, baris_riwayat: dict) -> None:
     dipertahankan (juga catatan kolom U seperti NON WAJIB KELUAR / tulisan tim, dan kolom SCAN).
     Baris "PICKLIST CANCEL" yang ternyata ada picklist-nya diubah jadi baris biasa."""
     ws = buku.ws
+    sebelumnya_penuh = _kuning_penuh(ws, r)       # dibaca SEBELUM warna direset di bawah
     jenis = ws.cell(r, KOLOM_T_JENIS).value
     if jenis in (None, "", TEKS_TERLOMPAT):
         ws.cell(r, KOLOM_T_JENIS).value = baris_riwayat.get("SKU")
@@ -364,7 +437,10 @@ def _perbarui_baris(buku: _Buku, r: int, baris_riwayat: dict) -> None:
         ws.cell(r, KOLOM_U_CATATAN).value = " | ".join(x for x in bagian if x) or None
     for c in range(KOLOM_FILL_AWAL, KOLOM_FILL_AKHIR + 1):
         ws.cell(r, c).fill = copy.copy(buku.isian[c - 1])
-    _warnai(ws, r, _gagal(baris_riwayat))
+    # berhasil diulang tapi masih ada pesanan tanpa resi (request cancel): baris yang tadinya kuning penuh
+    # TETAP kuning penuh; kalau sudah sesuai (tidak ada yang tertunda) warnanya hilang
+    masih_cancel = bool(baris_riwayat.get("Tanpa Resi"))
+    _warnai(ws, r, _gagal(baris_riwayat), tetap_penuh=sebelumnya_penuh and masih_cancel)
 
 
 def _tulis_baris(buku: _Buku, baris_riwayat: dict, nomor_terlompat: list[int] | None) -> None:
@@ -374,6 +450,9 @@ def _tulis_baris(buku: _Buku, baris_riwayat: dict, nomor_terlompat: list[int] | 
     waktu = (datetime.strptime(baris_riwayat["Waktu"], "%d-%m-%Y %H:%M")
              if baris_riwayat.get("Waktu") else datetime.now())
     for hilang in nomor_terlompat or []:
+        if _cari_baris(buku, hilang) is not None:       # 1 nomor = 1 baris: jangan tambah baris CANCEL ganda
+            log.info("  Excel: PICK-%d sudah punya baris, baris PICKLIST CANCEL tidak ditambah", hilang)
+            continue
         r = _baris_kosong(buku, waktu.date())
         ws.cell(r, KOLOM_L_PICKLIST, hilang)
         ws.cell(r, KOLOM_T_JENIS, TEKS_TERLOMPAT)

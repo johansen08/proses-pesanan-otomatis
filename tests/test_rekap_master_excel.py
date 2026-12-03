@@ -297,11 +297,11 @@ def uji_download_ulang_memperbarui_baris_bukan_menambah():
         assert (ws["M6"].value, ws["N6"].value, ws["P6"].value) == (10, 10, 4)
         assert (ws["H6"].value, ws["T6"].value, ws["F6"].value) == (13.45, "SKU158201", operator_lama)
         assert ws["U6"].value == "NON WAJIB KELUAR" and ws["U8"].value == "SP-1A, TP-22"
-        assert _kuning_baris(ws, 6) == [] and _kuning_baris(ws, 8) == [15]
+        assert _kuning_baris(ws, 6) == [] and len(_kuning_baris(ws, 8)) == 20     # request cancel: tetap kuning penuh
         for sel in ("E6", "O8", "Q8", "B7"):
             assert str(ws[sel].value).startswith("="), sel
         assert ws.cell(6, 2).fill.fill_type == _muat_template().cell(6, 2).fill.fill_type
-    print("  download ulang: baris picklist diperbarui, warna dipulihkan, catatan & jam awal tetap")
+    print("  download ulang: baris diperbarui; sesuai = kuning hilang, masih request cancel = tetap kuning; catatan & jam awal tetap")
 
 
 def _muat_template():
@@ -358,6 +358,226 @@ def uji_download_ulang_baris_cancel_teks_angka_dan_belum_ada():
         assert ws["L8"].value == 158499 and ws["L9"].value is None
         assert ws["E8"].value == '=IF(L8="","",IF(G8=G7,E7+1,1))'
     print("  baris CANCEL / L berupa teks diperbarui; nomor yang belum ada ditambahkan sekali")
+
+
+# ====================================================== matriks skenario: gagal -> ulang -> 1 baris, warna benar
+def _nomor_di_kolom_l(ws) -> list:
+    return [ws.cell(r, 12).value for r in range(6, ws.max_row + 1) if ws.cell(r, 12).value is not None]
+
+
+def _tanpa_ganda(folder: Path) -> list:
+    nomor = _nomor_di_kolom_l(_muat(folder)[1])
+    assert len(nomor) == len(set(nomor)), f"nomor picklist ganda: {nomor}"
+    return nomor
+
+
+def _sukses(no: int, waktu: str = "06-10-2026 17:30", **lain) -> dict:
+    return _baris(no, waktu, **{"Total Pesanan": 10, "Resi Keluar": 10, **lain})
+
+
+def uji_picking_resi_pdf_gagal_baris_kuning_penuh():
+    penyebab = ["TERHENTI: Tidak ada pesanan PICK-0001 di Picking > Selesai (mungkin label sudah dicetak)",
+                "TERHENTI: Picking belum selesai setelah 90 detik (status ['PICKING'])",
+                "TERHENTI: Dokumen label belum jadi setelah 45 detik (timeout unduh PDF)",
+                "GAGAL: HTTP 504 saat minta resi"]
+    for i, catatan in enumerate(penyebab):
+        _reset()
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            rme.catat(folder, _terhenti(158500 + i, Catatan=catatan))
+            ws = _muat(folder)[1]
+            assert len(_kuning_baris(ws, 6)) == 20, catatan
+            assert _tanpa_ganda(folder) == [158500 + i]
+    print("  gagal di picking / resi / unduh PDF: seluruh baris kuning, tetap 1 baris")
+
+
+def uji_gagal_lalu_berhasil_sesuai_baris_sama_warna_hilang():
+    _reset()
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        rme.catat(folder, _baris(158601))                              # picklist lain di baris 6
+        rme.catat(folder, _terhenti(158602))                           # gagal di baris 7
+        ws = _muat(folder)[1]
+        operator, tanggal, jam, jenis = ws["F7"].value, ws["G7"].value, ws["H7"].value, ws["T7"].value
+        assert len(_kuning_baris(ws, 7)) == 20 and ws["N7"].value is None
+        _reset()                                                       # proses --lanjut terpisah
+        rme.catat(folder, _sukses(158602, SKU="LAIN"), perbarui=True)
+        ws = _muat(folder)[1]
+        assert _tanpa_ganda(folder) == [158601, 158602], "tidak boleh ada baris baru (update, bukan append)"
+        assert _kuning_baris(ws, 7) == [] and _kuning_baris(ws, 6) == []
+        assert (ws["M7"].value, ws["N7"].value) == (10, 10)
+        assert (ws["F7"].value, ws["G7"].value, ws["H7"].value, ws["T7"].value) == (operator, tanggal, jam, jenis)
+        assert ws["U7"].value is None
+    print("  gagal lalu berhasil & sesuai: baris yang SAMA diperbarui, kuning hilang, tanpa baris baru")
+
+
+def uji_berhasil_tapi_request_cancel_tetap_kuning_sampai_sesuai():
+    _reset()
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        rme.catat(folder, _terhenti(158701))
+        _reset()
+        rme.catat(folder, _sukses(158701, **{"Resi Keluar": 8, "Tanpa Resi": ["SO-1", "SO-2"]}), perbarui=True)
+        ws = _muat(folder)[1]
+        assert len(_kuning_baris(ws, 6)) == 20, "masih ada request cancel -> tetap kuning penuh"
+        assert (ws["N6"].value, ws["U6"].value) == (8, "SO-1, SO-2")
+        _reset()                                                       # request cancel ditolak: resi keluar susulan
+        rme.catat(folder, _sukses(158701, **{"Resi Keluar": 2}), perbarui=True)
+        ws = _muat(folder)[1]
+        assert _kuning_baris(ws, 6) == [], "sudah sesuai -> warna dihapus"
+        assert (ws["N6"].value, ws["U6"].value) == (10, None)
+        assert _tanpa_ganda(folder) == [158701]
+    print("  masih ada request cancel = tetap kuning; setelah sesuai = warna dihapus; satu baris")
+
+
+def uji_berhasil_dengan_pesanan_batal_bukan_request_cancel():
+    _reset()
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        rme.catat(folder, _terhenti(158751))
+        _reset()
+        # 2 pesanan dibatalkan customer: resi 8 dari 10, TIDAK ada pesanan yang menunggu resi
+        rme.catat(folder, _sukses(158751, **{"Resi Keluar": 8, "Catatan": "batal, tidak dicetak: A, B"}),
+                  perbarui=True)
+        ws = _muat(folder)[1]
+        assert _kuning_baris(ws, 6) == [15], "kuning penuh hilang; sel O (MINUS 2) tetap menandai selisih"
+    print("  pesanan batal (bukan request cancel): kuning penuh hilang, hanya sel MINUS yang kuning")
+
+
+def uji_gagal_berkali_kali_lalu_berhasil_selalu_satu_baris():
+    _reset()
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        rme.catat(folder, _terhenti(158801))
+        for ke in range(3):
+            _reset()
+            rme.catat(folder, _terhenti(158801, Catatan=f"TERHENTI lagi ({ke}): x"))      # TANPA perbarui=True
+            ws = _muat(folder)[1]
+            assert _tanpa_ganda(folder) == [158801] and len(_kuning_baris(ws, 6)) == 20
+        _reset()
+        rme.catat(folder, _sukses(158801))                                                # TANPA perbarui=True
+        ws = _muat(folder)[1]
+        assert _tanpa_ganda(folder) == [158801] and _kuning_baris(ws, 6) == [] and ws["N6"].value == 10
+    print("  gagal 4x lalu berhasil, pemanggil lupa perbarui=True: tetap 1 baris (dijaga di catat())")
+
+
+def uji_baris_cancel_tidak_digandakan_dan_jadi_biasa_saat_picklist_ada():
+    _reset()
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        rme.catat(folder, _baris(158903), [158901, 158902])
+        rme.catat(folder, _baris(158904), [158901, 158902])       # nomor terlompat yang sama dilaporkan lagi
+        _tanpa_ganda(folder)
+        ws = _muat(folder)[1]
+        assert _nomor_di_kolom_l(ws) == [158901, 158902, 158903, 158904]
+        assert ws["T6"].value == rme.TEKS_TERLOMPAT and len(_kuning_baris(ws, 6)) == 20
+        rme.catat(folder, _sukses(158901))                        # ternyata picklist-nya ada
+        ws = _muat(folder)[1]
+        assert _tanpa_ganda(folder) == [158901, 158902, 158903, 158904]
+        assert ws["T6"].value == "SKU158901" and _kuning_baris(ws, 6) == []
+        assert ws["T7"].value == rme.TEKS_TERLOMPAT
+    print("  baris PICKLIST CANCEL tidak dobel; jadi baris biasa begitu picklist-nya ada")
+
+
+def uji_paralel_banyak_thread_tanpa_nomor_ganda():
+    import threading
+
+    _reset()
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        nomor = list(range(159000, 159040))
+
+        def kerja(bagian):
+            for n in bagian:
+                rme.catat(folder, _terhenti(n))
+            for n in bagian[::2]:
+                rme.catat(folder, _sukses(n), perbarui=True)
+            for n in bagian[::3]:                                  # diulang tanpa penanda perbarui
+                rme.catat(folder, _terhenti(n, Catatan="TERHENTI lagi: x"))
+
+        pekerja = [threading.Thread(target=kerja, args=(nomor[i::4],)) for i in range(4)]
+        [x.start() for x in pekerja]
+        [x.join() for x in pekerja]
+        assert sorted(_tanpa_ganda(folder)) == nomor
+    print("  4 thread mencatat/mengulang 40 picklist bersamaan: 40 baris, tanpa nomor ganda")
+
+
+def uji_nomor_ganda_buatan_tim_terdeteksi_di_log():
+    import logging
+
+    _reset()
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        rme.catat(folder, _baris(159101))
+        wb, ws = _muat(folder)
+        ws["L7"] = 159101                                          # tim menyalin baris -> ganda
+        wb.save(folder / rme.NAMA_FILE)
+        _reset()
+        rme.catat(folder, _baris(159102))
+        buku = rme._buka(folder)
+        assert rme.nomor_ganda(buku) == {159101: 2}
+        pesan = []
+
+        class Tangkap(logging.Handler):
+            def emit(self, rec):
+                pesan.append(rec.getMessage())
+        h = Tangkap()
+        rme.log.addHandler(h)
+        try:
+            rme.selesai()
+        finally:
+            rme.log.removeHandler(h)
+        assert any("nomor picklist ganda" in m and "PICK-159101" in m for m in pesan), pesan
+    print("  nomor ganda hasil edit manual tim: terdeteksi & diperingatkan di log (tidak dihapus diam-diam)")
+
+
+def uji_file_dibuka_di_excel_saat_ulang_tetap_benar_setelah_tersimpan():
+    _reset()
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        rme.catat(folder, _terhenti(159201))
+        _reset()
+        asli = rme._ganti_file
+        panggilan = []
+
+        def terkunci(asal, tujuan, coba_maks):
+            panggilan.append(1)
+            if len(panggilan) == 1:
+                raise PermissionError("file dibuka di Excel")
+            return asli(asal, tujuan, coba_maks)
+        rme._ganti_file = terkunci
+        try:
+            rme.catat(folder, _sukses(159201), perbarui=True)          # simpan gagal (Excel terbuka)
+            assert len(_kuning_baris(_muat(folder)[1], 6)) == 20, "file di disk belum berubah"
+            rme.selesai()                                              # akhir proses: simpan ulang
+        finally:
+            rme._ganti_file = asli
+        ws = _muat(folder)[1]
+        assert _kuning_baris(ws, 6) == [] and ws["N6"].value == 10 and _tanpa_ganda(folder) == [159201]
+    print("  PICKLIST.xlsx terbuka di Excel saat diulang: perubahan tertahan lalu tersimpan di akhir, 1 baris")
+
+
+def uji_catat_ke_excel_menulis_metrik_dan_log_perubahan_warna():
+    import metrik
+
+    _reset()
+    with tempfile.TemporaryDirectory() as tmp:
+        metrik.atur_folder(Path(tmp) / "logs")
+        try:
+            folder = Path(tmp) / "sesi"
+            folder.mkdir()
+            rme.catat(folder, _terhenti(159301))
+            _reset()
+            rme.catat(folder, _sukses(159301), perbarui=True)
+            kejadian = metrik.baca(jenis="excel")
+        finally:
+            metrik.atur_folder(None)
+    assert [k["nama"] for k in kejadian] == ["tambah", "perbarui"], kejadian
+    assert (kejadian[0]["ctx"]["warna_sebelum"], kejadian[0]["ctx"]["warna_sesudah"]) == (None, "penuh")
+    assert (kejadian[1]["ctx"]["warna_sebelum"], kejadian[1]["ctx"]["warna_sesudah"]) == ("penuh", "tidak")
+    assert kejadian[1]["ctx"]["picklist"] == "PICK-159301" and kejadian[1]["ctx"]["baris"] == 6
+    assert all(k["ok"] and k["durasi_s"] is not None for k in kejadian)
+    print("  metrik excel: aksi tambah/perbarui, warna sebelum->sesudah, baris, durasi tercatat")
 
 
 if __name__ == "__main__":

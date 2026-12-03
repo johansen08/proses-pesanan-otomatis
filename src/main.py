@@ -119,6 +119,7 @@ import pandas as pd
 import coba_ulang
 import nama_sesi
 import jaringan
+import metrik
 import peringatan_gagal
 import peringatan_picklist
 import peringatan_resi
@@ -435,13 +436,24 @@ def main() -> int:
     peringatan_gagal.atur_folder(FOLDER_LOG)
     peringatan_sisa.atur_folder(FOLDER_LOG)
     jaringan.atur_folder(FOLDER_LOG)
+    metrik.atur_folder(FOLDER_LOG)
     resi_dilepas.atur_folder(FOLDER_LOG)
     serah_terima.atur_folder(FOLDER_LOG)
     peringatan_gagal.cetak(peringatan_gagal.pesan_yatim(),
                            "PERHATIAN: PICKLIST YATIM (PROSES SEBELUMNYA MATI MENDADAK)")
+    mulai, mulai_epoch, kode, galat = time.monotonic(), time.time(), None, None
     try:
-        return _main()
+        kode = _main()
+        return kode
+    except BaseException as e:      # termasuk SystemExit (argparse/exit) - dicatat lalu dilempar ulang
+        galat = e
+        raise
     finally:
+        # metrik satu proses main.py: durasi, kode keluar, argumen (hanya flag, tanpa kredensial) - lihat metrik.py
+        metrik.catat("main", _nama_langkah(sys.argv[1:]), time.monotonic() - mulai, mulai=mulai_epoch,
+                     ok=galat is None and kode in (0, None), galat=galat if not isinstance(galat, SystemExit) else None,
+                     kode=kode if galat is None else getattr(galat, "code", -1),
+                     argumen=sys.argv[1:], judul=_judul_wajib_cek)
         serah_terima.lepas()
         import proses_label
 
@@ -450,6 +462,30 @@ def main() -> int:
         peringatan_picklist.cetak_sesi()
         peringatan_resi.cetak_sesi()
         peringatan_sisa.cetak(peringatan_sisa._sesi)
+
+
+def _nama_langkah(argv: list[str]) -> str:
+    """Nama ringkas langkah dari argumen: flag saja (tanpa nilai), mis. "--label --reguler --jalankan"."""
+    return " ".join(a for a in argv if a.startswith("--")) or "main.py"
+
+
+def _versi_kode() -> str:
+    """Hash commit git singkat (untuk melacak versi kode saat kejadian); "?" kalau tidak bisa dibaca."""
+    try:
+        return subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=str(ROOT), capture_output=True,
+                              text=True, timeout=5).stdout.strip() or "?"
+    except (OSError, subprocess.SubprocessError):
+        return "?"
+
+
+def _catat_awal(log: logging.Logger, args) -> None:
+    """Satu baris log pembuka tiap proses: apa yang dijalankan, di sesi mana, di perangkat apa, versi kode apa -
+    supaya log yang panjang bisa dipetakan ke kejadian saat mencari penyebab masalah."""
+    log.info("=== Mulai main.py | argumen: %s | sesi: %s | perangkat: %s | versi kode: %s | python %s | PID %d",
+             " ".join(sys.argv[1:]) or "-", os.environ.get("LABEL_SESI_DIR") or "-",
+             os.environ.get("PERANGKAT") or os.environ.get("COMPUTERNAME") or "?", _versi_kode(),
+             sys.version.split()[0], os.getpid())
+    metrik.catat("main", "mulai", None, argumen=sys.argv[1:], versi_kode=_versi_kode(), jalankan=bool(getattr(args, "jalankan", False)))
 
 
 # diisi _main() kalau proses ini SUNGGUHAN memproses pesanan (dipakai jalankan_cli())
@@ -655,6 +691,7 @@ def _main() -> int:
     if args.cek_sinkron:
         return cek_sinkron()
     log = siapkan_log()
+    _catat_awal(log, args)
     bersihkan_laporan_lama(log)
     if (args.jalankan or args.lanjut) and not args.upload_iresis and not args.abaikan_transfer_stok \
             and (teks := transfer_stok.pesan()):

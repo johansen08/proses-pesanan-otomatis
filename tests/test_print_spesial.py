@@ -17,6 +17,11 @@ sys.path.insert(0, str(ROOT / "src"))
 
 import print_spesial as ps  # noqa: E402
 
+# JANGAN menyentuh logs/ asli (cetak_sebagian.json + .lock, sudah_dicetak.txt dipakai proses cetak sungguhan)
+_LOG_TES = Path(tempfile.mkdtemp(prefix="uji-print-log-"))
+ps.FILE_SEBAGIAN = _LOG_TES / "cetak_sebagian.json"
+ps.FILE_SUDAH_DICETAK = _LOG_TES / "sudah_dicetak.txt"
+
 
 def _buat(folder: Path, *nama: str) -> None:
     for n in nama:

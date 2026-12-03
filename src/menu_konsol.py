@@ -25,6 +25,7 @@ from pathlib import Path
 import alur
 import coba_ulang
 import laporan_sesi
+import metrik
 import snapshot_siap_proses
 import wajib_cek
 
@@ -78,6 +79,8 @@ def _jalankan_langkah(judul, uji, langkah, env, awal, waktu, jalankan, sekarang,
         cetak(f"=== {i}/{len(langkah)} {'Uji ' if uji else ''}{tampil(nama).upper()} ===")
         mulai = sekarang()
         kode = jalankan([sys.executable, str(SRC / "main.py"), *alur.susun_argumen(judul, nama, uji)], env)
+        metrik.catat("langkah", tampil(nama), sekarang() - mulai, ok=kode in (0, None), mulai=mulai,
+                     kode=kode, judul=judul, uji=uji, urutan=i, dari=len(langkah))
         if gagal is not None and kode not in (0, None):      # None: tiruan di tes
             gagal.append(tampil(nama))
         waktu.append(f"{tampil(nama).upper()}:{mulai}:{sekarang()}")
@@ -204,4 +207,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    metrik.atur_folder(ROOT / "logs")      # metrik durasi tiap langkah; hanya saat jadi program (lihat metrik.py)
     sys.exit(main())
