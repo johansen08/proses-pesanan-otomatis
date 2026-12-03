@@ -201,7 +201,10 @@ project secara umum, root tidak boleh berisi file `.py`):
   gagal/peringatan -> laporan ditulis ulang dengan butir `laporan_sesi.butir_gdrive()`; mode uji tidak mengunggah). Folder Drive otomatis (`G:\My Drive`,
   `Drive Saya`, profil user) atau `GDRIVE_FOLDER` di .env; `GDRIVE_UPLOAD=0` mematikan. Salin lewat `.part` lalu ganti nama + cek ukuran, diulang 3x;
   zip identik (SHA-256, `logs/gdrive_terunggah.json`) dilewati. Program TIDAK bisa memastikan sinkron ke internet: proses `GoogleDriveFS.exe` mati =
-  peringatan. CLI: `--cek` (read-only), `--sesi`, `--tanggal`. Tes: `tests/test_unggah_gdrive.py`.
+  peringatan. `laporan-sesi-N.txt` JUGA disalin polos ke folder sesi di Drive (di samping zip; `salin_laporan()`, selalu dicoba walau zip gagal, ditimpa
+  bila isinya berubah; `rekap_waktu` menyalin ulang setelah laporan ditulis ulang) supaya terbaca dari Drive tanpa extract; tes WAJIB meniru `salin_laporan`/
+  `unggah_sesi` di tes yang memanggil `rekap_waktu` (folder Drive asli bisa terdeteksi di PC ini). CLI: `--cek` (read-only), `--sesi`, `--tanggal`.
+  Tes: `tests/test_unggah_gdrive.py`.
 - `src/alur.py` — SATU-SATUNYA sumber definisi alur menu: `KATALOG`/`KATALOG_EVENT` (nama langkah -> flag
   `main.py`), `PRESET` (isi tiap TIPE 1-4/MALAM, harian & `EVENT - ...`), `susun_argumen()` (menambah
   `--jalankan`, `--lewati-malam` hanya judul TIPE 1/KUSTOM/EVENT 1,3,4, `--non-wajib*`), teks menu konsol.

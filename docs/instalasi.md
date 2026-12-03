@@ -149,7 +149,8 @@ Kalau di PC lama ada jadwal otomatis (Task Scheduler) yang menjalankan
 ## 8b. (Opsional) Zip hasil sesi otomatis ke Google Drive
 
 Di akhir tiap TIPE, seluruh folder sesi (PDF label, Excel, `laporan-sesi-N.txt`) di-zip dan disalin ke
-`<My Drive>/label-pengiriman/<tanggal>/<sesi>/label-pengiriman-<tanggal>-sesi-<N>.zip`. Yang mengunggah ke internet
+`<My Drive>/label-pengiriman/<tanggal>/<sesi>/label-pengiriman-<tanggal>-sesi-<N>.zip`. File `laporan-sesi-N.txt`
+juga disalin polos di folder yang sama (di samping zip), jadi bisa dibaca dari Drive tanpa extract. Yang mengunggah ke internet
 adalah aplikasi **Google Drive for Desktop** (tanpa API, tanpa login ulang, melanjutkan sendiri kalau internet putus).
 
 1. Pasang **Drive for Desktop** (drive.google.com/drive/download), login dengan akun Gmail tujuan, biarkan berjalan

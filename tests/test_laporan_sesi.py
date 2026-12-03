@@ -194,6 +194,9 @@ def uji_rekap_waktu_unggah_gagal_menulis_ulang_laporan_dengan_butir_gdrive():
         s.enter_context(mock.patch.object(rekap_waktu.wajib_cek, "jalankan", lambda j: None))
         s.enter_context(mock.patch.object(rekap_waktu.wajib_cek, "baca", lambda: None))
         s.enter_context(mock.patch.object(rekap_waktu.unggah_gdrive, "unggah_sesi", unggah))
+        salin = []      # JANGAN menyalin ke Drive sungguhan
+        s.enter_context(mock.patch.object(rekap_waktu.unggah_gdrive, "salin_laporan",
+                                          lambda sesi: salin.append(sesi) or {"status": "ok", "pesan": "x"}))
         s.enter_context(mock.patch.object(ls, "FOLDER_LABEL", Path(tmp)))
         s.enter_context(mock.patch.object(jaringan, "baca_sejak", lambda e, file=None: []))
         s.enter_context(mock.patch.object(sys, "argv", ["rekap_waktu.py", "TIPE 1", "A:1000:2000"]))
@@ -202,6 +205,7 @@ def uji_rekap_waktu_unggah_gagal_menulis_ulang_laporan_dengan_butir_gdrive():
         rekap_waktu.main()
         teks = (Path(tmp) / "2026-12-03" / "4" / "laporan-sesi-4.txt").read_text("utf-8")
     assert panggilan == ["2026-12-03/4"], panggilan
+    assert salin == ["2026-12-03/4"], "laporan yang ditulis ulang harus disalin lagi ke Drive"
     assert teks.startswith("PERLU TINDAKAN:\n1. Zip sesi TIDAK terunggah ke Google Drive"), teks
     assert "unggah_gdrive.py --sesi 2026-12-03/4" in teks, teks
     print("  upload Drive gagal -> laporan ditulis ulang dengan butir + perintah unggah ulang")

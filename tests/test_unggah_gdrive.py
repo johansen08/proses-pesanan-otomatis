@@ -154,7 +154,7 @@ def uji_salin_gagal_sesaat_diulang_dan_gagal_terus_membersihkan_part():
             return asli(src, dst)
 
         with mock.patch.object(ug.shutil, "copyfile", salin_gagal_dua_kali):
-            assert e.unggah()["status"] == "ok" and len(n) == 3
+            assert e.unggah()["status"] == "ok" and len(n) == 4      # zip: 2 gagal + 1 berhasil, lalu laporan 1x
         e.zip_tujuan.unlink()
         ug._simpan_catatan(e.catatan, {})
         with mock.patch.object(ug.shutil, "copyfile", side_effect=OSError("disk penuh")):
@@ -214,6 +214,55 @@ def uji_cli_sesi_dan_tanggal():
             assert ug.main(["--sesi", "2026-12-03/9"]) == 1          # sesi tak ada -> exit 1
             assert ug.main(["--tanggal", "2000-01-01"]) == 1
     print("  CLI: --tanggal mengunggah semua sesi; sesi/tanggal tak ada -> exit 1")
+
+
+# ------------------------------------------------------------------ laporan-sesi-N.txt polos di Drive
+def uji_laporan_sesi_ada_polos_di_samping_zip_terbaca_tanpa_extract():
+    with tempfile.TemporaryDirectory() as tmp:
+        e = Lingkungan(tmp)
+        h = e.unggah()
+        lap = e.zip_tujuan.parent / "laporan-sesi-1.txt"
+        assert h["laporan"]["status"] == "ok" and lap.is_file(), h
+        assert lap.read_text("utf-8") == "PERLU TINDAKAN: Proses berjalan lancar.\n"
+        assert e.zip_tujuan.parent == lap.parent                    # folder sesi yang sama dengan zip
+        assert not list(e.drive.rglob("*.part"))
+    print("  laporan-sesi-1.txt disalin polos ke folder sesi di Drive (di samping zip), isi persis sama")
+
+
+def uji_laporan_di_drive_diperbarui_saat_berubah_dan_dilewati_saat_sama():
+    with tempfile.TemporaryDirectory() as tmp:
+        e = Lingkungan(tmp)
+        e.unggah()
+        assert ug.salin_laporan(SESI, e.label, e.drive, SEMUA_AKTIF)["status"] == "sudah"
+        (e.sesi / "laporan-sesi-1.txt").write_text("PERLU TINDAKAN:\n1. baru\n", encoding="utf-8")
+        assert ug.salin_laporan(SESI, e.label, e.drive, SEMUA_AKTIF)["status"] == "ok"
+        assert "1. baru" in (e.zip_tujuan.parent / "laporan-sesi-1.txt").read_text("utf-8")
+    print("  laporan di Drive ditimpa dengan isi terbaru; identik dilewati")
+
+
+def uji_laporan_tetap_disalin_walau_zip_gagal_dan_tanpa_laporan_bukan_peringatan():
+    with tempfile.TemporaryDirectory() as tmp:
+        e = Lingkungan(tmp)
+        with mock.patch.object(ug, "buat_zip", side_effect=ug.GDriveError("zip rusak")):
+            h = e.unggah()
+        assert h["status"] == "gagal" and h["laporan"]["status"] == "ok", h
+        assert (e.zip_tujuan.parent / "laporan-sesi-1.txt").is_file() and not e.zip_tujuan.exists()
+        (e.sesi / "laporan-sesi-1.txt").unlink()
+        e.zip_tujuan.parent.joinpath("laporan-sesi-1.txt").unlink()
+        h = e.unggah()
+        assert h["status"] == "ok" and h["laporan"]["status"] == "tidak-ada" and h["peringatan"] == [], h
+    print("  zip gagal -> laporan tetap tersalin (sebab terbaca di Drive); laporan belum ada bukan peringatan")
+
+
+def uji_laporan_gagal_disalin_jadi_peringatan_dan_nonaktif_dilewati():
+    with tempfile.TemporaryDirectory() as tmp:
+        e = Lingkungan(tmp)
+        with mock.patch.object(ug, "salin_laporan", lambda *a, **k: {"status": "gagal", "pesan": "disk penuh",
+                                                                     "tujuan": None}):
+            h = e.unggah()
+        assert h["status"] == "ok" and any("laporan sesi (.txt) gagal disalin" in p for p in h["peringatan"]), h
+        assert ug.salin_laporan(SESI, e.label, e.drive, {"GDRIVE_UPLOAD": "0"}.get)["status"] == "nonaktif"
+    print("  laporan gagal disalin (zip ok) -> peringatan; GDRIVE_UPLOAD=0 -> dilewati")
 
 
 if __name__ == "__main__":

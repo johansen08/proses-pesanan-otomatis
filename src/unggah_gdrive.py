@@ -212,13 +212,57 @@ def _hasil(status: str, pesan: str, tujuan: Path | None = None, peringatan: list
             "peringatan": peringatan or []}
 
 
+def nama_laporan(sesi: str) -> str:
+    """`2026-12-03/1` -> `laporan-sesi-1.txt` (sama dengan laporan_sesi.nama_file())."""
+    return f"laporan-sesi-{pecah_sesi(sesi)[1]}.txt"
+
+
+def salin_laporan(sesi: str, folder_label: Path | None = None, folder_drive: Path | None = None,
+                  env=_env_dari_file, tidur=time.sleep) -> dict:
+    """Salin `laporan-sesi-N.txt` APA ADANYA (bukan di dalam zip) ke folder sesi di Drive, di samping zip, supaya
+    bisa dibaca langsung dari Drive tanpa extract. Selalu menimpa dengan isi terbaru. Tidak pernah melempar error;
+    {"status": "ok" | "sudah" | "tidak-ada" | "nonaktif" | "gagal", "pesan", "tujuan"}."""
+    if not aktif(env):
+        return _hasil("nonaktif", f"upload Drive dimatikan ({ENV_AKTIF}=0)")
+    try:
+        tanggal, nomor = pecah_sesi(sesi)
+        sumber = (folder_label or FOLDER_LABEL) / tanggal / nomor / nama_laporan(sesi)
+        if not sumber.is_file():
+            return _hasil("tidak-ada", f"laporan sesi belum ada: {sumber}")
+        drive = folder_drive or cari_folder_drive(env)
+        if drive is None or not drive.is_dir():
+            raise GDriveError("folder Google Drive tidak ditemukan/tidak ada")
+        tujuan = drive / NAMA_FOLDER_DRIVE / tanggal / nomor / nama_laporan(sesi)
+        if tujuan.is_file() and tujuan.read_bytes() == sumber.read_bytes():
+            return _hasil("sudah", "laporan sesi identik sudah ada di folder Drive", tujuan)
+        salin_utuh(sumber, tujuan, tidur)
+        return _hasil("ok", "laporan sesi disalin ke folder Drive (terbaca tanpa extract)", tujuan)
+    except GDriveError as e:
+        return _hasil("gagal", str(e))
+    except Exception as e:      # noqa: BLE001 - laporan Drive hanya pelengkap, jangan menggagalkan TIPE
+        return _hasil("gagal", f"{type(e).__name__}: {e}")
+
+
 def unggah_sesi(sesi: str, folder_label: Path | None = None, folder_drive: Path | None = None,
                 folder_zip: Path | None = None, file_catatan: Path | None = None,
                 env=_env_dari_file, proses=drive_berjalan, tidur=time.sleep) -> dict:
-    """Zip sesi `sesi` ("YYYY-MM-DD/N") dan salin ke folder Drive. Tidak pernah melempar error; mengembalikan
-    {"status": "ok" | "sudah" | "nonaktif" | "gagal", "pesan", "tujuan", "peringatan": [..]}.
-    "sudah" = zip identik sudah pernah disalin (tidak diulang). "peringatan" berisi hal yang perlu tindakan
-    walau salinan berhasil (mis. Drive for Desktop tidak berjalan)."""
+    """Zip sesi `sesi` ("YYYY-MM-DD/N") dan salin ke folder Drive, DITAMBAH salinan `laporan-sesi-N.txt` polos di
+    sampingnya (selalu dicoba, juga kalau zip gagal, supaya sebab kegagalan terbaca dari Drive). Tidak pernah
+    melempar error; mengembalikan {"status": "ok" | "sudah" | "nonaktif" | "gagal", "pesan", "tujuan",
+    "peringatan": [..], "laporan": {hasil salin_laporan()}}. "peringatan" berisi hal yang perlu tindakan walau
+    salinan berhasil (mis. Drive for Desktop tidak berjalan, laporan gagal disalin)."""
+    hasil = _unggah_zip(sesi, folder_label, folder_drive, folder_zip, file_catatan, env, proses, tidur)
+    if hasil["status"] == "nonaktif":
+        return hasil
+    lap = salin_laporan(sesi, folder_label, folder_drive, env, tidur)
+    hasil["laporan"] = lap
+    if lap["status"] == "gagal" and hasil["status"] != "gagal":       # kalau zip gagal, penyebabnya sama & sudah dilaporkan
+        hasil["peringatan"].append(f"laporan sesi (.txt) gagal disalin ke Drive: {lap['pesan']}")
+    return hasil
+
+
+def _unggah_zip(sesi: str, folder_label, folder_drive, folder_zip, file_catatan, env, proses, tidur) -> dict:
+    """Bagian zip + salin dari unggah_sesi() (lihat di sana)."""
     if not aktif(env):
         return _hasil("nonaktif", f"upload Drive dimatikan ({ENV_AKTIF}=0)")
     folder_zip = folder_zip or FOLDER_ZIP
@@ -318,6 +362,8 @@ def main(argv: list[str] | None = None) -> int:
     for s in sesi:
         h = unggah_sesi(s)
         print(f"[{h['status'].upper()}] {s}: {h['pesan']}" + (f" -> {h['tujuan']}" if h["tujuan"] else ""))
+        if h.get("laporan"):
+            print(f"   laporan: [{h['laporan']['status'].upper()}] {h['laporan']['pesan']}")
         for p in h["peringatan"]:
             print(f"   PERINGATAN: {p}")
         gagal += h["status"] == "gagal"

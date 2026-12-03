@@ -120,12 +120,17 @@ def _unggah_gdrive(judul: str, awal: float, gagal: list[str], wajib: dict | None
     sesi = os.environ.get("LABEL_SESI_DIR")
     hasil = unggah_gdrive.unggah_sesi(sesi)
     print(f"Google Drive: [{hasil['status'].upper()}] {hasil['pesan']}")
+    if hasil.get("laporan"):
+        print(f"Google Drive laporan: [{hasil['laporan']['status'].upper()}] {hasil['laporan']['pesan']}")
     for p in hasil["peringatan"]:
         print(f"  PERINGATAN: {p}")
     tambahan = laporan_sesi.butir_gdrive(hasil, sesi)
     if tambahan:
         laporan_sesi.tulis(judul, awal, langkah_gagal=gagal, wajib=wajib, butir_tambahan=tambahan,
                            cetak=lambda *a: None)
+        # laporan berubah (butir Drive) -> perbarui juga salinan polos di Drive supaya yang terbaca di sana lengkap
+        ulang = unggah_gdrive.salin_laporan(sesi)
+        print(f"Google Drive laporan (diperbarui): [{ulang['status'].upper()}] {ulang['pesan']}")
 
 
 if __name__ == "__main__":
