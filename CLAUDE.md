@@ -281,6 +281,12 @@ project secara umum, root tidak boleh berisi file `.py`):
   (`proses_label.resi_susulan()`), dan yang kini punya resi diunduh ke `label-pengiriman/<hari ini>/SUSULAN/PICK-..._SUSULAN_*.pdf`
   (dicatat di `logs/resi_susulan.jsonl` agar tidak dobel). Tanpa `--jalankan` hanya membaca. `minta_resi()` kini mencatat alasan
   `channel_status/marketplace_status` pesanan yang tak kunjung dapat resi ke log.
+  **Resi susulan memperbarui Excel** (hanya `--jalankan`; `main._perbarui_excel_resi_susulan()` -> `rekap_master_excel.perbarui_resi_susulan()`): baris
+  picklist itu dicari di `PICKLIST.xlsx` folder sesi (`N`/`N-PEMULIHAN`) `--hari`+1 hari terakhir (terbaru dulu), TIDAK menambah baris: kolom N (Resi
+  Keluar) += pesanan yang labelnya terunduh (maks Total Pesanan), kolom U mencoret pesanan yang kini beres (ada resi/batal; catatan tim tetap), warna: masih
+  ada pesanan tanpa resi & tadinya kuning penuh = TETAP kuning penuh; sesuai = kuning hilang. Baris GAGAL/TERHENTI (N kosong) dibiarkan (pakai `--lanjut`);
+  baris tidak ketemu = hanya log + metrik `excel/resi_susulan_tidak_ketemu`. Nomor pesanan dikenali sebagai daftar bila memuat angka (`POLA_NO_PESANAN`).
+  Tes: `tests/test_rekap_master_excel.py` (5 skenario), `tests/test_alur_gagal_ulang.py` (end-to-end lewat `main.resi_susulan`).
 - `src/pulihkan_sesi.py` — **pemulihan satu sesi** (`main.py --pulihkan-sesi YYYY-MM-DD/N [--jalankan]`):
   TIDAK membuat picklist baru; untuk semua picklist yang sudah dibuat di sesi itu (daftar dari `logs/picklist_terhenti.jsonl`
   per `sesi` + nama PDF di folder sesi + `PICKLIST.xlsx` sesi — Excel menangkap picklist tanpa PDF/jurnal, mis. spesial yang resinya 0: insiden 2026-10-20, 93 dari 103 terdeteksi;

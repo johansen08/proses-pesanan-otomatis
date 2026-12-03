@@ -48,6 +48,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 import metrik
+import nama_sesi
 import operator_aktif
 import peringatan_gagal
 
@@ -219,6 +220,88 @@ def selesai() -> None:
                             buku.file, ", ".join(f"PICK-{n} ({c} baris)" for n, c in sorted(ganda.items())))
                 metrik.catat("excel", "nomor_ganda", None, ok=False, sesi=str(buku.file.parent),
                              nomor={str(n): c for n, c in ganda.items()})
+
+
+# ============================================================== resi susulan
+def _cari_di_sesi(akar_label: Path, nomor: int, hari: int, sekarang: datetime | None = None):
+    """(buku, baris) PICKLIST.xlsx yang memuat picklist `nomor`: folder sesi (`N` / `N-PEMULIHAN`) hari ini s.d.
+    `hari` hari ke belakang, tanggal terbaru dulu dan sesi terbesar dulu. None kalau tidak ketemu."""
+    from datetime import timedelta
+
+    sekarang = sekarang or datetime.now()
+    for mundur in range(max(hari, 1) + 1):
+        folder_tgl = Path(akar_label) / (sekarang - timedelta(days=mundur)).strftime("%Y-%m-%d")
+        if not folder_tgl.is_dir():
+            continue
+        sesi = [p for p in folder_tgl.iterdir()
+                if p.is_dir() and nama_sesi.urutan_sesi(p.name) is not None and (p / NAMA_FILE).is_file()]
+        for folder in sorted(sesi, key=lambda p: nama_sesi.urutan_sesi(p.name), reverse=True):
+            buku = _buka(folder)
+            if buku is not None and (r := _cari_baris(buku, nomor)) is not None:
+                return buku, r
+    return None
+
+
+def perbarui_resi_susulan(akar_label: Path, picklist_no: str, ada: list[str], batal: list[str],
+                          masih_kosong: list[str], hari: int = 3, sekarang: datetime | None = None) -> dict | None:
+    """Resi susulan (`main.py --resi-susulan --jalankan`): perbarui baris picklist `picklist_no` di PICKLIST.xlsx sesi
+    asalnya (dicari lewat _cari_di_sesi()) - TIDAK menambah baris. `ada` = pesanan yang kini punya resi DAN labelnya
+    sudah diunduh (menambah kolom N / Resi Keluar, maks sebesar Total Pesanan); `batal` = pesanan yang ternyata
+    dibatalkan; `masih_kosong` = yang masih tanpa resi. Kolom U: nomor pesanan yang sudah beres (ada/batal) dicoret dari
+    daftar "tanpa resi"; catatan lain tim tetap. Warna: masih ada pesanan tanpa resi -> baris yang tadinya kuning penuh
+    TETAP kuning penuh; sudah sesuai -> kuning dihapus (sel O tetap kuning kalau MINUS > 0 karena pesanan batal).
+    Baris yang belum pernah selesai diproses (kolom N kosong = GAGAL/TERHENTI) dibiarkan: perbarui lewat --lanjut.
+    Mengembalikan ringkasan (sesi, baris, resi/warna sebelum-sesudah) atau None kalau baris tidak ditemukan."""
+    nomor = _angka_picklist(picklist_no)
+    if nomor is None:
+        return None
+    mulai = time.monotonic()
+    try:
+        with _lock:
+            lokasi = _cari_di_sesi(akar_label, nomor, hari, sekarang)
+            if lokasi is None:
+                log.info("  Excel: baris %s tidak ditemukan di PICKLIST.xlsx %d hari terakhir (tidak diperbarui)",
+                         picklist_no, hari)
+                metrik.catat("excel", "resi_susulan_tidak_ketemu", time.monotonic() - mulai, ok=False,
+                             picklist=picklist_no)
+                return None
+            buku, r = lokasi
+            ws = buku.ws
+            n_lama, total = ws.cell(r, KOLOM_N_PRINT).value, ws.cell(r, KOLOM_M_LOLOS).value
+            if not isinstance(n_lama, (int, float)):
+                log.info("  Excel: baris %s di %s belum selesai diproses (GAGAL/TERHENTI) - tidak diubah oleh resi "
+                         "susulan; selesaikan dulu lewat --lanjut", picklist_no, buku.file.parent.name)
+                return {"status": "dilewati", "sesi": buku.file.parent.name, "baris": r}
+            sebelum, penuh_sebelum = _warna_baris(ws, r), _kuning_penuh(ws, r)
+            baru = n_lama + len(ada)
+            if isinstance(total, (int, float)):
+                baru = min(baru, total)
+            ws.cell(r, KOLOM_N_PRINT).value = baru
+            bagian = [x for x in str(ws.cell(r, KOLOM_U_CATATAN).value or "").split(" | ") if x]
+            daftar_lama = [n.strip() for x in bagian if _daftar_pesanan(x) for n in x.split(",") if n.strip()]
+            beres = set(ada) | set(batal)
+            sisa = [n for n in daftar_lama if n not in beres] if daftar_lama else list(masih_kosong)
+            lain = [x for x in bagian if not _daftar_pesanan(x)]
+            ws.cell(r, KOLOM_U_CATATAN).value = " | ".join(lain + ([", ".join(sisa)] if sisa else [])) or None
+            for c in range(KOLOM_FILL_AWAL, KOLOM_FILL_AKHIR + 1):
+                ws.cell(r, c).fill = copy.copy(buku.isian[c - 1])
+            _warnai(ws, r, False, tetap_penuh=penuh_sebelum and bool(sisa))
+            sesudah = _warna_baris(ws, r)
+            buku.kotor = True
+            tersimpan = _simpan(buku)
+            ringkas = {"status": "diperbarui", "sesi": buku.file.parent.name, "baris": r, "resi_sebelum": n_lama,
+                       "resi_sesudah": baru, "sisa_tanpa_resi": sisa, "warna_sebelum": sebelum,
+                       "warna_sesudah": sesudah, "tersimpan": tersimpan}
+            log.info("  Excel %s: %s resi susulan baris %d (resi %s -> %s, tanpa resi tersisa %d, warna %s -> %s, %s)",
+                     buku.file.parent.name, picklist_no, r, n_lama, baru, len(sisa), sebelum, sesudah,
+                     "tersimpan" if tersimpan else "BELUM tersimpan")
+            metrik.catat("excel", "resi_susulan", time.monotonic() - mulai, ok=tersimpan, picklist=picklist_no,
+                         **{k: v for k, v in ringkas.items() if k != "status"})
+            return ringkas
+    except Exception as e:     # noqa: BLE001 - label susulan sudah terunduh; Excel tidak boleh menggagalkannya
+        log.warning("  Gagal memperbarui Excel resi susulan %s: %s", picklist_no, e)
+        metrik.catat("excel", "resi_susulan", time.monotonic() - mulai, ok=False, galat=e, picklist=picklist_no)
+        return None
 
 
 # ============================================================== scan IRESIS

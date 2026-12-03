@@ -30,10 +30,21 @@ class JubelioRequestCancel(JubelioPalsu):
     """Pesanan di `tanpa_resi_ids` tidak kunjung dapat resi (request cancel yang belum diproses)."""
     tanpa_resi_ids: set = set()
 
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        # nomor pesanan asli selalu memuat angka (SP-1A, TP-22, ...); POLA_NO_PESANAN di rekap_master_excel memakainya
+        # untuk membedakan daftar pesanan dari catatan tim -> nama tiruan "TT-A" diberi angka (jadi "TT-A1")
+        for o in self.orders:
+            o["salesorder_no"] += "1"
+        self.resi = [n + "1" for n in RESI]
+
     def post(self, url, json=None, headers=None, timeout=None, cookies=None):
         r = super().post(url, json=json, headers=headers, timeout=timeout, cookies=cookies)
         if urlsplit(url).path.endswith("shipments/orders/"):
+            nomor = {o["salesorder_id"]: o["salesorder_no"] for o in self.orders}
             for baris in r._data:
+                # di Jubelio asli nomor pesanan di semua endpoint SAMA (tiruan dasar memakai "SO<id>" di endpoint resi)
+                baris["salesorder_no"] = nomor.get(baris["salesorder_id"], baris["salesorder_no"])
                 if baris["salesorder_id"] in self.tanpa_resi_ids:
                     baris["tracking_no"] = ""
         return r
@@ -110,7 +121,7 @@ def _gagal_sekali(nama_fungsi: str, pesan: str):
 
 def _proses_pertama(e: Lingkungan, j: JubelioPalsu) -> dict:
     k = pl.Klien("TKN", sesi=j, tidur=lambda s: None)
-    hasil = pl.proses(k, {SKU: RESI}, e.sesi, e.riwayat, {SKU: "1B-B2-2"})
+    hasil = pl.proses(k, {SKU: getattr(j, "resi", RESI)}, e.sesi, e.riwayat, {SKU: "1B-B2-2"})
     assert len(hasil) == 1 and hasil[0]["No Picklist"] == NO_PICKLIST, hasil
     return hasil[0]
 
@@ -191,11 +202,11 @@ def uji_diulang_berhasil_tapi_request_cancel_tetap_kuning_lalu_hilang_saat_sesua
         pl.rekap_master_excel._buku.clear()
         k = pl.Klien("TKN", sesi=j, tidur=lambda s: None)
         satu = pl.lanjutkan(k, NO_PICKLIST, e.sesi, e.riwayat)
-        assert satu["Resi Keluar"] == 3 and satu["Tanpa Resi"] == ["SO9068214"], satu
+        assert satu["Resi Keluar"] == 3 and satu["Tanpa Resi"] == ["TT-A1"], satu
         ws, nomor = e.excel()
         assert nomor == [154839], "tetap satu baris"
         assert _kuning_penuh(ws, 6), "masih ada request cancel -> TETAP kuning"
-        assert (ws["N6"].value, ws["U6"].value) == (3, "SO9068214"), (ws["N6"].value, ws["U6"].value)
+        assert (ws["N6"].value, ws["U6"].value) == (3, "TT-A1"), (ws["N6"].value, ws["U6"].value)
         picklist_ctx = e.metrik("picklist", "langkah_3_6")[-1]["ctx"]
         assert picklist_ctx["tanpa_resi"] == 1 and picklist_ctx["resi_keluar"] == 3, picklist_ctx
 
@@ -239,6 +250,76 @@ def uji_gagal_berulang_di_fase_berbeda_selalu_satu_baris():
         gagal_di = [m["ctx"]["gagal_di"] for m in e.metrik("picklist", "langkah_3_6") if not m["ok"]]
         assert gagal_di == ["picking", "resi", "pdf"], gagal_di
     print("  gagal di picking, lalu resi, lalu PDF, baru berhasil: 1 baris sepanjang waktu, metrik mencatat tiap gagalnya")
+
+
+# ------------------------------------------------------------------ resi susulan (main.resi_susulan) memperbarui Excel
+def uji_resi_susulan_memperbarui_baris_excel_end_to_end():
+    from datetime import datetime
+    from types import SimpleNamespace
+
+    import main as m
+    import peringatan_resi
+
+    j = JubelioRequestCancel(_html_label())
+    j.panggil_resi = 2
+    with Lingkungan() as e:
+        akar = e.sesi.parent / "akar"
+        e.sesi = akar / datetime.now().strftime("%Y-%m-%d") / "1"
+        e.sesi.mkdir(parents=True)
+        e.logs.mkdir(exist_ok=True)
+        peringatan_resi.atur_folder(e.logs)
+        peringatan_resi._sesi.clear()
+        asli_klien = pl.Klien
+        try:
+            with _gagal_sekali("unduh_label", "timeout unduh PDF"):
+                _proses_pertama(e, j)
+            j.tanpa_resi_ids = {9068214}                                  # request cancel masih berjalan
+            pl.rekap_master_excel._buku.clear()
+            pl.lanjutkan(pl.Klien("TKN", sesi=j, tidur=lambda s: None), NO_PICKLIST, e.sesi, e.riwayat)
+            ws, nomor = e.excel()
+            assert nomor == [154839] and _kuning_penuh(ws, 6) and (ws["N6"].value, ws["U6"].value) == (3, "TT-A1")
+            xlsx = (e.sesi / "PICKLIST.xlsx").read_bytes()
+
+            patches = (mock.patch.object(m, "FOLDER_LABEL", akar), mock.patch.object(m, "FOLDER_LOG", e.logs),
+                       mock.patch.object(m, "login", return_value="TKN"),
+                       mock.patch.object(pl, "Klien", lambda tok: asli_klien(tok, sesi=j, tidur=lambda s: None)))
+            for pt in patches:
+                pt.start()
+            try:
+                # --- MODE UJI: tidak boleh mengubah Excel & tidak mencatat jurnal susulan
+                pl.rekap_master_excel._buku.clear()
+                assert m.resi_susulan(pl.log, SimpleNamespace(hari=2, jalankan=False)) == 0
+                assert (e.sesi / "PICKLIST.xlsx").read_bytes() == xlsx, "mode uji TIDAK boleh menyentuh Excel"
+                assert not (e.logs / "resi_susulan.jsonl").exists()
+
+                # --- SUNGGUHAN, request cancel sudah selesai (resi keluar)
+                j.tanpa_resi_ids = set()
+                j.panggil_resi = 2
+                pl.rekap_master_excel._buku.clear()
+                assert m.resi_susulan(pl.log, SimpleNamespace(hari=2, jalankan=True)) == 0
+                pl.rekap_master_excel.selesai()
+                ws, nomor = e.excel()
+                assert nomor == [154839], "tetap satu baris"
+                assert _tanpa_kuning(ws, 6), ("sesuai -> kuning hilang", ws["N6"].value, ws["U6"].value, [x for x in e.pesan_log if "usulan" in x or "Excel" in x][-6:])
+                assert (ws["M6"].value, ws["N6"].value, ws["U6"].value) == (4, 4, None)
+                assert list((akar / datetime.now().strftime("%Y-%m-%d") / "SUSULAN").glob("PICK-000154839_SUSULAN_*.pdf"))
+                ex = [x for x in e.metrik("excel") if x["nama"] == "resi_susulan"]
+                assert len(ex) == 1 and ex[0]["ctx"]["resi_sebelum"] == 3 and ex[0]["ctx"]["resi_sesudah"] == 4, ex
+                assert ex[0]["ctx"]["warna_sebelum"] == "penuh" and ex[0]["ctx"]["warna_sesudah"] == "tidak"
+                assert any("Excel" in x and "resi susulan baris 6" in x for x in e.pesan_log), e.pesan_log
+
+                # --- dijalankan lagi: pesanan sudah dicatat -> tidak ada yang berubah
+                setelah = (e.sesi / "PICKLIST.xlsx").read_bytes()
+                pl.rekap_master_excel._buku.clear()
+                assert m.resi_susulan(pl.log, SimpleNamespace(hari=2, jalankan=True)) == 0
+                assert (e.sesi / "PICKLIST.xlsx").read_bytes() == setelah, "susulan kedua tidak mengubah Excel"
+            finally:
+                for pt in patches:
+                    pt.stop()
+        finally:
+            peringatan_resi._file_peringatan = None
+            peringatan_resi._sesi.clear()
+    print("  resi susulan end-to-end: mode uji tak menyentuh Excel; sungguhan memperbarui baris sama & kuning hilang; ulang = tetap")
 
 
 def uji_semua_skenario_tidak_menyentuh_jubelio_selain_tiruan():

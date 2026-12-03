@@ -2905,9 +2905,11 @@ def resi_susulan(k: Klien, target: dict[str, list[str]], folder_tujuan: Path,
     Mode uji (`jalankan` False): hanya membaca status tiap pesanan (GET), tidak meminta resi
     & tidak mengunduh. Mode sungguhan: minta resi sekali lagi (tunggu singkat) lalu unduh
     label HANYA pesanan yang kini punya resi ke `folder_tujuan/<picklist>_SUSULAN_...pdf`.
-    Mengembalikan {"label": [{picklist, pesanan, file}], "masih_kosong": [...], "batal": [...]}."""
+    Mengembalikan {"label": [{picklist, pesanan, file}], "masih_kosong": [...], "batal": [...],
+    "per_picklist": {picklist: {"masih_kosong": [...], "batal": [...]}}} - `per_picklist` dipakai main.resi_susulan()
+    untuk memperbarui baris PICKLIST.xlsx tiap picklist (rekap_master_excel.perbarui_resi_susulan())."""
     sudah = sudah or set()
-    hasil = {"label": [], "masih_kosong": [], "batal": []}
+    hasil = {"label": [], "masih_kosong": [], "batal": [], "per_picklist": {}}
     for picklist_no, nomor in target.items():
         nomor = [n for n in nomor if n not in sudah]
         if not nomor:
@@ -2930,9 +2932,11 @@ def resi_susulan(k: Klien, target: dict[str, list[str]], folder_tujuan: Path,
                              "tracking_no": d.get("tracking_no"), "internal_status": d.get("internal_status"),
                              "wms_status": d.get("wms_status"), "channel_status": d.get("channel_status")})
         ada = [r for r in rows if _ada_resi(r)]
-        hasil["batal"] += [str(r.get("salesorder_no")) for r in rows if not _ada_resi(r) and _batal(r)]
-        hasil["masih_kosong"] += [str(r.get("salesorder_no")) for r in rows
-                                  if not _ada_resi(r) and not _batal(r)]
+        batal_ini = [str(r.get("salesorder_no")) for r in rows if not _ada_resi(r) and _batal(r)]
+        kosong_ini = [str(r.get("salesorder_no")) for r in rows if not _ada_resi(r) and not _batal(r)]
+        hasil["batal"] += batal_ini
+        hasil["masih_kosong"] += kosong_ini
+        hasil["per_picklist"][picklist_no] = {"masih_kosong": kosong_ini, "batal": batal_ini}
         log.info("  %s: %d dari %d pesanan sudah punya resi%s", picklist_no, len(ada), len(ids),
                  "" if jalankan else " (mode uji, label tidak diunduh)")
         if not (ada and jalankan):

@@ -580,6 +580,133 @@ def uji_catat_ke_excel_menulis_metrik_dan_log_perubahan_warna():
     print("  metrik excel: aksi tambah/perbarui, warna sebelum->sesudah, baris, durasi tercatat")
 
 
+# ====================================================== resi susulan: perbarui baris Excel sesi asal
+def _akar_dengan_picklist(tmp: str, no: int, sesi: str = "1", hari_lalu: int = 0, **sukses) -> tuple[Path, Path]:
+    """akar/<tanggal>/<sesi>/PICKLIST.xlsx berisi picklist `no` (gagal dulu, lalu berhasil dengan request cancel)."""
+    from datetime import timedelta
+
+    akar = Path(tmp) / "label-pengiriman"
+    folder = akar / (datetime.now() - timedelta(days=hari_lalu)).strftime("%Y-%m-%d") / sesi
+    folder.mkdir(parents=True)
+    _reset()
+    rme.catat(folder, _terhenti(no))
+    _reset()
+    rme.catat(folder, _sukses(no, **{"Resi Keluar": 8, "Tanpa Resi": ["SO-1", "SO-2"], **sukses}), perbarui=True)
+    _reset()
+    return akar, folder
+
+
+def uji_resi_susulan_bertahap_kuning_tetap_lalu_hilang_satu_baris():
+    with tempfile.TemporaryDirectory() as tmp:
+        akar, folder = _akar_dengan_picklist(tmp, 159401)
+        ws = _muat(folder)[1]
+        assert len(_kuning_baris(ws, 6)) == 20 and (ws["N6"].value, ws["U6"].value) == (8, "SO-1, SO-2")
+        # susulan #1: SO-1 sudah punya resi & labelnya terunduh, SO-2 masih request cancel
+        r = rme.perbarui_resi_susulan(akar, "PICK-000159401", ["SO-1"], [], ["SO-2"])
+        _reset()
+        ws = _muat(folder)[1]
+        assert r["status"] == "diperbarui" and (r["resi_sebelum"], r["resi_sesudah"]) == (8, 9), r
+        assert (ws["N6"].value, ws["U6"].value) == (9, "SO-2")
+        assert len(_kuning_baris(ws, 6)) == 20, "masih ada request cancel -> TETAP kuning penuh"
+        # susulan #2: SO-2 juga sudah dapat resi -> sesuai
+        rme.perbarui_resi_susulan(akar, "PICK-000159401", ["SO-2"], [], [])
+        _reset()
+        ws = _muat(folder)[1]
+        assert (ws["M6"].value, ws["N6"].value, ws["U6"].value) == (10, 10, None)
+        assert _kuning_baris(ws, 6) == [], "sudah sesuai -> warna dihapus"
+        assert _nomor_di_kolom_l(ws) == [159401], "tidak menambah baris"
+    print("  resi susulan bertahap: Resi Keluar bertambah, daftar tanpa resi dicoret, kuning tetap lalu hilang, 1 baris")
+
+
+def uji_resi_susulan_pesanan_batal_dicoret_dan_catatan_tim_tetap():
+    with tempfile.TemporaryDirectory() as tmp:
+        akar, folder = _akar_dengan_picklist(tmp, 159501)
+        wb, ws = _muat(folder)
+        ws["U6"] = "dicek ADMIN | SO-1, SO-2"                      # tim menambah catatan sendiri
+        wb.save(folder / rme.NAMA_FILE)
+        _reset()
+        rme.perbarui_resi_susulan(akar, "PICK-000159501", ["SO-1"], ["SO-2"], [])    # SO-2 ternyata dibatalkan
+        _reset()
+        ws = _muat(folder)[1]
+        assert ws["U6"].value == "dicek ADMIN" and ws["N6"].value == 9
+        assert _kuning_baris(ws, 6) == [15], "tidak ada yang tertunda: kuning penuh hilang; sel MINUS (10-9) tetap menandai"
+    print("  resi susulan: pesanan batal dicoret dari daftar, catatan tim dipertahankan, hanya sel MINUS yang kuning")
+
+
+def uji_resi_susulan_tidak_melebihi_total_dan_baris_gagal_dibiarkan():
+    with tempfile.TemporaryDirectory() as tmp:
+        akar, folder = _akar_dengan_picklist(tmp, 159601, **{"Resi Keluar": 9, "Tanpa Resi": ["SO-1"]})
+        rme.perbarui_resi_susulan(akar, "PICK-000159601", ["SO-1", "SO-X", "SO-Y"], [], [])    # data berlebih
+        _reset()
+        assert _muat(folder)[1]["N6"].value == 10, "dibatasi sebesar Total Pesanan"
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp) / "label-pengiriman" / datetime.now().strftime("%Y-%m-%d") / "1"
+        folder.mkdir(parents=True)
+        _reset()
+        rme.catat(folder, _terhenti(159602))                       # gagal & belum pernah selesai (N kosong)
+        _reset()
+        sebelum = (folder / rme.NAMA_FILE).read_bytes()
+        r = rme.perbarui_resi_susulan(folder.parent.parent, "PICK-000159602", ["SO-1"], [], [])
+        assert r["status"] == "dilewati"
+        _reset()
+        ws = _muat(folder)[1]
+        assert ws["N6"].value is None and len(_kuning_baris(ws, 6)) == 20, "baris gagal TIDAK diubah resi susulan"
+    print("  resi susulan: Resi Keluar maks = Total Pesanan; baris GAGAL/TERHENTI dibiarkan (selesaikan lewat --lanjut)")
+
+
+def uji_resi_susulan_mencari_sesi_dan_tanggal_dan_tidak_ketemu_aman():
+    with tempfile.TemporaryDirectory() as tmp:
+        akar, folder = _akar_dengan_picklist(tmp, 159701, sesi="3-PEMULIHAN", hari_lalu=1)
+        sebelum = (folder / rme.NAMA_FILE).read_bytes()
+        assert rme.perbarui_resi_susulan(akar, "PICK-000159999", ["X"], [], []) is None      # nomor tidak ada
+        _reset()
+        assert rme.perbarui_resi_susulan(akar, "PICK-000159701", ["SO-1"], [], ["SO-2"], hari=0)["sesi"] == "3-PEMULIHAN"
+        _reset()
+        assert _muat(folder)[1]["N6"].value == 9, "ditemukan di sesi pemulihan kemarin"
+    with tempfile.TemporaryDirectory() as tmp:
+        akar, folder = _akar_dengan_picklist(tmp, 159702, hari_lalu=5)
+        sebelum = (folder / rme.NAMA_FILE).read_bytes()
+        assert rme.perbarui_resi_susulan(akar, "PICK-000159702", ["SO-1"], [], [], hari=2) is None
+        assert (folder / rme.NAMA_FILE).read_bytes() == sebelum, "tidak ketemu = file tidak disentuh"
+        assert rme.perbarui_resi_susulan(akar, "bukan-nomor", [], [], []) is None
+        assert rme.perbarui_resi_susulan(Path(tmp) / "tidak-ada", "PICK-000159702", [], [], []) is None
+    print("  resi susulan: sesi pemulihan & kemarin ditemukan; picklist lama/tidak ada = None tanpa menyentuh file")
+
+
+def uji_resi_susulan_menulis_log_dan_metrik():
+    import logging
+
+    import metrik
+
+    pesan = []
+
+    class Tangkap(logging.Handler):
+        def emit(self, rec):
+            pesan.append(rec.getMessage())
+    h = Tangkap(level=logging.INFO)
+    with tempfile.TemporaryDirectory() as tmp:
+        akar, folder = _akar_dengan_picklist(tmp, 159801)
+        metrik.atur_folder(Path(tmp) / "logs")
+        rme.log.addHandler(h)
+        lama = rme.log.level
+        rme.log.setLevel(logging.INFO)
+        try:
+            rme.perbarui_resi_susulan(akar, "PICK-000159801", ["SO-1", "SO-2"], [], [])
+            rme.perbarui_resi_susulan(akar, "PICK-000150000", ["X"], [], [])
+            kejadian = metrik.baca(jenis="excel")
+        finally:
+            rme.log.removeHandler(h)
+            rme.log.setLevel(lama)
+            metrik.atur_folder(None)
+    assert any("resi susulan baris 6" in m and "resi 8 -> 10" in m and "warna penuh -> tidak" in m for m in pesan), pesan
+    assert any("tidak ditemukan" in m for m in pesan), pesan
+    nama = [k["nama"] for k in kejadian if k["nama"].startswith("resi_susulan")]
+    assert nama == ["resi_susulan", "resi_susulan_tidak_ketemu"], nama
+    ok = [k for k in kejadian if k["nama"] == "resi_susulan"][0]
+    assert ok["ok"] and ok["ctx"]["resi_sesudah"] == 10 and ok["ctx"]["warna_sebelum"] == "penuh"
+    print("  resi susulan: log (resi & warna sebelum->sesudah) dan metrik (diperbarui / tidak ketemu) tercatat")
+
+
 if __name__ == "__main__":
     for nama, f in list(globals().items()):
         if nama.startswith("uji_"):

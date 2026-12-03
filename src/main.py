@@ -1215,12 +1215,25 @@ def resi_susulan(log: logging.Logger, args) -> int:
         if args.jalankan and b["file"]:
             jurnal_peringatan.tambah_baris(jurnal, {"pesanan": b["pesanan"], "picklist": b["picklist"],
                                                     "file": b["file"], "waktu": datetime.now().isoformat()})
+    if args.jalankan:
+        _perbarui_excel_resi_susulan(log, hasil, args.hari)
     log.info("SELESAI resi susulan: %d sudah punya resi%s, %d masih kosong, %d batal",
              len(hasil["label"]), "" if args.jalankan else " (mode uji; tambahkan --jalankan untuk unduh)",
              len(hasil["masih_kosong"]), len(hasil["batal"]))
     if hasil["masih_kosong"]:
         log.warning("Masih tanpa resi: %s", ", ".join(hasil["masih_kosong"]))
     return 0
+
+
+def _perbarui_excel_resi_susulan(log: logging.Logger, hasil: dict, hari: int) -> None:
+    """Sesudah label susulan SUNGGUHAN terunduh: perbarui baris tiap picklist di PICKLIST.xlsx sesi asalnya
+    (Resi Keluar bertambah, daftar tanpa resi dicoret, warna kuning dihapus kalau sudah sesuai) - lihat
+    rekap_master_excel.perbarui_resi_susulan(). Mode uji TIDAK memanggil ini."""
+    for picklist, info in hasil.get("per_picklist", {}).items():
+        ada = [b["pesanan"] for b in hasil["label"] if b["picklist"] == picklist and b["file"]]
+        if not ada and not info["batal"]:
+            continue
+        rekap_master_excel.perbarui_resi_susulan(FOLDER_LABEL, picklist, ada, info["batal"], info["masih_kosong"], hari)
 
 
 def pulihkan_sesi_cli(log: logging.Logger, args) -> int:
