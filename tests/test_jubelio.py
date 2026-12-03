@@ -10,6 +10,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 import jubelio as jb  # noqa: E402
+import jaringan  # noqa: E402
+
+# tes TIDAK boleh menyentuh jaringan sungguhan: anggap koneksi selalu hidup
+jaringan.probe_bawaan = lambda targets=None: True
 
 
 class Resp:
@@ -425,7 +429,10 @@ def uji_retry_timeout_lalu_berhasil():
 
     r = jb._kirim_dengan_retry429(fn, tidur=jeda.append)
     assert r.status_code == 200 and len(panggilan) == 3
-    assert jeda == [jb.JEDA_COBA_KONEKSI_S, jb.JEDA_COBA_KONEKSI_S * 2], jeda
+    # backoff: jeda awal digandakan tiap percobaan (+ jitter 0-20%)
+    assert len(jeda) == 2, jeda
+    for j, dasar in zip(jeda, (jb.JEDA_COBA_KONEKSI_S, jb.JEDA_COBA_KONEKSI_S * 2)):
+        assert dasar <= j <= dasar * 1.21, (jeda, dasar)
     print("  retry: 2x ReadTimeout lalu sukses -> diulang dengan jeda bertambah")
 
 

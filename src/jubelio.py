@@ -37,6 +37,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import requests
 
+import jaringan
 import peringatan_gagal
 
 log = logging.getLogger("sku-spesial")
@@ -67,8 +68,8 @@ JEDA_COBA_429_S = 15
 # Read timeout 60 detik saat ambil daftar pesanan (200/halaman, 2000+ pesanan saat ramai, kejadian
 # 10-10-2026 08:35 di "SPX HEMAT SPESIAL": gagal total tanpa percobaan ulang) - sekarang diulang
 # MAKS_COBA_KONEKSI kali dengan jeda bertambah; read timeout daftar pesanan juga dilonggarkan.
-MAKS_COBA_KONEKSI = 3
-JEDA_COBA_KONEKSI_S = 5
+MAKS_COBA_KONEKSI = jaringan.MAKS_COBA          # lihat jaringan.py: maks percobaan + batas tunggu total 120 dtk
+JEDA_COBA_KONEKSI_S = 5                         # jeda awal (digandakan tiap percobaan, maks jaringan.JEDA_MAKS_S)
 TIMEOUT_DAFTAR_PESANAN_S = 120
 
 USER_AGENT = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -121,20 +122,14 @@ def _jeda_retry_after(r: requests.Response, bawaan: float) -> float:
 
 def _kirim_dengan_retry429(fn, *a, tidur=time.sleep, **kw) -> requests.Response:
     """Panggil `fn` (requests.get/post), ulangi kalau Jubelio membalas HTTP 429 - lihat
-    MAKS_COBA_429 - atau koneksi putus/timeout - lihat MAKS_COBA_KONEKSI. Timeout & 429
-    berbagi satu jatah percobaan (MAKS_COBA_429)."""
+    MAKS_COBA_429 - atau koneksi putus/timeout (lihat jaringan.kirim_tahan_putus: tunggu sampai
+    120 detik, menunggu koneksi pulih). Semua pemanggil di modul ini hanya MEMBACA / login, jadi
+    aman diulang (`idempoten=True`)."""
     r = None
     for coba in range(1, MAKS_COBA_429 + 1):
-        try:
-            r = fn(*a, **kw)
-        except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as e:
-            if coba == MAKS_COBA_KONEKSI:
-                raise
-            jeda = JEDA_COBA_KONEKSI_S * coba
-            log.warning("Koneksi ke Jubelio putus/timeout (percobaan %d/%d): %s -> ulangi %d "
-                        "detik lagi", coba, MAKS_COBA_KONEKSI, e, jeda)
-            tidur(jeda)
-            continue
+        r = jaringan.kirim_tahan_putus(lambda: fn(*a, **kw), idempoten=True, nama="Jubelio",
+                                       tidur=tidur, jeda_awal=JEDA_COBA_KONEKSI_S,
+                                       maks_coba=MAKS_COBA_KONEKSI)
         if r.status_code != 429 or coba == MAKS_COBA_429:
             return r
         tidur(_jeda_retry_after(r, JEDA_COBA_429_S * coba))

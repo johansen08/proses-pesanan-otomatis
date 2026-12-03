@@ -98,6 +98,7 @@ from zoneinfo import ZoneInfo
 
 import requests
 
+import jaringan
 import jubelio
 import peringatan_gagal
 import peringatan_picklist
@@ -307,8 +308,10 @@ JEDA_COBA_LABEL_S = 5
 # picklist (operator harus --lanjut manual). Dipasang di Klien._kirim(), dipakai semua
 # request keluar (get/post/report_get/report_post) - jadi retry-nya tepat di titik
 # request yang gagal, bukan mengulang dari awal langkah 3-6.
-MAKS_COBA_KONEKSI = 3
-JEDA_COBA_KONEKSI_S = 5
+# Sejak 2026-12 jumlah percobaan & jeda dipegang jaringan.py (backoff bertahap, tunggu koneksi pulih,
+# batas total 120 dtk); request yang MENGUBAH data hanya diulang kalau pasti belum terkirim.
+MAKS_COBA_KONEKSI = jaringan.MAKS_COBA
+JEDA_COBA_KONEKSI_S = jaringan.JEDA_AWAL_S
 # HTTP 502/503/504 dari report-prod (mis. "Halaman label gagal dibuka (HTTP 504)" saat server
 # report Jubelio kelebihan beban, insiden 2026-10-06) - diulang dengan jatah MAKS_COBA_KONEKSI
 # yang sama. HANYA untuk report_get()/report_post(): request report-prod cuma membuat objek
@@ -489,25 +492,38 @@ class Klien:
             kw["cookies"] = {**kw["cookies"], "JB_OMNI_ACCESS_TOKEN": baru}
         return True
 
-    def _kirim(self, fn, *a, ulang_gateway: bool = False, **kw):
+    def _kirim_tahan(self, fn, a, kw, idempoten: bool):
+        """Satu request dengan penanganan koneksi putus (jaringan.kirim_tahan_putus). `idempoten=False`
+        = request mengubah data: hanya diulang kalau pasti belum terkirim, kalau tidak
+        `jaringan.HasilTidakPasti` (periksa status dulu sebelum mengulang)."""
+        return jaringan.kirim_tahan_putus(lambda: fn(*a, **kw), idempoten=idempoten,
+                                          nama="Jubelio", tidur=self.tidur,
+                                          jeda_awal=JEDA_COBA_KONEKSI_S,
+                                          maks_coba=MAKS_COBA_KONEKSI)
+
+    def tunggu_koneksi(self, batas_s: float | None = None) -> bool:
+        """Tunggu sampai koneksi internet pulih (maks `batas_s`, bawaan jaringan.BATAS_TUNGGU_S).
+        Dipakai sebelum memeriksa status request tulis yang hasilnya tidak pasti."""
+        batas_s = jaringan.BATAS_TUNGGU_S if batas_s is None else batas_s
+        mulai = time.monotonic()
+        while not jaringan.probe_bawaan(None):
+            if time.monotonic() - mulai >= batas_s:
+                return False
+            self.tidur(jaringan.JEDA_CEK_KONEKSI_S)
+        return True
+
+    def _kirim(self, fn, *a, ulang_gateway: bool = False, idempoten: bool = True, **kw):
         """Panggil `fn` (sesi.get/sesi.post), ulangi kalau koneksi putus di tengah jalan
-        (mis. ConnectionError/RemoteDisconnected, Timeout) - lihat MAKS_COBA_KONEKSI - atau
+        (ConnectionError/RemoteDisconnected, Timeout) - lihat jaringan.kirim_tahan_putus - atau
         kalau Jubelio membalas HTTP 429 (Too Many Requests) - lihat MAKS_COBA_429.
-        `ulang_gateway`: ulangi juga HTTP 502/503/504 - lihat KODE_GATEWAY_SEMENTARA."""
+        `ulang_gateway`: ulangi juga HTTP 502/503/504 - lihat KODE_GATEWAY_SEMENTARA.
+        `idempoten`: False untuk request yang mengubah data (lihat _kirim_tahan())."""
         for coba in range(1, MAKS_COBA_KONEKSI + 1):
-            try:
-                r = fn(*a, **kw)
-            except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as e:
-                if coba == MAKS_COBA_KONEKSI:
-                    raise
-                log.warning("  Koneksi putus (percobaan %d/%d): %s -> ulangi %d detik lagi",
-                           coba, MAKS_COBA_KONEKSI, e, JEDA_COBA_KONEKSI_S)
-                self.tidur(JEDA_COBA_KONEKSI_S)
-                continue
+            r = self._kirim_tahan(fn, a, kw, idempoten)
             if r.status_code == 401 and self._pulihkan_token(kw):
-                r = fn(*a, **kw)
+                r = self._kirim_tahan(fn, a, kw, idempoten)
             if r.status_code == 429:
-                return self._kirim_ulang_429(fn, a, kw, r)
+                return self._kirim_ulang_429(fn, a, kw, r, idempoten)
             if ulang_gateway and r.status_code in KODE_GATEWAY_SEMENTARA and coba < MAKS_COBA_KONEKSI:
                 log.warning("  Server report membalas HTTP %d (percobaan %d/%d) -> ulangi %d detik "
                             "lagi", r.status_code, coba, MAKS_COBA_KONEKSI, JEDA_COBA_KONEKSI_S)
@@ -515,13 +531,13 @@ class Klien:
                 continue
             return r
 
-    def _kirim_ulang_429(self, fn, a, kw, r):
+    def _kirim_ulang_429(self, fn, a, kw, r, idempoten: bool = True):
         for coba in range(2, MAKS_COBA_429 + 1):
             jeda = jubelio._jeda_retry_after(r, JEDA_COBA_429_S * (coba - 1))
             log.warning("  HTTP 429 Too Many Requests (percobaan %d/%d) -> tunggu %s lagi",
                        coba - 1, MAKS_COBA_429, durasi(jeda))
             self.tidur(jeda)
-            r = fn(*a, **kw)
+            r = self._kirim_tahan(fn, a, kw, idempoten)
             if r.status_code != 429:
                 return r
         return r
@@ -540,12 +556,15 @@ class Klien:
         self._json(r, f"GET sales/picklists/{picklist_id}")
         return True
 
-    def post_mentah(self, path: str, body):
+    def post_mentah(self, path: str, body, idempoten: bool = False):
+        """POST ke API utama. `idempoten=True` HANYA untuk POST yang aman diulang (baca saja / hasil
+        sama bila diulang); bawaan False = mengubah data: kalau koneksi putus setelah mungkin terkirim
+        dilempar jaringan.HasilTidakPasti, tidak diulang buta."""
         return self._kirim(self.sesi.post, f"{jubelio.API}/{path}", json=body,
-                           headers=jubelio._header(self.token), timeout=120)
+                           headers=jubelio._header(self.token), timeout=120, idempoten=idempoten)
 
-    def post(self, path: str, body):
-        return self._json(self.post_mentah(path, body), f"POST {path}")
+    def post(self, path: str, body, idempoten: bool = False):
+        return self._json(self.post_mentah(path, body, idempoten), f"POST {path}")
 
     # report-prod (Telerik) memakai cookie, bukan header authorization
     def report_get(self, url: str, params=None, referer: str | None = None, timeout=180):
@@ -797,7 +816,7 @@ def _ambil_item_picklist(k: Klien, ids: list[int],
     (ditandai di Jubelio, dikeluarkan dari picklist). `cek`: fungsi validasi opsional yang
     menerima item mentah (sebelum stok kosong dipisahkan). Return (items, salesorder_id yang
     tersisa); Lewati kalau semuanya kena stok kosong."""
-    items = k.post("sales/picklists/items-to-pick/", {"ids": ids})
+    items = k.post("sales/picklists/items-to-pick/", {"ids": ids}, idempoten=True)     # baca saja
     if cek:
         cek(items)
     if saring:      # buang pesanan bermasalah saja (lihat _saring_item()), sebelum cek stok kosong
@@ -827,7 +846,23 @@ def _kirim_picklist(k: Klien, items: list[dict], ids_pakai: list[int], coba: int
         "merge_location": False, "picker_id": None, "picklist_id": 0,
         "picklist_no": "[auto]", "salesorderIds": ids_pakai,
     }
-    r = k.post_mentah("wms/sales/picklists/", body)
+    try:
+        r = k.post_mentah("wms/sales/picklists/", body)
+    except jaringan.HasilTidakPasti as e:
+        # Koneksi putus SETELAH request mungkin sampai: picklist mungkin SUDAH terbentuk. Cek status
+        # dulu: tunggu koneksi pulih, lalu kirim ulang SEKALI - Jubelio menolak pesanan yang sudah
+        # masuk picklist (PESAN_SUDAH_DIPAKAI), jadi tidak mungkin terbentuk picklist ganda.
+        log.warning("  Pembuatan picklist: %s", e)
+        if not k.tunggu_koneksi():
+            raise ProsesError("Koneksi tidak pulih saat membuat picklist - picklist MUNGKIN sudah "
+                              f"terbentuk di Jubelio, periksa pesanan {ids_pakai[:5]}...") from e
+        r = k.post_mentah("wms/sales/picklists/", body, idempoten=True)
+        if r.status_code >= 400 and PESAN_SUDAH_DIPAKAI in r.text:
+            raise ProsesError(
+                "Koneksi putus saat membuat picklist, dan pesanan kini sudah dipakai picklist lain "
+                "- picklist kemungkinan SUDAH terbentuk di Jubelio tanpa tercatat program. Periksa "
+                f"di Jubelio (Picking) untuk pesanan {ids_pakai[:5]}{'...' if len(ids_pakai) > 5 else ''}"
+                " lalu lanjutkan manual/--pulihkan-sesi.") from e
     if r.status_code >= 400 and PESAN_SUDAH_DIPAKAI in r.text:
         log.warning("  Picklist ditolak (percobaan %d): %s -> %s",
                     coba, jubelio._pesan(r)[:250], tindak_lanjut)
@@ -929,7 +964,7 @@ def pisah_spesial_per_sku(k: Klien, pesanan: list[dict]) -> tuple[dict[str, list
     per_so: dict[int, list[dict]] = {}
     try:
         for ids in bagi_batch([o["salesorder_id"] for o in kandidat]):
-            for x in k.post("sales/picklists/items-to-pick/", {"ids": ids}):
+            for x in k.post("sales/picklists/items-to-pick/", {"ids": ids}, idempoten=True):
                 per_so.setdefault(x["salesorder_id"], []).append(x)
     except Exception as e:      # noqa: BLE001 - spesial hanya tambahan, lantai tetap jalan
         log.warning("  Gagal cek SKU spesial GTL-SiCepat (%s) - semua pesanan dipecah per lantai", e)
@@ -2058,7 +2093,7 @@ def _pisahkan_stok_kosong(k: Klien, items: list[dict]) -> tuple[list[dict], list
         return items, []
 
     ids_kosong = sorted({x["salesorder_id"] for x in items if x["salesorder_no"] in pesanan_kosong})
-    k.post("wms/sales/empty-stock", {"salesorder_ids": ids_kosong})
+    k.post("wms/sales/empty-stock", {"salesorder_ids": ids_kosong}, idempoten=True)   # menandai status: hasil sama bila diulang
 
     pesan = [f"{v['nama']} tidak cukup stok untuk: {', '.join(v['pesanan'])}" for v in kurang.values()]
     sisa = [x for x in items if x["salesorder_no"] not in pesanan_kosong]
@@ -2106,7 +2141,9 @@ def selesaikan_picking(k: Klien, picklist_id: int) -> None:
                    "package_detail_id": i.get("package_detail_id") or 0} for i in p["items"]],
         "picklist_id": p["picklist_id"], "picklist_no": p["picklist_no"], "note": p.get("note"),
     }
-    k.post("wms/sales/picklists/", body)
+    # menyelesaikan picklist yang SUDAH ada (picklist_id terisi): hasil sama bila diulang, dan
+    # selesaikan_picking() memeriksa _picking_selesai() sebelum & sesudahnya
+    k.post("wms/sales/picklists/", body, idempoten=True)
 
     # penanda selesai (di UI: tulisan merah -> hitam)
     batas = time.monotonic() + TUNGGU_PICKING_S
@@ -2143,7 +2180,7 @@ def info_slot_pickup(k: Klien, pesanan: list[dict]) -> None:
     for o in pesanan:
         per_kurir.setdefault(o.get("shipper"), o["salesorder_id"])
     try:
-        k.post("shipment/shipper-pickup-time/", {"ids": list(per_kurir.values())})
+        k.post("shipment/shipper-pickup-time/", {"ids": list(per_kurir.values())}, idempoten=True)
     except ProsesError as e:
         log.warning("  Info slot pickup gagal diambil (diabaikan): %s", e)
 
@@ -2184,7 +2221,7 @@ def minta_resi(k: Klien, ids: list[int], tunggu_s: int | None = None) -> list[di
     tunggu_s = TUNGGU_RESI_S if tunggu_s is None else tunggu_s
     batas = time.monotonic() + tunggu_s
     while True:
-        rows = k.post("wms/sales/shipments/orders/", {"ids": ids})
+        rows = k.post("wms/sales/shipments/orders/", {"ids": ids}, idempoten=True)   # sengaja diulang seperti web
         tunggu = [r for r in rows if not _ada_resi(r) and not _batal(r)]
         if not tunggu:
             return rows

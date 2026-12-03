@@ -30,17 +30,20 @@ import time
 import zipfile
 from datetime import date, datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import requests
 import urllib3
+
+import jaringan
 
 log = logging.getLogger("sku-spesial")
 
 URL_BAWAAN = "https://192.168.3.37/new-iresis"
 NAMA_PK_BAWAAN = "SRV-1"
 NAMA_FIELD_FILE = "receiptFile"
-MAKS_COBA_KONEKSI = 3
-JEDA_COBA_KONEKSI_S = 10
+MAKS_COBA_KONEKSI = jaringan.MAKS_COBA
+JEDA_COBA_KONEKSI_S = 10        # jeda awal (digandakan tiap percobaan, maks jaringan.JEDA_MAKS_S)
 MAKS_TUNGGU_PROGRES_S = 600
 TIMEOUT_UPLOAD_S = 900          # file rentang panjang (sebulan, >250 ribu baris) lebih lama dari 300 dtk
 JEDA_PROGRES_S = 2
@@ -65,16 +68,22 @@ def _verify():
     return False
 
 
-def _kirim(fn, *a, tidur=time.sleep, **kw) -> requests.Response:
-    """Ulangi kalau koneksi ke server IRESIS putus/timeout (server bisa sedang restart)."""
-    for coba in range(1, MAKS_COBA_KONEKSI + 1):
-        try:
-            return fn(*a, verify=_verify(), **kw)
-        except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as e:
-            if coba == MAKS_COBA_KONEKSI:
-                raise IresisError(f"Server IRESIS tidak terjangkau ({_url_dasar()}): {e}") from e
-            log.warning("IRESIS: koneksi gagal (%s), coba lagi %d/%d", e, coba, MAKS_COBA_KONEKSI)
-            tidur(JEDA_COBA_KONEKSI_S)
+def _target_cek() -> list[tuple[str, int]]:
+    """Alamat server IRESIS untuk cek koneksi (server lokal: yang dicek jaringan LAN, bukan internet)."""
+    u = urlsplit(_url_dasar())
+    return [(u.hostname or "", u.port or (443 if u.scheme == "https" else 80))]
+
+
+def _kirim(fn, *a, tidur=None, **kw) -> requests.Response:
+    """Ulangi kalau koneksi ke server IRESIS putus/timeout (server bisa sedang restart, wifi berganti):
+    lihat jaringan.kirim_tahan_putus. Semua request IRESIS aman diulang (login, baca progres, upload
+    file yang sama)."""
+    try:
+        return jaringan.kirim_tahan_putus(lambda: fn(*a, verify=_verify(), **kw), idempoten=True,
+                                          nama="IRESIS", tidur=tidur, jeda_awal=JEDA_COBA_KONEKSI_S,
+                                          maks_coba=MAKS_COBA_KONEKSI, targets=_target_cek())
+    except jaringan.GALAT_JARINGAN as e:
+        raise IresisError(f"Server IRESIS tidak terjangkau ({_url_dasar()}): {e}") from e
 
 
 def login(username: str, password: str, nama_pk: str | None = None, timeout: int = 30,

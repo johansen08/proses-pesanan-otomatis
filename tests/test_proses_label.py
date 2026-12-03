@@ -16,6 +16,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 import proses_label as pl  # noqa: E402
+import jaringan  # noqa: E402
+
+# tes TIDAK boleh menyentuh jaringan sungguhan: anggap koneksi selalu hidup
+jaringan.probe_bawaan = lambda targets=None: True
 
 REKAMAN = ROOT / "tests" / "fixtures" / "rekaman_report_jubelio.har"
 SKU = "T01-BSBI-5"
@@ -2740,7 +2744,7 @@ def uji_spesial_berbasis_items_to_pick_diurutkan_menurut_rak():
         def __init__(self):
             self.rak = {"SKU-A": "3A-01", "SKU-B": "1B-02", "SKU-C": None, "SKU-D": "2A-05"}
 
-        def post(self, path, body):
+        def post(self, path, body, idempoten=False):
             assert path.endswith("items-to-pick/")
             return [{"salesorder_id": i, "salesorder_detail_id": 1, "item_id": 1, "location_id": -1,
                      "qty_ordered": "1.0000", "bundle_item_id": 0,

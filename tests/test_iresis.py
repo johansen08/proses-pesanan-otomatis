@@ -14,6 +14,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 import iresis  # noqa: E402
+import jaringan  # noqa: E402
+
+# tes TIDAK boleh menyentuh jaringan sungguhan: anggap koneksi selalu hidup
+jaringan.probe_bawaan = lambda targets=None: True
 import jubelio  # noqa: E402
 
 RINGKAS = ("Total Data Terinput: 0 | Dilewati: 3 | Duplikat: 0 | Diupdate: 608 | "

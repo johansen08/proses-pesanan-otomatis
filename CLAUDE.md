@@ -41,6 +41,7 @@ bat\jalankan.bat --label --sku <SKU> --jalankan
 .venv\Scripts\python tests\test_peringatan_sisa.py
 .venv\Scripts\python tests\test_wajib_cek.py
 .venv\Scripts\python tests\test_jalankan_harian.py
+.venv\Scripts\python tests\test_jaringan.py # retry koneksi putus (jaringan.py) + buat picklist tidak ganda
 .venv\Scripts\python tests\test_alur.py     # definisi langkah/TIPE + menu konsol (WAJIB setelah mengubah langkah/flag)
 .venv\Scripts\python tests\test_bat.py      # WAJIB setelah mengubah file .bat apa pun
 ```
@@ -176,6 +177,15 @@ project secara umum, root tidak boleh berisi file `.py`):
   printer lain; `_matikan_sumatra()` hanya mematikan proses yang command line-nya memuat path file
   itu), `catat_sudah_dicetak()` memakai kunci file (`_kunci_catatan`), dan nama file daftar
   gagal/pilihan unik per proses (PID/uuid). Tes: `tests/test_server_ui.py`.
+- `src/jaringan.py` — ketahanan koneksi putus sesaat (wifi berganti/sinyal naik-turun), SATU pembungkus untuk semua jalur HTTP
+  (`jubelio._kirim_dengan_retry429`, `proses_label.Klien._kirim`, `iresis._kirim`): `kirim_tahan_putus(panggil, idempoten=)` — backoff
+  bertahap + jitter, menunggu koneksi pulih (`koneksi_hidup()`, cek TCP ringan) tanpa memakai jatah percobaan, batas total `BATAS_TUNGGU_S` (120 dtk)
+  dihitung sejak gangguan PERTAMA. Request yang MENGUBAH data (`Klien.post/post_mentah(idempoten=False)`, bawaan) hanya diulang kalau pasti
+  belum terkirim (gagal menyambung/DNS); putus SETELAH terkirim = `HasilTidakPasti`. Buat picklist (`_kirim_picklist`): tunggu koneksi pulih, kirim
+  ulang SEKALI (Jubelio menolak pesanan yang sudah dipakai picklist = `PESAN_SUDAH_DIPAKAI`, jadi tidak ganda); kalau ditolak -> `ProsesError`
+  "picklist kemungkinan SUDAH terbentuk". POST yang aman diulang (items-to-pick, empty-stock, selesaikan picking, resi, slot pickup) wajib
+  diberi `idempoten=True` secara eksplisit. Episode gangguan dicatat `logs/gangguan_jaringan.jsonl` (`baca_sejak()`, bahan laporan sesi Fase 2).
+  Tes WAJIB mengganti `jaringan.probe_bawaan = lambda targets=None: True` (tes tidak boleh menyentuh jaringan). Tes: `tests/test_jaringan.py`.
 - `src/alur.py` — SATU-SATUNYA sumber definisi alur menu: `KATALOG`/`KATALOG_EVENT` (nama langkah -> flag
   `main.py`), `PRESET` (isi tiap TIPE 1-4/MALAM, harian & `EVENT - ...`), `susun_argumen()` (menambah
   `--jalankan`, `--lewati-malam` hanya judul TIPE 1/KUSTOM/EVENT 1,3,4, `--non-wajib*`), teks menu konsol.

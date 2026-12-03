@@ -118,6 +118,7 @@ import pandas as pd
 
 import coba_ulang
 import nama_sesi
+import jaringan
 import peringatan_gagal
 import peringatan_picklist
 import peringatan_resi
@@ -433,6 +434,7 @@ def main() -> int:
     peringatan_resi.atur_folder(FOLDER_LOG)
     peringatan_gagal.atur_folder(FOLDER_LOG)
     peringatan_sisa.atur_folder(FOLDER_LOG)
+    jaringan.atur_folder(FOLDER_LOG)
     resi_dilepas.atur_folder(FOLDER_LOG)
     serah_terima.atur_folder(FOLDER_LOG)
     peringatan_gagal.cetak(peringatan_gagal.pesan_yatim(),
