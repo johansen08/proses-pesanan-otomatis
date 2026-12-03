@@ -14,6 +14,7 @@ mengukur apa pun sendiri. Mode uji tidak menulis file. Kegagalan menulis laporan
 from __future__ import annotations
 
 import os
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -32,6 +33,9 @@ FOLDER_LABEL = ROOT / "label-pengiriman"
 ENV_GAGAL = "LAPORAN_SESI_GAGAL"        # nama langkah yang berhenti dengan error, dipisah "|"
 ENV_UJI = "LAPORAN_SESI_UJI"            # "1" = mode uji: laporan tidak ditulis
 
+# Awalan butir yang BERASAL dari unggah Google Drive. Dipakai butir_gdrive() (membuat) dan perbarui_butir_gdrive()
+# (mengenali & membuangnya saat unggah ulang) - satu sumber supaya keduanya tidak pernah tidak sinkron.
+AWALAN_BUTIR_GDRIVE = ("Zip sesi TIDAK terunggah ke Google Drive", "Google Drive: ")
 KALIMAT_LANCAR = "PERLU TINDAKAN: Proses berjalan lancar."
 KALIMAT_MASALAH = "PERLU TINDAKAN:"
 MAKS_PER_JENIS = 15                     # sisanya diringkas "dan N lainnya" (lengkap ada di logs/)
@@ -137,7 +141,9 @@ def butir_gdrive(hasil: dict | None, sesi: str) -> list[str]:
             for p in hasil.get("peringatan") or []]
 
 
-def susun_teks(butir: list[str], judul: str, sesi: str, waktu: datetime | None = None) -> str:
+def susun_teks(butir: list[str], judul: str, sesi: str, waktu: datetime | None = None,
+               dibuat: str | None = None, diperbarui: str | None = None) -> str:
+    """`dibuat`: teks waktu pembuatan asli (dipertahankan saat laporan ditulis ulang); `diperbarui`: baris tambahan."""
     waktu = waktu or datetime.now()
     if butir:
         isi = [KALIMAT_MASALAH]
@@ -147,8 +153,64 @@ def susun_teks(butir: list[str], judul: str, sesi: str, waktu: datetime | None =
             isi += baris[1:]
     else:
         isi = [KALIMAT_LANCAR]
-    isi += ["", f"Proses: {judul}", f"Sesi: {sesi}", f"Dibuat: {waktu:%d-%m-%Y %H.%M}"]
+    isi += ["", f"Proses: {judul}", f"Sesi: {sesi}", f"Dibuat: {dibuat or format(waktu, '%d-%m-%Y %H.%M')}"]
+    if diperbarui:
+        isi.append(f"Diperbarui: {diperbarui}")
     return "\n".join(isi) + "\n"
+
+
+def baca_laporan(file: Path) -> dict:
+    """Urai laporan-sesi-N.txt buatan susun_teks() -> {"butir": [teks...], "judul", "sesi", "dibuat", "diperbarui"}.
+    Butir = baris bernomor + baris lanjutannya (yang berawalan spasi), persis bentuk masukan susun_teks()."""
+    hasil: dict = {"butir": [], "judul": None, "sesi": None, "dibuat": None, "diperbarui": None}
+    saat: list[str] | None = None
+    for baris in file.read_text(encoding="utf-8").splitlines():
+        m = re.match(r"^\d+\. (.*)$", baris)
+        if m:
+            saat = [m.group(1)]
+            hasil["butir"].append(saat)
+        elif baris[:1].isspace() and saat is not None:
+            saat.append(baris)
+        else:
+            saat = None
+            for kunci, awalan in (("judul", "Proses: "), ("sesi", "Sesi: "), ("dibuat", "Dibuat: "),
+                                  ("diperbarui", "Diperbarui: ")):
+                if baris.startswith(awalan):
+                    hasil[kunci] = baris[len(awalan):]
+    hasil["butir"] = ["\n".join(b) for b in hasil["butir"]]
+    return hasil
+
+
+def perbarui_butir_gdrive(sesi: str, hasil: dict | None = None, folder_label: Path | None = None,
+                          waktu: datetime | None = None) -> dict | None:
+    """Tulis ulang laporan sesi YANG SUDAH ADA setelah unggah (ulang) ke Drive: buang butir Drive lama
+    (AWALAN_BUTIR_GDRIVE) lalu tambahkan butir dari `hasil` unggah_sesi() kalau masih bermasalah (gagal/peringatan).
+    Butir lain TIDAK disentuh (hanya dinomori ulang); "Dibuat" asli dipertahankan, baris "Diperbarui" ditambahkan;
+    tanpa butir tersisa jadi "Proses berjalan lancar.". Tidak menulis kalau isinya tidak berubah (idempoten).
+    Mengembalikan {"berubah", "dihapus", "ditambah", "lancar", "file"}, atau None kalau laporannya belum ada/gagal
+    dibaca/ditulis (tidak pernah melempar error)."""
+    waktu = waktu or datetime.now()
+    try:
+        sesi = sesi.replace("\\", "/").strip("/")
+        file = (folder_label or FOLDER_LABEL) / sesi / nama_file(sesi)
+        if not file.is_file():
+            return None
+        isi = baca_laporan(file)
+        lama = isi["butir"]
+        sisa = [b for b in lama if not b.startswith(AWALAN_BUTIR_GDRIVE)]
+        baru = sisa + butir_gdrive(hasil, sesi)
+        ringkas = {"berubah": baru != lama, "dihapus": len(lama) - len(sisa), "ditambah": len(baru) - len(sisa),
+                   "lancar": not baru, "file": file}
+        if not ringkas["berubah"]:
+            return ringkas
+        teks = susun_teks(baru, isi["judul"] or "-", sesi, waktu, dibuat=isi["dibuat"],
+                          diperbarui=f"{waktu:%d-%m-%Y %H.%M} (status Google Drive setelah unggah ulang)")
+        tulis_atomik(file, teks)
+        metrik.catat("laporan", "perbarui_gdrive", None, sesi=sesi, dihapus=ringkas["dihapus"],
+                     ditambah=ringkas["ditambah"], butir=len(baru), lancar=not baru)
+        return ringkas
+    except Exception:       # noqa: BLE001 - memperbarui laporan hanya pelengkap
+        return None
 
 
 def tulis_atomik(file: Path, teks: str) -> None:

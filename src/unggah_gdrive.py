@@ -354,6 +354,29 @@ def _unggah_zip(sesi: str, folder_label, folder_drive, folder_zip, file_catatan,
             zip_lokal.unlink(missing_ok=True)
 
 
+def unggah_dan_perbarui_laporan(sesi: str, folder_label: Path | None = None, env=_env_dari_file, **kw) -> dict:
+    """unggah_sesi() + perbaiki `laporan-sesi-N.txt` yang SUDAH ADA (dipakai CLI --sesi/--tanggal = unggah ulang
+    manual): butir "zip TIDAK terunggah"/peringatan Drive dari proses lama dibuang SEBELUM zip dibuat (jadi laporan di
+    dalam zip & salinan polos di Drive bersih), lalu kalau unggah ini sendiri bermasalah butir barunya ditulis dan
+    salinan polos laporan diperbarui. Butir non-Drive tidak disentuh. Upload dimatikan = laporan tidak disentuh.
+    Hasil unggah_sesi() ditambah kunci "laporan_sesi": {"dihapus", "ditambah", "lancar"} (None kalau laporan belum ada)."""
+    import laporan_sesi
+
+    folder_label = folder_label or FOLDER_LABEL         # JANGAN biarkan laporan_sesi memakai folder aslinya sendiri
+    if not aktif(env):
+        return unggah_sesi(sesi, folder_label=folder_label, env=env, **kw)
+    awal = laporan_sesi.perbarui_butir_gdrive(sesi, None, folder_label)
+    hasil = unggah_sesi(sesi, folder_label=folder_label, env=env, **kw)
+    ditambah = 0
+    if laporan_sesi.butir_gdrive(hasil, sesi):
+        akhir = laporan_sesi.perbarui_butir_gdrive(sesi, hasil, folder_label)
+        ditambah = akhir["ditambah"] if akhir else 0
+        salin_laporan(sesi, folder_label, kw.get("folder_drive"), env, kw.get("tidur", time.sleep))
+    hasil["laporan_sesi"] = None if awal is None else {"dihapus": awal["dihapus"], "ditambah": ditambah,
+                                                       "lancar": awal["lancar"] and not ditambah}
+    return hasil
+
+
 def cek_konfigurasi(env=_env_dari_file, proses=drive_berjalan) -> list[str]:
     """Hasil pemeriksaan konfigurasi (read-only) sebagai baris teks; tidak menulis apa pun."""
     baris = []
@@ -406,10 +429,14 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("isi --sesi, --tanggal, atau --cek")
     gagal = 0
     for s in sesi:
-        h = unggah_sesi(s)
+        h = unggah_dan_perbarui_laporan(s)
         print(f"[{h['status'].upper()}] {s}: {h['pesan']}" + (f" -> {h['tujuan']}" if h["tujuan"] else ""))
         if h.get("laporan"):
             print(f"   laporan: [{h['laporan']['status'].upper()}] {h['laporan']['pesan']}")
+        ls = h.get("laporan_sesi")
+        if ls and (ls["dihapus"] or ls["ditambah"]):
+            print(f"   isi laporan sesi diperbarui: {ls['dihapus']} butir Drive lama dihapus, {ls['ditambah']} butir baru"
+                  + (" -> kini: Proses berjalan lancar" if ls["lancar"] else ""))
         for p in h["peringatan"]:
             print(f"   PERINGATAN: {p}")
         gagal += h["status"] == "gagal"

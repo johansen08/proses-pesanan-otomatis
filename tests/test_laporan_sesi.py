@@ -238,6 +238,96 @@ def uji_butir_gdrive_gagal_peringatan_dan_ok():
     print("  butir_gdrive: ok/nonaktif = kosong; peringatan & gagal = butir tindakan")
 
 
+# ------------------------------------------------------------------ perbarui laporan setelah unggah ulang Drive
+BUTIR_TAK_TERSENTUH = ("Pesanan tidak tersentuh proses mana pun: [03-12-2026 15:20] 6 pesanan Siap Proses dipesan "
+                       "SEBELUM hari ini\n   Yang perlu dilakukan: periksa di Jubelio dan proses manual.")
+BUTIR_WAJIB = ("WAJIB CEK: 2 PESANAN BATAS HARI INI BELUM DIPROSES - PROSES SEKARANG!\n"
+               "   Yang perlu dilakukan: buka Jubelio, periksa dan proses pesanan.")
+BUTIR_DRIVE_LAMA = ("Zip sesi TIDAK terunggah ke Google Drive: gagal menyalin zip (ukuran 6291456 != 6309438)\n"
+                    "   Yang perlu dilakukan: perbaiki penyebabnya, lalu jalankan: unggah_gdrive.py --sesi 2026-12-03/1")
+
+
+def _tulis_laporan(tmp, butir, sesi="2026-12-03/1", judul="KUSTOM"):
+    from datetime import datetime as dt
+
+    file = Path(tmp) / sesi / ls.nama_file(sesi)
+    file.parent.mkdir(parents=True, exist_ok=True)
+    ls.tulis_atomik(file, ls.susun_teks(butir, judul, sesi, dt(2026, 12, 3, 15, 22)))
+    return file
+
+
+def uji_baca_laporan_bolak_balik_persis_sama():
+    with tempfile.TemporaryDirectory() as tmp:
+        butir = [BUTIR_TAK_TERSENTUH, BUTIR_WAJIB, BUTIR_DRIVE_LAMA]
+        file = _tulis_laporan(tmp, butir)
+        isi = ls.baca_laporan(file)
+        assert isi["butir"] == butir, isi["butir"]
+        assert (isi["judul"], isi["sesi"], isi["dibuat"], isi["diperbarui"]) == ("KUSTOM", "2026-12-03/1",
+                                                                                "03-12-2026 15.22", None)
+        lancar = _tulis_laporan(tmp, [], sesi="2026-12-03/2")
+        assert ls.baca_laporan(lancar)["butir"] == []
+        asli = file.read_text("utf-8")
+        from datetime import datetime as dt
+        assert ls.susun_teks(isi["butir"], isi["judul"], isi["sesi"], dt(2026, 12, 3, 15, 22), dibuat=isi["dibuat"]) == asli
+    print("  baca_laporan(): butir, judul, sesi, waktu dibuat terbaca; susun ulang menghasilkan teks yang sama persis")
+
+
+def uji_awalan_butir_gdrive_selalu_sinkron_dengan_pembuatnya():
+    gagal = ls.butir_gdrive({"status": "gagal", "pesan": "x", "peringatan": []}, "2026-12-03/1")
+    peringatan = ls.butir_gdrive({"status": "ok", "pesan": "", "peringatan": ["a", "b"]}, "2026-12-03/1")
+    assert len(gagal) == 1 and len(peringatan) == 2
+    assert all(b.startswith(ls.AWALAN_BUTIR_GDRIVE) for b in gagal + peringatan), gagal + peringatan
+    assert not any(b.startswith(ls.AWALAN_BUTIR_GDRIVE) for b in (BUTIR_TAK_TERSENTUH, BUTIR_WAJIB))
+    print("  butir yang dibuat butir_gdrive() semuanya dikenali AWALAN_BUTIR_GDRIVE; butir lain tidak ikut terhapus")
+
+
+def uji_perbarui_butir_gdrive_membuang_hanya_butir_drive_dan_menjaga_yang_lain():
+    from datetime import datetime as dt
+
+    with tempfile.TemporaryDirectory() as tmp:
+        file = _tulis_laporan(tmp, [BUTIR_TAK_TERSENTUH, BUTIR_WAJIB, BUTIR_DRIVE_LAMA])
+        r = ls.perbarui_butir_gdrive("2026-12-03/1", None, Path(tmp), dt(2026, 12, 3, 15, 40))
+        assert r["berubah"] and (r["dihapus"], r["ditambah"], r["lancar"]) == (1, 0, False), r
+        isi = ls.baca_laporan(file)
+        assert isi["butir"] == [BUTIR_TAK_TERSENTUH, BUTIR_WAJIB], "butir non-Drive utuh & dinomori ulang"
+        teks = file.read_text("utf-8")
+        assert "TIDAK terunggah" not in teks and teks.startswith("PERLU TINDAKAN:\n1. Pesanan tidak tersentuh")
+        assert "\n2. WAJIB CEK" in teks
+        assert (isi["dibuat"], isi["judul"]) == ("03-12-2026 15.22", "KUSTOM"), "Dibuat asli dipertahankan"
+        assert isi["diperbarui"].startswith("03-12-2026 15.40"), isi["diperbarui"]
+        # idempoten: dipanggil lagi tanpa perubahan -> berkas tidak ditulis ulang
+        sebelum = file.read_bytes()
+        assert ls.perbarui_butir_gdrive("2026-12-03/1", None, Path(tmp))["berubah"] is False
+        assert file.read_bytes() == sebelum
+    print("  perbarui: butir Drive lama dibuang, butir lain utuh & dinomori ulang, Dibuat asli tetap, idempoten")
+
+
+def uji_perbarui_jadi_lancar_ganti_butir_gagal_baru_dan_laporan_belum_ada():
+    from datetime import datetime as dt
+
+    with tempfile.TemporaryDirectory() as tmp:
+        file = _tulis_laporan(tmp, [BUTIR_DRIVE_LAMA])
+        r = ls.perbarui_butir_gdrive("2026-12-03/1", None, Path(tmp), dt(2026, 12, 3, 16, 0))
+        assert r["lancar"] and (r["dihapus"], r["ditambah"]) == (1, 0)
+        assert file.read_text("utf-8").splitlines()[0] == ls.KALIMAT_LANCAR, "tinggal butir Drive -> lancar"
+        # unggah kali ini gagal lagi dengan sebab lain: butir lama diganti butir baru (bukan menumpuk)
+        file2 = _tulis_laporan(tmp, [BUTIR_WAJIB, BUTIR_DRIVE_LAMA], sesi="2026-12-03/2")
+        hasil = {"status": "gagal", "pesan": "folder Google Drive tidak ada: G:\\My Drive", "peringatan": []}
+        r2 = ls.perbarui_butir_gdrive("2026-12-03/2", hasil, Path(tmp), dt(2026, 12, 3, 16, 5))
+        assert (r2["dihapus"], r2["ditambah"], r2["lancar"]) == (1, 1, False), r2
+        butir = ls.baca_laporan(file2)["butir"]
+        assert len(butir) == 2 and butir[0] == BUTIR_WAJIB and "folder Google Drive tidak ada" in butir[1], butir
+        assert "6291456" not in file2.read_text("utf-8")
+        # peringatan (Drive for Desktop mati) juga jadi butir
+        r3 = ls.perbarui_butir_gdrive("2026-12-03/2", {"status": "ok", "peringatan": ["Drive for Desktop tidak berjalan"]},
+                                      Path(tmp))
+        assert r3["ditambah"] == 1 and len(ls.baca_laporan(file2)["butir"]) == 2
+        # laporan belum ada -> None, tidak membuat berkas
+        assert ls.perbarui_butir_gdrive("2026-12-03/9", None, Path(tmp)) is None
+        assert not (Path(tmp) / "2026-12-03" / "9").exists()
+    print("  perbarui: tinggal butir Drive -> 'lancar'; gagal lagi = butir diganti (tidak menumpuk); tidak ada laporan = None")
+
+
 if __name__ == "__main__":
     for nama, f in list(globals().items()):
         if nama.startswith("uji_"):

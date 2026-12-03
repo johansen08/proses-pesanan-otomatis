@@ -365,6 +365,121 @@ def uji_ukuran_tak_kunjung_sama_atau_isi_beda_tetap_gagal_dan_bersih():
     print("  salinan terpotong selamanya / isi beda walau ukuran sama: ditolak (ukuran/checksum), tanpa sisa .part")
 
 
+# ------------------------------------------------------------------ unggah ulang memperbaiki laporan sesi
+def _laporan_usang(e: "Lingkungan") -> Path:
+    """Laporan seperti insiden 2026-12-03: butir non-Drive + butir 'zip TIDAK terunggah' dari proses lama."""
+    teks = ("PERLU TINDAKAN:\n"
+            "1. Pesanan tidak tersentuh proses mana pun: 6 pesanan\n   Yang perlu dilakukan: proses manual.\n"
+            "2. Zip sesi TIDAK terunggah ke Google Drive: ukuran hasil salinan 6291456 != 6309438\n"
+            "   Yang perlu dilakukan: jalankan unggah_gdrive.py --sesi 2026-12-03/1\n\n"
+            "Proses: KUSTOM\nSesi: 2026-12-03/1\nDibuat: 03-12-2026 15.22\n")
+    f = e.sesi / "laporan-sesi-1.txt"
+    f.write_text(teks, encoding="utf-8")
+    return f
+
+
+def _unggah_ulang(e: "Lingkungan", **kw):
+    kw.setdefault("proses", lambda: True)
+    kw.setdefault("tidur", lambda s: None)
+    kw.setdefault("env", SEMUA_AKTIF)
+    return ug.unggah_dan_perbarui_laporan(SESI, folder_label=e.label, folder_drive=e.drive, folder_zip=e.zip,
+                                          file_catatan=e.catatan, **kw)
+
+
+def uji_unggah_ulang_berhasil_membersihkan_butir_drive_di_lokal_drive_dan_zip():
+    with tempfile.TemporaryDirectory() as tmp:
+        e = Lingkungan(tmp)
+        lokal = _laporan_usang(e)
+        h = _unggah_ulang(e)
+        assert h["status"] == "ok" and h["laporan_sesi"] == {"dihapus": 1, "ditambah": 0, "lancar": False}, h
+        teks = lokal.read_text("utf-8")
+        assert "TIDAK terunggah" not in teks and "1. Pesanan tidak tersentuh" in teks, teks
+        assert "\n2." not in teks, "tinggal satu butir, dinomori ulang"
+        assert "Diperbarui:" in teks and "Dibuat: 03-12-2026 15.22" in teks
+        polos = e.zip_tujuan.parent / "laporan-sesi-1.txt"
+        assert polos.read_text("utf-8") == teks, "salinan polos di Drive = laporan lokal yang sudah bersih"
+        with zipfile.ZipFile(e.zip_tujuan) as z:
+            isi_zip = z.read("2026-12-03-sesi-1/laporan-sesi-1.txt").decode("utf-8")
+            # akhir baris Windows (CRLF) dinormalkan: read_text() di atas juga menormalkannya
+            assert isi_zip.replace(chr(13) + chr(10), chr(10)) == teks, "laporan DI DALAM zip juga bersih"
+    print("  unggah ulang berhasil: butir 'TIDAK terunggah' hilang dari laporan lokal, salinan polos Drive, dan isi zip")
+
+
+def uji_unggah_ulang_yang_hanya_punya_butir_drive_jadi_lancar():
+    with tempfile.TemporaryDirectory() as tmp:
+        e = Lingkungan(tmp)
+        lokal = e.sesi / "laporan-sesi-1.txt"
+        lokal.write_text("PERLU TINDAKAN:\n1. Zip sesi TIDAK terunggah ke Google Drive: x\n   Yang perlu dilakukan: y\n\n"
+                         "Proses: TIPE 1\nSesi: 2026-12-03/1\nDibuat: 03-12-2026 15.22\n", encoding="utf-8")
+        h = _unggah_ulang(e)
+        assert h["laporan_sesi"]["lancar"] is True
+        assert lokal.read_text("utf-8").splitlines()[0] == "PERLU TINDAKAN: Proses berjalan lancar."
+        assert (e.zip_tujuan.parent / "laporan-sesi-1.txt").read_text("utf-8") == lokal.read_text("utf-8")
+    print("  unggah ulang berhasil dan hanya butir Drive yang ada: laporan jadi 'Proses berjalan lancar.'")
+
+
+def uji_unggah_ulang_gagal_mengganti_butir_lama_dengan_butir_baru():
+    with tempfile.TemporaryDirectory() as tmp:
+        e = Lingkungan(tmp)
+        lokal = _laporan_usang(e)
+        h = ug.unggah_dan_perbarui_laporan(SESI, folder_label=e.label, folder_drive=e.drive / "tidak-ada",
+                                           folder_zip=e.zip, file_catatan=e.catatan, env=SEMUA_AKTIF,
+                                           proses=lambda: True, tidur=lambda s: None)
+        assert h["status"] == "gagal" and h["laporan_sesi"]["dihapus"] == 1 and h["laporan_sesi"]["ditambah"] == 1, h
+        teks = lokal.read_text("utf-8")
+        assert "6291456" not in teks and "folder Google Drive tidak ada" in teks and "1. Pesanan tidak tersentuh" in teks
+        assert teks.count("TIDAK terunggah ke Google Drive") == 1, "butir lama diganti, tidak menumpuk"
+    print("  unggah ulang gagal lagi: butir lama diganti butir dengan sebab TERBARU, butir lain tetap")
+
+
+def uji_unggah_ulang_drive_mati_menambah_butir_peringatan_dan_menyalin_ulang_laporan():
+    with tempfile.TemporaryDirectory() as tmp:
+        e = Lingkungan(tmp)
+        lokal = _laporan_usang(e)
+        h = _unggah_ulang(e, proses=lambda: False)
+        assert h["status"] == "ok" and h["laporan_sesi"] == {"dihapus": 1, "ditambah": 1, "lancar": False}, h
+        teks = lokal.read_text("utf-8")
+        assert "Google Drive: Drive for Desktop tidak berjalan" in teks and "TIDAK terunggah" not in teks
+        assert (e.zip_tujuan.parent / "laporan-sesi-1.txt").read_text("utf-8") == teks, "salinan polos ikut diperbarui"
+    print("  unggah ulang tapi Drive for Desktop mati: butir lama hilang, peringatan baru ditulis & disalin ke Drive")
+
+
+def uji_unggah_ulang_dimatikan_atau_tanpa_laporan_tidak_menyentuh_apa_pun():
+    with tempfile.TemporaryDirectory() as tmp:
+        e = Lingkungan(tmp)
+        lokal = _laporan_usang(e)
+        sebelum = lokal.read_bytes()
+        h = _unggah_ulang(e, env={"GDRIVE_UPLOAD": "0"}.get)
+        assert h["status"] == "nonaktif" and lokal.read_bytes() == sebelum, "upload dimatikan: laporan tidak disentuh"
+        lokal.unlink()                                       # sesi lama sebelum fitur laporan ada
+        h = _unggah_ulang(e)
+        assert h["status"] == "ok" and h["laporan_sesi"] is None and not lokal.exists(), h
+    print("  GDRIVE_UPLOAD=0: laporan tidak disentuh; sesi tanpa laporan: unggah tetap jalan, tidak membuat laporan")
+
+
+def uji_cli_unggah_ulang_memperbaiki_laporan_dengan_folder_yang_dipatch():
+    """CLI --sesi memakai FOLDER_LABEL modul ini (bukan folder asli laporan_sesi): laporan asli tidak boleh tersentuh."""
+    import io
+    from contextlib import redirect_stdout
+
+    import laporan_sesi as lap
+
+    with tempfile.TemporaryDirectory() as tmp:
+        e = Lingkungan(tmp)
+        lokal = _laporan_usang(e)
+        asli_folder = lap.FOLDER_LABEL
+        keluar = io.StringIO()
+        with mock.patch.multiple(ug, FOLDER_LABEL=e.label, FOLDER_ZIP=e.zip, FILE_CATATAN=e.catatan,
+                                 cari_folder_drive=lambda env=None: e.drive, drive_berjalan=lambda *a: True), \
+                redirect_stdout(keluar):
+            assert ug.main(["--sesi", SESI]) == 0
+        assert lap.FOLDER_LABEL == asli_folder
+        assert "TIDAK terunggah" not in lokal.read_text("utf-8")
+        teks = keluar.getvalue()
+        assert "isi laporan sesi diperbarui: 1 butir Drive lama dihapus, 0 butir baru" in teks, teks
+    print("  CLI --sesi: laporan diperbaiki di folder yang dipatch, ringkasan 'isi laporan sesi diperbarui' tampil")
+
+
 if __name__ == "__main__":
     for nama, f in list(globals().items()):
         if nama.startswith("uji_"):

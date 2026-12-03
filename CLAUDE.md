@@ -199,6 +199,11 @@ project secara umum, root tidak boleh berisi file `.py`):
   WAJIB CEK bukan "aman", gangguan jaringan yang `menyerah`/`tidak-pasti` — yang `pulih` sendiri TIDAK dilaporkan) + langkah yang exit code != 0
   (`menu_konsol`/`jalankan_harian` meneruskan lewat env `LAPORAN_SESI_GAGAL`; mode uji = env `LAPORAN_SESI_UJI=1` -> file tidak ditulis).
   Kegagalan menulis tidak menggagalkan TIPE; TIPE yang dihentikan (Ctrl+C/tombol Hentikan) tidak membuat laporan. Tes: `tests/test_laporan_sesi.py`.
+  **Unggah ulang memperbaiki laporan** (`unggah_gdrive.py --sesi/--tanggal` -> `unggah_gdrive.unggah_dan_perbarui_laporan()`): laporan yang SUDAH ADA dibaca balik
+  (`baca_laporan()`), butir berawalan `AWALAN_BUTIR_GDRIVE` ("Zip sesi TIDAK terunggah ke Google Drive", "Google Drive: ") dibuang SEBELUM zip dibuat (jadi laporan di
+  dalam zip & salinan polos di Drive ikut bersih), lalu butir baru ditambah hanya kalau unggah ini sendiri gagal/ada peringatan (`perbarui_butir_gdrive()`); butir
+  non-Drive utuh & dinomori ulang, "Dibuat" asli tetap + baris "Diperbarui:", tinggal butir Drive = "Proses berjalan lancar.", idempoten, `GDRIVE_UPLOAD=0`/tanpa laporan
+  = tidak disentuh. Awalan itu SATU sumber dengan `butir_gdrive()` (tes menjaganya); folder laporan memakai `unggah_gdrive.FOLDER_LABEL` (tes mem-patch-nya).
 - `src/unggah_gdrive.py` — zip folder sesi (`data/gdrive-zip`, dihapus sesudahnya) lalu salin ke `<My Drive>/label-pengiriman/<tanggal>/<N>/
   label-pengiriman-<tanggal>-sesi-<N>.zip` lewat Google Drive for Desktop (BUKAN API/OAuth: dipilih supaya tanpa login ulang; akun layanan tak punya
   kuota di My Drive Gmail, OAuth mode Testing kedaluwarsa 7 hari). Dipanggil `rekap_waktu._unggah_gdrive()` SESUDAH laporan sesi (laporan ikut ter-zip;
