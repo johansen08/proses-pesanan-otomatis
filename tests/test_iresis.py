@@ -60,7 +60,7 @@ class Sesi:
 def _balasan_normal():
     return {
         ("GET", "/login"): [Resp(200, text="<html>")],
-        ("POST", "/auth"): [Resp(303, headers={"Location": "https://192.168.3.37/new-iresis/"})],
+        ("POST", "/auth"): [Resp(303, headers={"Location": "https://192.168.3.5/new-iresis/"})],
         ("POST", "/upload-receipt-action"): [Resp(200, {"code": 201, "message": RINGKAS,
                                               "data": {"token": "tok123", "baris": 15404}})],
         ("GET", "/upload-receipt-progress"): [

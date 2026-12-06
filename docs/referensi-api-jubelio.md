@@ -14,7 +14,7 @@ Host yang relevan:
 | `id-platform-api-wms-scan.jubelio.com` | API WMS scan (daftar ready-to-pick) |
 | `report-prod.jubelio.com`, `report.jubelio.com` | Server laporan Telerik (render PDF/XLSX) |
 | `v2.jubelio.com` | Front-end web (HTML saja, tidak dipakai program) |
-| `192.168.3.37` | IRESIS lokal (`/new-iresis/...`) |
+| `192.168.3.5` | IRESIS lokal (`/new-iresis/...`) |
 
 Host lain yang muncul di rekaman hanyalah pelacak/iklan/chat (Google Analytics/Ads, DoubleClick, Hotjar,
 Freshchat/Freshworks, OpenAI pixel, Cloudflare, `account-service`/`analytic-collector`/`api-billing`/
@@ -110,7 +110,7 @@ supaya tahu fungsinya kalau muncul lagi di rekaman:
 | `/notification/v2/all` (GET), `/notification/v2/read` (POST) | `page`, `page_size` | notifikasi / `{status}` |
 | `/questionnaire`, `/analytic/integration-status` | — | status onboarding / integrasi |
 
-## 5. IRESIS lokal (`https://192.168.3.37/new-iresis/`, sertifikat self-signed)
+## 5. IRESIS lokal (`https://192.168.3.5/new-iresis/`, sertifikat self-signed)
 
 Sesi berbasis cookie; semua halaman HTML kecuali yang ditandai JSON.
 

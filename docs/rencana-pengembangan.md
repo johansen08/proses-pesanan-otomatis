@@ -85,7 +85,7 @@ diotomatisasi dengan HTTP langsung, tanpa browser — pola yang sama dengan `src
 Rentang tanggal yang dipakai tim saat itu: 2 hari (kemarin 00:00 s/d hari ini 23:59 WIB).
 Berbeda dengan `URL_LAPORAN` "ready-to-pick-list" di `jubelio.py` (laporan lain, host `api`).
 
-**2. Upload ke IRESIS** (server lokal `https://192.168.3.37/new-iresis/`, Apache/PHP,
+**2. Upload ke IRESIS** (server lokal `https://192.168.3.5/new-iresis/`, Apache/PHP,
 sertifikat kemungkinan self-signed)
 
 | Langkah | Request |
@@ -126,7 +126,7 @@ mengabaikan yang tidak berubah, jadi upload ulang aman (idempoten: "Data Tidak B
 - **Sniff belum mencakup kegagalan**: format error IRESIS (file salah, sesi kedaluwarsa,
   password salah) belum terekam — rekam sekali dengan file rusak sebelum finalisasi.
 - Akun IRESIS: pakai akun khusus bot (bukan akun personal `0001-ika`) agar log aktivitas jelas.
-- Server `192.168.3.37` hanya terjangkau dari jaringan kantor — Task Scheduler harus jalan di PC
+- Server `192.168.3.5` hanya terjangkau dari jaringan kantor — Task Scheduler harus jalan di PC
   yang satu LAN; cek perilaku bila server mati (retry 3x lalu peringatan).
 - Apakah rentang 2 hari selalu cukup, atau perlu mengikuti sesi terakhir? (Usul: mulai dari 2
   hari karena itu kebiasaan tim; IRESIS toh melewati data yang tidak berubah.)

@@ -20,7 +20,7 @@ Laporan Total Picklist (sniff 09-10-2026 08:12, menu Laporan > tab "Laporan Tota
      tiap baris = [no, tanggal, nomor picklist (angka), total resi]. Dipakai mengisi kolom SCAN
      di PICKLIST.xlsx (rekap_master_excel.isi_scan).
 
-Konfigurasi lewat .env: IRESIS_URL (bawaan https://192.168.3.37/new-iresis), IRESIS_USERNAME,
+Konfigurasi lewat .env: IRESIS_URL (bawaan https://192.168.3.5/new-iresis), IRESIS_USERNAME,
 IRESIS_PASSWORD, opsional IRESIS_NAMA_PK (bawaan SRV-1), IRESIS_CA_BUNDLE (path sertifikat
 server; kalau kosong verifikasi SSL dimatikan karena sertifikat server lokal self-signed).
 """
@@ -39,7 +39,7 @@ import jaringan
 
 log = logging.getLogger("sku-spesial")
 
-URL_BAWAAN = "https://192.168.3.37/new-iresis"
+URL_BAWAAN = "https://192.168.3.5/new-iresis"
 NAMA_PK_BAWAAN = "SRV-1"
 NAMA_FIELD_FILE = "receiptFile"
 MAKS_COBA_KONEKSI = jaringan.MAKS_COBA
