@@ -83,7 +83,7 @@ Lalu:
 
 | Kode | Syarat |
 |---|---|
-| **R4** | SKU dinyatakan **spesial** jika jumlah resi tunggalnya **≥ 3** (J&T + SPX **digabung**). |
+| **R4** | SKU dinyatakan **spesial** jika jumlah resi tunggalnya **≥ 3**, dihitung **per kurir** (J&T dan SPX terpisah). |
 
 ### Keputusan penting (jangan diubah tanpa persetujuan)
 
@@ -91,11 +91,11 @@ Lalu:
    langsung gugur, apa pun isinya. Contoh: `SP-2609250XDF1N9W` berisi `C227-BRS3-1` (qty 1) dan
    `C227-BRS3-2` (qty 1) → **tidak dihitung** untuk kedua SKU.
 2. **R2 dicek setelah R1.** Resi 1 baris dengan qty 2 atau lebih → gugur.
-3. **R4 digabung**, bukan per kurir (alur harian). *Pengecualian: mode event
-   (`bat\proses-event.bat`, flag `--event`) menghitung per kurir — J&T dan SPX Hemat masing-masing
-   minimal 3 resi, SPX Standard tidak ikut; lihat `kurir_hitung` di `hitung_sku_spesial` dan
-   [jadwal-proses.md](jadwal-proses.md).* (Jika per kurir: SKU spesial bila J&T ≥ 3 **atau** SPX ≥ 3 —
-   pada data contoh hasilnya menjadi 18 SKU karena `BM-LCB009` = 2 J&T + 2 SPX.)
+3. **R4 per kurir** (sejak 07-12-2026, sebelumnya J&T+SPX digabung): SKU spesial J&T bila resi
+   J&T-nya ≥ 3, spesial SPX bila resi SPX-nya ≥ 3. SKU dengan 2 J&T + 2 SPX **tidak** spesial dan
+   mengalir ke satuan masing-masing kurir. Mode event (`bat\proses-event.bat`, flag `--event`)
+   membagi lebih halus: J&T tanpa NDD, J&T NDD, SPX Hemat; SPX Standard tidak ikut. Lihat
+   `kurir_hitung` di `hitung_sku_spesial` dan [jadwal-proses.md](jadwal-proses.md).
 4. Filter kurir dilakukan **per resi setelah** R1, jadi resi multi-baris dengan kurir apa pun tetap gugur.
 5. **SKU berawalan `C225-UB` SENGAJA dikecualikan** dari status spesial walau resinya memenuhi
    R4 (kondisi khusus tim, 06-10-2026) — dicocokkan dengan **awalan**, bukan nama SKU persis,
@@ -302,7 +302,7 @@ Hasil: **X = 3 resi → spesial**, Z = 2 resi → tidak spesial. Total SKU spesi
 | Minimal resi per SKU | `3` | `MIN_RESI` |
 | Awalan SKU yang dikecualikan dari spesial | `("C225-UB",)` | `AWALAN_SKU_DIKECUALIKAN_SPESIAL` |
 | Kurir yang dihitung | `("J&T", "SPX")` | `KURIR_DIIZINKAN` |
-| Mode hitung kurir | gabungan | ubah logika R4 jika ingin per kurir |
+| Mode hitung kurir | per kurir | `kurir_hitung` (`main.py` selalu memberikannya dari `--kurir`) |
 | Kolom wajib | `No pesanan, SKU, qty, Kurir` | `KOLOM_WAJIB` |
 | Urutan tabel/PDF | No Rak naik, lalu SKU naik | `hitung_sku_spesial()` (`sort_values`) |
 | Warna latar per lantai (kosmetik) | lantai 1/2/3 → biru/hijau/oranye | `WARNA_LANTAI` |

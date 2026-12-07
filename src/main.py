@@ -1,16 +1,16 @@
 """Otomatisasi: download Laporan Siap Proses (Jubelio) -> PDF daftar SKU spesial.
 
 Pemakaian:
-    python src/main.py                      # download dari Jubelio lalu buat PDF
+    python src/main.py                      # download dari Jubelio lalu buat PDF J&T & PDF SPX
     python src/main.py --excel file.xlsx    # lewati download, proses file yang ada
     python src/main.py --excel file.xlsx --tanpa-cek-nilai   # tanpa akses API sama sekali
 
 Proses sampai label pengiriman (proses_label.py):
-    python src/main.py --label                          # MODE UJI: hanya tampilkan rencana
-    python src/main.py --label --sku T01-BSBI-5         # mode uji untuk 1 SKU saja
-    python src/main.py --label --jalankan               # proses sungguhan semua SKU spesial
-    python src/main.py --label --sku T01-BSBI-5 --jalankan
-    python src/main.py --label --tanpa-reguler --jalankan   # SKU spesial saja, tanpa lanjut reguler
+    python src/main.py --label --kurir jnt                  # MODE UJI: hanya tampilkan rencana
+    python src/main.py --label --kurir jnt --sku T01-BSBI-5     # mode uji untuk 1 SKU saja
+    python src/main.py --label --kurir jnt --jalankan           # sungguhan semua SKU spesial J&T
+    python src/main.py --label --kurir spx --sku T01-BSBI-5 --jalankan
+    python src/main.py --label --kurir spx --tanpa-reguler --jalankan   # spesial saja, tanpa reguler
     python src/main.py --lanjut PICK-000154839 --jalankan   # lanjutkan picklist yang terhenti
     python src/main.py --lanjut PICK-000157269 --nama KOMBINASI-REGULER-LANTAI2 \
         --subfolder KOMBINASI --sesi 2026-10-06/11 --jalankan
@@ -38,28 +38,25 @@ label PDF juga), boleh dibatasi 1 skenario saja lewat --channel:
     python src/main.py --urgent --channel gtl-sicepat --jalankan
     python src/main.py --urgent --channel jne-lex --jalankan
 
+J&T dan SPX SELALU DIPISAH: --label dan --reguler WAJIB --kurir (jnt atau spx; mode event lihat
+di bawah). SKU spesial dihitung PER KURIR, jadi hasilnya SPESIAL/SATUAN/KOMBINASI J&T dan
+SPESIAL/SATUAN/KOMBINASI SPX (subfolder JNT_* dan SPX_*):
+    python src/main.py --label --kurir jnt --tanpa-reguler --jalankan
+    python src/main.py --label --kurir spx --tanpa-reguler --jalankan
+
 Picklist sisa reguler (proses_label.py): pesanan channel TikTok Shop ("Shop | Tokopedia" &
 "TOKOPEDIA" TP-...) & Shopee, kurir J&T/SPX, yang BUKAN bagian SKU spesial hari itu - dipecah 2: (1) 1 SKU 1 qty
 yang tidak spesial, (2) kombinasi/multi-baris. Lewat "--label --jalankan" dijalankan otomatis
 SETELAH proses SKU spesial (perlu tahu SKU mana yang sudah spesial) - DILEWATI kalau dipakai
 bersama --sku (proses cuma sebagian SKU, daftar SKU spesial belum lengkap utk pengecualian).
 Bisa juga berdiri sendiri lewat --reguler, boleh dibatasi 1 bagian saja lewat --bagian:
-    python src/main.py --reguler                          # MODE UJI: hanya tampilkan rencana
-    python src/main.py --reguler --bagian 1qty --jalankan
-    python src/main.py --reguler --bagian kombinasi --jalankan
-
-Pemisahan J&T/SPX (dipakai TIPE 2 & TIPE 3 - lihat proses-harian.bat/docs/jadwal-proses.md):
-tambahkan --kurir jnt atau --kurir spx ke --label maupun --reguler supaya J&T dan SPX jadi
-picklist terpisah saat pembuatan (bukan digabung seperti TIPE 1/TIPE 4). Penentuan SKU
-spesial sendiri TETAP menggabung J&T+SPX, --kurir hanya membatasi resi mana yang benar-benar
-dipicklist:
-    python src/main.py --label --kurir jnt --tanpa-reguler --jalankan
-    python src/main.py --reguler --bagian 1qty --kurir spx --jalankan
+    python src/main.py --reguler --kurir jnt               # MODE UJI: hanya tampilkan rencana
+    python src/main.py --reguler --bagian 1qty --kurir jnt --jalankan
+    python src/main.py --reguler --bagian kombinasi --kurir spx --jalankan
 
 Mode EVENT (hari 10.10/11.11/12.12 dst, lihat docs/jadwal-proses.md; proses-event.bat): J&T,
-SPX Hemat, dan SPX Standard dipisah SEPANJANG HARI. Berdiri sendiri dari alur harian - tanpa
---event, perilaku semua flag di atas TIDAK berubah. J&T dan SPX Hemat: spesial, satuan, kombinasi
-(penentuan SKU spesial dihitung PER KURIR, bukan digabung) lewat --event + --kurir jnt|jnt-ndd|spx-hemat
+SPX Hemat, dan SPX Standard dipisah SEPANJANG HARI. Berdiri sendiri dari alur harian. J&T dan SPX Hemat: spesial, satuan, kombinasi
+(penentuan SKU spesial dihitung per kurir) lewat --event + --kurir jnt|jnt-ndd|spx-hemat
 (jnt = J&T Standard+Hemat TANPA NEXT-DAY DELIVERY; jnt-ndd = hanya J&T NEXT-DAY DELIVERY);
 SPX Standard: hanya dipecah per lantai (1/2/3/LAINNYA) lewat --spx-standard. Versi Shopee Pagi
 (jam pesan s.d. 12:00, folder hasil TERPISAH): --kurir spx-hemat-pagi dan --spx-standard --pagi:
@@ -556,7 +553,7 @@ def _main() -> int:
     ap.add_argument("--non-wajib", action="store_true",
                     help="dipakai bersama --label/--reguler: tulis 'NON WAJIB KELUAR' di kolom U "
                         "PICKLIST.xlsx tiap picklist proses ini (TIPE 2/3 langkah SPX, TIPE 4 "
-                        "langkah SPX-J&T)")
+                        "langkah J&T & SPX)")
     ap.add_argument("--non-wajib-sore", action="store_true",
                     help="seperti --non-wajib, tapi hanya kalau menu mulai dijalankan setelah "
                         "16.00 (16.01 dst; jam menu dibaca dari env WAKTU_MENU_MULAI, epoch detik, "
@@ -569,10 +566,10 @@ def _main() -> int:
     ap.add_argument("--bagian", choices=["1qty", "kombinasi"],
                     help="dipakai bersama --reguler: batasi ke 1 bagian saja")
     ap.add_argument("--kurir", choices=["jnt", "spx", "jnt-ndd", "spx-hemat", "spx-hemat-pagi"],
-                    help="dipakai bersama --label atau --reguler: pisahkan J&T dan SPX jadi "
-                        "picklist sendiri-sendiri, bukan digabung (dipakai TIPE 2 & TIPE 3 - "
-                        "lihat proses-harian.bat/docs/jadwal-proses.md); tanpa --kurir = J&T "
-                        "dan SPX digabung seperti semula (TIPE 1/TIPE 4). jnt-ndd (J&T "
+                    help="WAJIB bersama --label atau --reguler: J&T dan SPX selalu jadi picklist "
+                        "sendiri-sendiri, dan SKU spesial dihitung per kurir (lihat "
+                        "docs/jadwal-proses.md). Tanpa --label/--reguler: batasi laporan SKU "
+                        "spesial ke 1 kurir (kosong = laporan J&T dan SPX terpisah). jnt-ndd (J&T "
                         "NEXT-DAY DELIVERY), spx-hemat & spx-hemat-pagi (s.d. jam 12:00, "
                         "folder hasil terpisah) hanya untuk mode event dan WAJIB bersama "
                         "--event; di mode event --kurir jnt = J&T TANPA NEXT-DAY DELIVERY")
@@ -762,34 +759,36 @@ def _main() -> int:
 
         df, nilai = muat_data_excel(log, args, token)
 
-        tabel, ringkasan = hitung_sku_spesial(df, nilai, kurir_hitung(args))
-        log.info("Baris %d | resi %d | lolos 1 baris %d | qty1 %d | J&T/SPX %d | "
-                 "nilai 0 (kreator) %d | lolos nilai %d",
-                 ringkasan["total_baris"], ringkasan["total_resi"], ringkasan["resi_1_baris"],
-                 ringkasan["resi_1_baris_qty1"], ringkasan["resi_lolos_kurir"],
-                 ringkasan["resi_nilai_0"], ringkasan["resi_lolos_nilai"])
-        if ringkasan["resi_tanpa_nilai"]:
-            log.warning("%d resi kandidat tidak ditemukan nilainya di API "
-                        "(dikeluarkan dari hitungan spesial)", ringkasan["resi_tanpa_nilai"])
-        log.info("Kandidat (rencana): %d SKU spesial, %d resi spesial",
-                 ringkasan["total_sku_spesial"], ringkasan["total_resi_spesial"])
-        lama_daftar = time.monotonic() - mulai
+        for kurir in kurir_laporan(args):      # --label selalu 1 kurir (wajib --kurir)
+            args_kurir = argparse.Namespace(**{**vars(args), "kurir": kurir})
+            tabel, ringkasan = hitung_sku_spesial(df, nilai, kurir_hitung(args_kurir))
+            log.info("[%s] Baris %d | resi %d | lolos 1 baris %d | qty1 %d | lolos kurir %d | "
+                     "nilai 0 (kreator) %d | lolos nilai %d", kurir,
+                     ringkasan["total_baris"], ringkasan["total_resi"], ringkasan["resi_1_baris"],
+                     ringkasan["resi_1_baris_qty1"], ringkasan["resi_lolos_kurir"],
+                     ringkasan["resi_nilai_0"], ringkasan["resi_lolos_nilai"])
+            if ringkasan["resi_tanpa_nilai"]:
+                log.warning("%d resi kandidat tidak ditemukan nilainya di API "
+                            "(dikeluarkan dari hitungan spesial)", ringkasan["resi_tanpa_nilai"])
+            log.info("[%s] Kandidat (rencana): %d SKU spesial, %d resi spesial", kurir,
+                     ringkasan["total_sku_spesial"], ringkasan["total_resi_spesial"])
+            lama_daftar = time.monotonic() - mulai
 
-        if proses_sungguhan:
-            # PDF BELUM dibuat di sini: dibuat proses_label_sku() setelah proses SKU spesial
-            # betul-betul jalan, dari jumlah pesanan AKTUAL yang berhasil dipicklist (bisa
-            # beda dari kandidat di atas kalau ada yang dilewati/gagal/stok kosong).
-            return proses_label_sku(log, token, df, tabel, ringkasan, args, lama_daftar, waktu)
+            if proses_sungguhan:
+                # PDF BELUM dibuat di sini: dibuat proses_label_sku() setelah proses SKU spesial
+                # betul-betul jalan, dari jumlah pesanan AKTUAL yang berhasil dipicklist (bisa
+                # beda dari kandidat di atas kalau ada yang dilewati/gagal/stok kosong).
+                return proses_label_sku(log, token, df, tabel, ringkasan, args, lama_daftar, waktu)
 
-        FOLDER_PDF.mkdir(parents=True, exist_ok=True)
-        pdf = FOLDER_PDF / nama_pdf_spesial(waktu, args)
-        buat_pdf(tabel, ringkasan, pdf, waktu)
-        log.info("SELESAI: %d SKU spesial, %d resi spesial -> %s",
-                 ringkasan["total_sku_spesial"], ringkasan["total_resi_spesial"], pdf)
-        log.info("Daftar resi spesial (urut rak) dibuat dalam %s", durasi(lama_daftar))
+            FOLDER_PDF.mkdir(parents=True, exist_ok=True)
+            pdf = FOLDER_PDF / nama_pdf_spesial(waktu, args_kurir)
+            buat_pdf(tabel, ringkasan, pdf, waktu)
+            log.info("[%s] SELESAI: %d SKU spesial, %d resi spesial -> %s", kurir,
+                     ringkasan["total_sku_spesial"], ringkasan["total_resi_spesial"], pdf)
+            log.info("Daftar resi spesial (urut rak) dibuat dalam %s", durasi(lama_daftar))
 
-        if args.label:
-            return proses_label_sku(log, token, df, tabel, ringkasan, args, lama_daftar, waktu)
+            if args.label:
+                return proses_label_sku(log, token, df, tabel, ringkasan, args, lama_daftar, waktu)
         return 0
     except Exception as e:   # noqa: BLE001 - catat semua kegagalan ke log
         log.exception("GAGAL: %s", e)
@@ -972,7 +971,9 @@ def muat_data_excel(log: logging.Logger, args, token: str | None):
     simpan_nilai, tak_ketemu = (data or {}).get("nilai"), (data or {}).get("tak_ketemu", [])
     if not args.tanpa_cek_nilai:
         import jubelio
-        kandidat = resi_kandidat(df, kurir_hitung(args))
+        # nilai diambil untuk SEMUA kandidat J&T + SPX walau langkah ini satu kurir: snapshot dipakai
+        # ulang langkah kurir berikutnya (tanpa ini nilainya dicari satu per satu lagi)
+        kandidat = resi_kandidat(df)
         if simpan_nilai is not None:        # nilai semua pesanan Siap Proses sudah ada di snapshot
             nilai = {no: v for no, v in simpan_nilai.items() if no in kandidat}
             belum = kandidat - nilai.keys() - set(tak_ketemu)
@@ -1071,6 +1072,7 @@ def reguler_picklist(log: logging.Logger, args) -> int:
     return 1 if gagal else 0
 
 
+KURIR_HARIAN = ("jnt", "spx")   # dua kurir alur harian, selalu diproses terpisah
 KURIR_MODE_EVENT = ("jnt", "jnt-ndd", "spx-hemat", "spx-hemat-pagi")   # nilai --kurir yang sah dgn --event
 KURIR_HANYA_EVENT = ("jnt-ndd", "spx-hemat", "spx-hemat-pagi")         # nilai --kurir yang WAJIB --event
 
@@ -1079,13 +1081,14 @@ def terapkan_kurir_event(args) -> None:
     """Mode event: `--kurir jnt` berarti J&T TANPA NEXT-DAY DELIVERY (NDD punya `--kurir jnt-ndd`
     sendiri), jadi diterjemahkan ke kunci internal "jnt-event" (filter j&t, NDD dibuang - lihat
     proses_label.KURIR_KECUALI_SHIPPER & sku_spesial.KURIR_KECUALI_HITUNG). Tanpa --event "jnt"
-    TETAP menyertakan NDD (alur harian tidak berubah). Dipanggil sekali setelah validasi flag."""
+    TETAP menyertakan NDD (alur harian). Dipanggil sekali setelah validasi flag."""
     if args.event and args.kurir == "jnt":
         args.kurir = "jnt-event"
 
 
 def pesan_salah_mode_event(args) -> str | None:
-    """Pesan error kalau kombinasi flag mode event salah, None kalau sah. Dipisah dari argparse
+    """Pesan error kalau kombinasi flag kurir/mode event salah, None kalau sah. --label/--reguler
+    WAJIB --kurir (J&T dan SPX tidak pernah digabung). Dipisah dari argparse
     supaya mudah diuji. SPX Hemat tanpa --event DITOLAK (bukan diam-diam dihitung digabung):
     penentuan SKU spesial per kurir hanya berlaku dengan --event, jadi salah ketik di .bat tidak
     boleh menghasilkan picklist dengan hitungan yang tidak dimaksud."""
@@ -1098,6 +1101,8 @@ def pesan_salah_mode_event(args) -> str | None:
             return "--event dipakai bersama --label atau --reguler (atau --jnt-siang)"
         if args.kurir not in KURIR_MODE_EVENT:
             return "--event butuh --kurir " + " atau ".join(KURIR_MODE_EVENT)
+    if (args.label or args.reguler) and not args.kurir:
+        return "J&T dan SPX wajib dipisah: tambahkan --kurir jnt atau --kurir spx"
     if (args.non_wajib or args.non_wajib_sore) and not (args.label or args.reguler):
         return "--non-wajib/--non-wajib-sore dipakai bersama --label atau --reguler"
     if args.pagi and not args.spx_standard:
@@ -1129,21 +1134,25 @@ def pracek_lewati(k, args) -> str | None:
     import proses_label
     n = proses_label.jumlah_siap_proses(k, args.kurir)
     if n is not None and n < minimal:
-        return (f"hanya {n} pesanan Siap Proses untuk kurir {args.kurir or 'J&T + SPX'} "
+        return (f"hanya {n} pesanan Siap Proses untuk kurir {args.kurir} "
                 f"(butuh >= {minimal} untuk {apa}) - langkah dilewati")
     return None
 
 
 def kurir_hitung(args) -> str | None:
-    """Kurir untuk penentuan SKU spesial (sku_spesial.hitung_sku_spesial): HANYA mode event yang
-    menghitung per kurir; selain itu None = J&T+SPX digabung seperti semula, APA PUN nilai
-    --kurir (TIPE 2/3 harian tetap menggabung)."""
-    return args.kurir if getattr(args, "event", False) else None
+    """Kurir untuk penentuan SKU spesial (sku_spesial.hitung_sku_spesial): selalu nilai --kurir,
+    harian maupun event - J&T dan SPX tidak pernah dijumlahkan."""
+    return args.kurir
+
+
+def kurir_laporan(args) -> list:
+    """Kurir yang dibuatkan daftar SKU spesial: --kurir, atau J&T lalu SPX (laporan tanpa --kurir)."""
+    return [args.kurir] if args.kurir else list(KURIR_HARIAN)
 
 
 def nama_pdf_spesial(waktu: datetime, args) -> str:
-    """Nama PDF ringkasan SKU spesial. Mode event diberi akhiran kurir supaya hitungan J&T dan
-    SPX Hemat (dijalankan berturut-turut, bisa dalam menit yang sama) tidak saling menimpa."""
+    """Nama PDF ringkasan SKU spesial, berakhiran kurir supaya hitungan J&T dan SPX (dijalankan
+    berturut-turut, bisa dalam menit yang sama) tidak saling menimpa."""
     akhiran = f"_{args.kurir.removesuffix('-event')}" if kurir_hitung(args) else ""
     return f"SKU_Spesial_{waktu:%Y-%m-%d_%H%M}{akhiran}.pdf"
 

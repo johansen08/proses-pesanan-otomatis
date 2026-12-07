@@ -209,14 +209,15 @@ def uji_pilah_gabung_lintas_sesi():
         k = _siapkan(tmp)
         h = ps.pilah(k, tmp)
         assert h["pdf"] == 2 and h["halaman"] == 5 and h["tak_cocok"] == 1, h  # O4 batal
-        assert set(h["layak"]) == {"X"} and len(h["layak"]["X"]) == 3, h["layak"]
+        assert set(h["layak"]) == {"SPX"} and set(h["layak"]["SPX"]) == {"X"}, h["layak"]
+        assert len(h["layak"]["SPX"]["X"]) == 3, h["layak"]
         assert h["sisa_sku"] == 1  # Y baru 2 resi
-        pdf_x = tmp / "SPESIAL-SATUAN-1-2" / "SPESIAL-SATUAN_2A_X_3resi.pdf"
+        pdf_x = tmp / "SPESIAL-SATUAN-1-2-SPX" / "SPESIAL-SATUAN_SPX_2A_X_3resi.pdf"
         assert pdf_x.exists() and len(PdfReader(str(pdf_x)).pages) == 3
         teks = "".join(p.extract_text() for p in PdfReader(str(pdf_x)).pages)
         assert all(r in teks for r in ("R1", "R2", "R5")) and "R3" not in teks
-        assert (tmp / "SPESIAL-SATUAN-1-2" / "detail-resi-spesial-satuan-1-2.xlsx").exists()
-        assert not (tmp / "SPESIAL-SATUAN-1-2" / "SPESIAL-SATUAN_2A_Y_2resi.pdf").exists()
+        assert (tmp / "SPESIAL-SATUAN-1-2-SPX" / "detail-resi-spesial-satuan-1-2-SPX.xlsx").exists()
+        assert not (tmp / "SPESIAL-SATUAN-1-2-SPX" / "SPESIAL-SATUAN_SPX_2A_Y_2resi.pdf").exists()
     print("  X gabungan 2 sesi (3 resi) dikelompokkan, Y (2) tidak, item batal dibuang")
 
 
@@ -226,8 +227,9 @@ def uji_sisa_satuan_per_kelompok_rak():
         k = _siapkan(tmp)
         h = ps.pilah(k, tmp)
         # sisa = Y (O3 di picklist 10, O6 di picklist 20); Z batal dibuang; X pindah ke spesial
-        assert {kel: [b["resi"] for b in bs] for kel, bs in h["sisa"].items()} ==             {"1QTY-REGULER-2A": ["R3", "R6"]}, h["sisa"]
-        pdf = tmp / "SISA-SATUAN-1-2" / "SISA-SATUAN_1QTY-REGULER-2A_2resi.pdf"
+        assert {kel: [b["resi"] for b in bs] for kel, bs in h["sisa"]["SPX"].items()} == {
+            "1QTY-REGULER-2A": ["R3", "R6"]}, h["sisa"]
+        pdf = tmp / "SISA-SATUAN-1-2-SPX" / "SISA-SATUAN_SPX_1QTY-REGULER-2A_2resi.pdf"
         assert pdf.exists()
         teks = "".join(p.extract_text() for p in PdfReader(str(pdf)).pages)
         assert "R3" in teks and "R6" in teks and "R1" not in teks
@@ -247,14 +249,14 @@ def uji_pilih_sesi():
         k = _siapkan(tmp)
         assert [f.name[:14] for f in ps.cari_pdf_satuan(tmp, ["2"])] == ["PICK-000000020"]
         h = ps.pilah(k, tmp, min_resi=1, buat_pdf=False, sesi=["2"])
-        assert h["sesi"] == "2" and h["folder"].name == "SPESIAL-SATUAN-2" and h["halaman"] == 2
+        assert h["sesi"] == "2" and [f.name for f in h["folder"]] == ["SPESIAL-SATUAN-2-SPX"] and h["halaman"] == 2
         from openpyxl import load_workbook
-        ws = load_workbook(h["folder"] / "detail-resi-spesial-satuan-2.xlsx")["Detail"]
+        ws = load_workbook(h["folder"][0] / "detail-resi-spesial-satuan-2-SPX.xlsx")["Detail"]
         baris = list(ws.iter_rows(values_only=True))
         assert baris[0] == ("No Picklist", "SKU", "No Pesanan", "No Resi")
         assert baris[1] == ("PICK-000000020", "X", "O5", "R5"), baris[1]
         # format SAMA dengan detail-resi-spesial.xlsx (proses_label): 1 sheet "Detail", 4 kolom, tanpa tambahan
-        wb = load_workbook(h["folder"] / "detail-resi-spesial-satuan-2.xlsx")
+        wb = load_workbook(h["folder"][0] / "detail-resi-spesial-satuan-2-SPX.xlsx")
         assert wb.sheetnames == ["Detail"] and ws.max_column == 4, (wb.sheetnames, ws.max_column)
         assert list(baris[0]) == proses_label.KOLOM_DETAIL_SPESIAL
         assert [ws.column_dimensions[c].width for c in "ABCD"] == [18, 16, 22, 18]
@@ -275,9 +277,9 @@ def uji_satuan_asal_diberi_penanda_dikurasi():
         assert kurasi_satuan.baca() == {str(f.resolve()): "1-2" for f in asal}
         # penanda hanya berlaku selama folder hasilnya ada
         import shutil
-        shutil.rmtree(tmp / "SPESIAL-SATUAN-1-2", ignore_errors=True)
+        shutil.rmtree(tmp / "SPESIAL-SATUAN-1-2-SPX", ignore_errors=True)
         assert kurasi_satuan.baca(), "folder SISA-SATUAN masih ada -> penanda masih berlaku"
-        shutil.rmtree(tmp / "SISA-SATUAN-1-2")
+        shutil.rmtree(tmp / "SISA-SATUAN-1-2-SPX")
         assert kurasi_satuan.baca() == {}
     print("  PDF satuan asal ditandai dikurasi hanya saat folder hasil dibuat; hilang kalau folder hasil dihapus")
 
@@ -287,8 +289,8 @@ def uji_status_tercetak_hasil_pilah_dijaga_saat_dibuat_ulang():
         tmp = Path(d)
         k = _siapkan(tmp)
         ps.pilah(k, tmp)
-        spesial = tmp / "SPESIAL-SATUAN-1-2" / "SPESIAL-SATUAN_2A_X_3resi.pdf"
-        sisa = tmp / "SISA-SATUAN-1-2" / "SISA-SATUAN_1QTY-REGULER-2A_2resi.pdf"
+        spesial = tmp / "SPESIAL-SATUAN-1-2-SPX" / "SPESIAL-SATUAN_SPX_2A_X_3resi.pdf"
+        sisa = tmp / "SISA-SATUAN-1-2-SPX" / "SISA-SATUAN_SPX_1QTY-REGULER-2A_2resi.pdf"
         for f in (spesial, sisa):
             print_spesial.catat_sudah_dicetak(f)
         ps.pilah(k, tmp)   # sama persis -> status tercetak tetap
@@ -306,26 +308,26 @@ def uji_analisis_saja_cache_dan_ringkasan_json():
         k = _siapkan(tmp)
         cache = tmp / "cache" / "analisis.json"
         h = ps.pilah(k, tmp, tulis=False, cache=cache)
-        assert not (tmp / "SPESIAL-SATUAN-1-2").exists() and not (tmp / "SISA-SATUAN-1-2").exists()  # tidak menulis
+        assert not (tmp / "SPESIAL-SATUAN-1-2-SPX").exists() and not (tmp / "SISA-SATUAN-1-2-SPX").exists()  # tidak menulis
         assert cache.exists()
         # tahap "buat": cache dipakai, Jubelio (klien) tidak disentuh sama sekali
         h2 = ps.pilah(None, tmp, cache=cache)
-        assert set(h2["layak"]) == {"X"} and h2["tak_cocok"] == 1 and (tmp / "SPESIAL-SATUAN-1-2").is_dir()
+        assert set(h2["layak"]["SPX"]) == {"X"} and h2["tak_cocok"] == 1 and (tmp / "SPESIAL-SATUAN-1-2-SPX").is_dir()
         # ambang berubah: tetap dari cache, hasil beda, file lama dibersihkan
         h3 = ps.pilah(None, tmp, min_resi=2, cache=cache)
-        assert set(h3["layak"]) == {"X", "Y"}
+        assert set(h3["layak"]["SPX"]) == {"X", "Y"}
         h4 = ps.pilah(None, tmp, min_resi=3, cache=cache)
-        assert not (tmp / "SPESIAL-SATUAN-1-2" / "SPESIAL-SATUAN_2A_Y_2resi.pdf").exists()   # sisa dari ambang 2
-        assert sorted(p.name for p in (tmp / "SPESIAL-SATUAN-1-2").iterdir()) == [
-            "SPESIAL-SATUAN_2A_X_3resi.pdf", "detail-resi-spesial-satuan-1-2.xlsx"]
+        assert not (tmp / "SPESIAL-SATUAN-1-2-SPX" / "SPESIAL-SATUAN_SPX_2A_Y_2resi.pdf").exists()   # sisa dari ambang 2
+        assert sorted(p.name for p in (tmp / "SPESIAL-SATUAN-1-2-SPX").iterdir()) == [
+            "SPESIAL-SATUAN_SPX_2A_X_3resi.pdf", "detail-resi-spesial-satuan-1-2-SPX.xlsx"]
         # PDF berubah -> cache tidak berlaku (None -> baca_cache gagal -> butuh klien)
         pdf = ps.cari_pdf_satuan(tmp)[0]
         pdf.write_bytes(pdf.read_bytes() + b"\n%x")
         assert ps.baca_cache(cache, tmp, ps.cari_pdf_satuan(tmp)) is None
         j = ps.ringkasan_json(h4)
-        assert j["spesial"] == [{"sku": "X", "n": 3, "rak": "2A", "sesi": {"1": 2, "2": 1}}], j
-        assert j["sisa"] == {"2A": 2} and j["tak_cocok"] == 1 and j["folder"] == [
-            "SPESIAL-SATUAN-1-2", "SISA-SATUAN-1-2"]
+        assert j["spesial"] == [{"kurir": "SPX", "sku": "X", "n": 3, "rak": "2A", "sesi": {"1": 2, "2": 1}}], j
+        assert j["sisa"] == {"SPX": {"2A": 2}} and j["n_pdf"] == 2 and j["tak_cocok"] == 1 and j["folder"] == [
+            "SPESIAL-SATUAN-1-2-SPX", "SISA-SATUAN-1-2-SPX"]
         json_utuh = ps.PENANDA_JSON + __import__("json").dumps(j)
         assert json_utuh.startswith("##HASIL## ")
     print("  analisis-saja tidak menulis; cache menghindari Jubelio; pilah ulang membersihkan file lama; ringkasan JSON")
@@ -336,7 +338,7 @@ def uji_ambang_dan_tanpa_pdf():
         tmp = Path(d)
         k = _siapkan(tmp)
         h = ps.pilah(k, tmp, min_resi=2, buat_pdf=False)
-        assert set(h["layak"]) == {"X", "Y"}
+        assert set(h["layak"]["SPX"]) == {"X", "Y"}
         assert [f.suffix for f in h["file"]] == [".xlsx"]  # tanpa PDF
     print("  --min-resi 2 memasukkan Y; --tanpa-pdf hanya Excel")
 
@@ -355,7 +357,7 @@ def uji_spesial_satuan_urut_rak_lalu_sku():
         tmp = Path(d)
         k = _siapkan(tmp)
         h = ps.pilah(k, tmp)
-        assert [f.name for f in h["file"] if f.suffix == ".pdf" and "SPESIAL" in f.name] == ["SPESIAL-SATUAN_2A_X_3resi.pdf"]
+        assert [f.name for f in h["file"] if f.suffix == ".pdf" and "SPESIAL" in f.name] == ["SPESIAL-SATUAN_SPX_2A_X_3resi.pdf"]
         j = ps.ringkasan_json(h)
         assert [(x["rak"], x["sku"]) for x in j["spesial"]] == [("2A", "X")]
     print("  SPESIAL-SATUAN urut rak (1B,2A,2B,3A,3B,LAINNYA) lalu SKU; rak dominan ada di nama file & ringkasan")
@@ -377,11 +379,11 @@ def uji_pilah_ulang_di_atas_pdf_yang_sudah_dikurasi_ditolak():
             assert False, "harus ditolak: resi akan ada di dua folder hasil"
         except ps.KurasiBentrok as e:
             assert "SPESIAL-SATUAN-1-2" in str(e) and "hapus folder" in str(e), e
-        assert not (tmp / "SPESIAL-SATUAN-1").exists() and not (tmp / "SISA-SATUAN-1").exists()   # tidak ada yang ditulis
+        assert not (tmp / "SPESIAL-SATUAN-1-SPX").exists() and not (tmp / "SISA-SATUAN-1-SPX").exists()   # tidak ada yang ditulis
         ps.pilah(k, tmp, min_resi=1)                      # sesi sama: tidak bentrok
         ps.pilah(k, tmp, sesi=["1"], buat_pdf=False)      # mode hanya-Excel tidak menandai -> tidak bentrok
-        shutil.rmtree(tmp / "SPESIAL-SATUAN-1-2", ignore_errors=True)
-        shutil.rmtree(tmp / "SISA-SATUAN-1-2", ignore_errors=True)  # folder lama dihapus -> penanda tak berlaku -> boleh
+        shutil.rmtree(tmp / "SPESIAL-SATUAN-1-2-SPX", ignore_errors=True)
+        shutil.rmtree(tmp / "SISA-SATUAN-1-2-SPX", ignore_errors=True)  # folder lama dihapus -> penanda tak berlaku -> boleh
         assert kurasi_satuan.bentrok(asal, "1") == {}
         ps.pilah(k, tmp, sesi=["1"])
     print("  PDF yang sudah dikurasi ke folder hasil lain: analisis memperingatkan, buat ditolak; sesi sama/folder lama dihapus boleh")
@@ -451,15 +453,15 @@ def uji_mode_hanya_excel_tanpa_pdf_dan_tanpa_penanda():
         tmp = Path(d)
         k = _siapkan(tmp)
         h = ps.pilah(k, tmp, buat_pdf=False)
-        assert [f.name for f in h["file"]] == ["detail-resi-spesial-satuan-1-2.xlsx"]
-        assert not (tmp / "SISA-SATUAN-1-2").exists() and not any((tmp / "SPESIAL-SATUAN-1-2").glob("*.pdf"))
+        assert [f.name for f in h["file"]] == ["detail-resi-spesial-satuan-1-2-SPX.xlsx"]
+        assert not (tmp / "SISA-SATUAN-1-2-SPX").exists() and not any((tmp / "SPESIAL-SATUAN-1-2-SPX").glob("*.pdf"))
         assert kurasi_satuan.baca() == {} and "dikurasi" not in h
         assert ps.ringkasan_json(h)["tanpa_pdf"] is True
         # sesudah mode PDF lalu hanya-Excel pada sesi sama: PDF lama hilang, penanda dicabut (tak ada pengganti)
         ps.pilah(k, tmp)
         assert kurasi_satuan.baca()
         ps.pilah(k, tmp, buat_pdf=False)
-        assert kurasi_satuan.baca() == {} and not any((tmp / "SPESIAL-SATUAN-1-2").glob("*.pdf"))
+        assert kurasi_satuan.baca() == {} and not any((tmp / "SPESIAL-SATUAN-1-2-SPX").glob("*.pdf"))
         assert ps.ringkasan_json(ps.pilah(k, tmp))["tanpa_pdf"] is False
     print("  mode hanya-Excel: tanpa PDF/SISA, tanpa penanda dikurasi (dan mencabut penanda dari mode PDF sebelumnya)")
 
@@ -523,21 +525,21 @@ def uji_pilah_lanjutan_sisa_lama_digabung_sesi_baru():
         tmp = Path(d)
         k = _siapkan(tmp)
         ps.pilah(k, tmp)                                    # putaran 1: X spesial (3), Y sisa (2)
-        spesial_lama = sorted((tmp / "SPESIAL-SATUAN-1-2").glob("*.pdf"))
+        spesial_lama = sorted((tmp / "SPESIAL-SATUAN-1-2-SPX").glob("*.pdf"))
         isi_lama = [f.read_bytes() for f in spesial_lama]
         k2 = _siapkan_sesi3(tmp, k)
         h = ps.pilah(k2, tmp, sesi=["3"], lanjutan_dari="1-2")
         assert h["sesi"] == "1-2+3" and h["sudah_spesial"] == 3, h["sesi"]   # R1, R2, R5 sudah jadi spesial
-        assert set(h["layak"]) == {"Y"} and sorted(b["resi"] for b in h["layak"]["Y"]) == ["R3", "R6", "R7"], h["layak"]
-        assert not h["sisa"] and not (tmp / "SISA-SATUAN-1-2+3").exists()
-        pdf_y = tmp / "SPESIAL-SATUAN-1-2+3" / "SPESIAL-SATUAN_2A_Y_3resi.pdf"
+        assert set(h["layak"]["SPX"]) == {"Y"} and sorted(b["resi"] for b in h["layak"]["SPX"]["Y"]) == ["R3", "R6", "R7"], h["layak"]
+        assert not h["sisa"] and not (tmp / "SISA-SATUAN-1-2+3-SPX").exists()
+        pdf_y = tmp / "SPESIAL-SATUAN-1-2+3-SPX" / "SPESIAL-SATUAN_SPX_2A_Y_3resi.pdf"
         assert pdf_y.exists() and len(PdfReader(str(pdf_y)).pages) == 3
-        assert (tmp / "SPESIAL-SATUAN-1-2+3" / "detail-resi-spesial-satuan-1-2+3.xlsx").exists()
+        assert (tmp / "SPESIAL-SATUAN-1-2+3-SPX" / "detail-resi-spesial-satuan-1-2+3-SPX.xlsx").exists()
         # hasil putaran 1 (yang sudah dicetak) tidak disentuh; X tidak muncul lagi di putaran 2
-        assert [f.read_bytes() for f in sorted((tmp / "SPESIAL-SATUAN-1-2").glob("*.pdf"))] == isi_lama
-        assert not list((tmp / "SPESIAL-SATUAN-1-2+3").glob("*_X_*"))
+        assert [f.read_bytes() for f in sorted((tmp / "SPESIAL-SATUAN-1-2-SPX").glob("*.pdf"))] == isi_lama
+        assert not list((tmp / "SPESIAL-SATUAN-1-2+3-SPX").glob("*_X_*"))
         # SISA-SATUAN-1-2 digantikan: tidak ada PDF di tingkat atas (tidak ikut tercetak bulk), jejak di subfolder
-        sisa_lama = tmp / "SISA-SATUAN-1-2"
+        sisa_lama = tmp / "SISA-SATUAN-1-2-SPX"
         assert sisa_lama.is_dir() and not list(sisa_lama.glob("*.pdf")), "folder tetap ada, PDF dipindah"
         assert len(list((sisa_lama / ps.FOLDER_SISA_TERPAKAI).glob("*.pdf"))) == 1 and h["sisa_lama_dipindah"] == 1
         assert kurasi_satuan.daftar_hasil(tmp / "3", kurasi_satuan.AWALAN_SISA) == []
@@ -547,7 +549,7 @@ def uji_pilah_lanjutan_sisa_lama_digabung_sesi_baru():
         assert asal == {"1": "1-2", "2": "1-2", "3": "1-2+3"}, asal
         # dijalankan ulang (mis. ambang diubah) menghasilkan hal yang sama, tanpa bentrok
         h2 = ps.pilah(k2, tmp, sesi=["3"], lanjutan_dari="1-2")
-        assert set(h2["layak"]) == {"Y"} and h2["sudah_spesial"] == 3
+        assert set(h2["layak"]["SPX"]) == {"Y"} and h2["sudah_spesial"] == 3
     print("  lanjutan: sisa 1-2 + satuan sesi 3 -> SPESIAL-SATUAN-1-2+3; spesial 1-2 (tercetak) tidak ikut & tidak disentuh")
 
 
@@ -558,19 +560,19 @@ def uji_pilah_lanjutan_bertingkat_dan_sisa_baru():
         ps.pilah(k, tmp)
         k2 = _siapkan_sesi3(tmp, k)
         h = ps.pilah(k2, tmp, sesi=["3"], lanjutan_dari="1-2", min_resi=4)   # Y = 3 < 4 -> tetap sisa
-        assert not h["layak"] and {kel: len(bs) for kel, bs in h["sisa"].items()} == {"1QTY-REGULER-2A": 3}, h["sisa"]
-        assert (tmp / "SISA-SATUAN-1-2+3" / "SISA-SATUAN_1QTY-REGULER-2A_3resi.pdf").exists()
-        assert not list((tmp / "SISA-SATUAN-1-2").glob("*.pdf"))
-        assert not (tmp / "SPESIAL-SATUAN-1-2+3").exists()
+        assert not h["layak"] and {kel: len(bs) for kel, bs in h["sisa"]["SPX"].items()} == {"1QTY-REGULER-2A": 3}, h["sisa"]
+        assert (tmp / "SISA-SATUAN-1-2+3-SPX" / "SISA-SATUAN_SPX_1QTY-REGULER-2A_3resi.pdf").exists()
+        assert not list((tmp / "SISA-SATUAN-1-2-SPX").glob("*.pdf"))
+        assert not (tmp / "SPESIAL-SATUAN-1-2+3-SPX").exists()
         # sesi 4 berisi Y lagi -> putaran 3 menggabung sisa "1-2+3" (rantai) tanpa X; Y = 4 resi
         (tmp / "4" / "SATUAN").mkdir(parents=True)
         _pdf_label(tmp / "4" / "SATUAN" / "PICK-000000040_1QTY-REGULER-2A_2026-10-13_090000.pdf", [("O8", "R8")])
         k3 = KlienPalsu({**k2.data, 40: [("Y", "O8", "R8", "FINISH_PICK")]})
         h3 = ps.pilah(k3, tmp, sesi=["4"], lanjutan_dari="1-2+3", min_resi=4)
         assert h3["sesi"] == "1-2+3+4" and h3["sudah_spesial"] == 3, (h3["sesi"], h3["sudah_spesial"])
-        assert set(h3["layak"]) == {"Y"} and len(h3["layak"]["Y"]) == 4
-        assert (tmp / "SPESIAL-SATUAN-1-2+3+4" / "SPESIAL-SATUAN_2A_Y_4resi.pdf").exists()
-        assert not list((tmp / "SISA-SATUAN-1-2+3").glob("*.pdf"))
+        assert set(h3["layak"]["SPX"]) == {"Y"} and len(h3["layak"]["SPX"]["Y"]) == 4
+        assert (tmp / "SPESIAL-SATUAN-1-2+3+4-SPX" / "SPESIAL-SATUAN_SPX_2A_Y_4resi.pdf").exists()
+        assert not list((tmp / "SISA-SATUAN-1-2+3-SPX").glob("*.pdf"))
     print("  lanjutan bertingkat (1-2 -> 1-2+3 -> 1-2+3+4) & sisa baru jika masih di bawah ambang")
 
 
@@ -593,19 +595,125 @@ def uji_pilah_lanjutan_penolakan():
         except ps.SesiTidakValid as e:
             assert "sudah termasuk" in str(e), e
         # SISA lama sudah (sebagian) dicetak -> ditolak, tidak ada yang ditulis/dipindah
-        sisa = next((tmp / "SISA-SATUAN-1-2").glob("*.pdf"))
+        sisa = next((tmp / "SISA-SATUAN-1-2-SPX").glob("*.pdf"))
         print_spesial.catat_sudah_dicetak(sisa)
         try:
             ps.pilah(k2, tmp, sesi=["3"], lanjutan_dari="1-2")
             assert False
         except ps.SesiTidakValid as e:
             assert "sudah dicetak" in str(e), e
-        assert sisa.exists() and not (tmp / "SPESIAL-SATUAN-1-2+3").exists()
+        assert sisa.exists() and not (tmp / "SPESIAL-SATUAN-1-2+3-SPX").exists()
         # mode analisis tidak menulis apa pun
         print_spesial.lupakan_sudah_dicetak([sisa])
         h = ps.pilah(k2, tmp, sesi=["3"], lanjutan_dari="1-2", tulis=False)
-        assert set(h["layak"]) == {"Y"} and sisa.exists() and not (tmp / "SPESIAL-SATUAN-1-2+3").exists()
+        assert set(h["layak"]["SPX"]) == {"Y"} and sisa.exists() and not (tmp / "SPESIAL-SATUAN-1-2+3-SPX").exists()
     print("  lanjutan ditolak: hasil lama tak ada, tanpa sesi baru, sesi tumpang tindih, SISA lama sudah dicetak")
+
+
+class KlienCampur:
+    """{nomor: [(sku, pesanan, resi, kurir), ...]}"""
+
+    def __init__(self, data):
+        self.data = data
+
+    def get(self, path):
+        return {"items": [{"item_code": s, "salesorder_no": o, "tracking_no": r, "shipper": kurir,
+                           "wms_status": "FINISH_PICK"}
+                          for s, o, r, kurir in self.data[int(path.rsplit("/", 1)[1])]]}
+
+
+def _siapkan_campur(tmp: Path) -> KlienCampur:
+    """Sesi 1: X = 3 J&T + 2 SPX, Y = 2 J&T + 2 SPX (gabungan 4, tapi per kurir di bawah ambang)."""
+    (tmp / "1" / "JNT_SATUAN").mkdir(parents=True)
+    (tmp / "1" / "SPX_SATUAN").mkdir(parents=True)
+    jnt = [("X", f"J{i}", f"RJ{i}", "J&T Express") for i in range(3)] + [
+        ("Y", f"J{i}", f"RJ{i}", "J&T Express") for i in (3, 4)]
+    spx = [("X", f"S{i}", f"RS{i}", "SPX Standard") for i in (0, 1)] + [
+        ("Y", f"S{i}", f"RS{i}", "SPX Hemat") for i in (2, 3)]
+    for sub_, nomor, baris, awalan in (("JNT_SATUAN", 10, jnt, "JNT"), ("SPX_SATUAN", 11, spx, "SPX")):
+        _pdf_label(tmp / "1" / sub_ / f"PICK-0000000{nomor}_{awalan}-1QTY-REGULER-2A_2026-10-13_081500.pdf",
+                   [(o, r) for _, o, r, _ in baris])
+    return KlienCampur({10: jnt, 11: spx})
+
+
+def _teks(pdf: Path) -> str:
+    return "".join(p.extract_text() for p in PdfReader(str(pdf)).pages)
+
+
+def uji_jnt_dan_spx_dipilah_terpisah():
+    assert [ps.kode_kurir(x) for x in ("J&T Express", "j&t cargo", "SPX Hemat", "spx standard", "JNE", None)] == [
+        "JNT", "JNT", "SPX", "SPX", "LAIN", "LAIN"]
+    with tempfile.TemporaryDirectory() as d:
+        tmp = Path(d)
+        h = ps.pilah(_siapkan_campur(tmp), tmp)
+        # ambang dihitung PER KURIR: hanya X J&T (3) yang spesial; X SPX (2) & Y (2+2) tetap satuan
+        assert set(h["layak"]) == {"JNT"} and set(h["layak"]["JNT"]) == {"X"}, h["layak"]
+        assert [f.name for f in h["folder"]] == ["SPESIAL-SATUAN-1-JNT"]
+        assert [f.name for f in h["folder_sisa"]] == ["SISA-SATUAN-1-JNT", "SISA-SATUAN-1-SPX"]
+        x = _teks(tmp / "SPESIAL-SATUAN-1-JNT" / "SPESIAL-SATUAN_JNT_2A_X_3resi.pdf")
+        assert all(f"RJ{i}" in x for i in range(3)) and "RS" not in x
+        sisa_jnt = _teks(tmp / "SISA-SATUAN-1-JNT" / "SISA-SATUAN_JNT_1QTY-REGULER-2A_2resi.pdf")
+        sisa_spx = _teks(tmp / "SISA-SATUAN-1-SPX" / "SISA-SATUAN_SPX_1QTY-REGULER-2A_4resi.pdf")
+        assert "RJ3" in sisa_jnt and "RS" not in sisa_jnt
+        assert "RS0" in sisa_spx and "RS3" in sisa_spx and "RJ" not in sisa_spx
+        j = ps.ringkasan_json(h)
+        assert [(x["kurir"], x["sku"], x["n"]) for x in j["spesial"]] == [("JNT", "X", 3)], j["spesial"]
+        assert j["sisa"] == {"JNT": {"2A": 2}, "SPX": {"2A": 4}} and j["n_pdf"] == 3, j
+        assert set(kurasi_satuan.baca().values()) >= {"1"}
+        # ambang 2: dua kurir punya spesial sendiri-sendiri, tidak pernah satu PDF campur
+        h2 = ps.pilah(_siapkan_ulang(tmp), tmp, min_resi=2)
+        assert {k: sorted(v) for k, v in h2["layak"].items()} == {"JNT": ["X", "Y"], "SPX": ["X", "Y"]}
+        assert (tmp / "SPESIAL-SATUAN-1-SPX" / "detail-resi-spesial-satuan-1-SPX.xlsx").exists()
+        assert not (tmp / "SISA-SATUAN-1-JNT").exists() and not (tmp / "SISA-SATUAN-1-SPX").exists()
+    print("  J&T & SPX dihitung & ditulis terpisah (folder, PDF, Excel, ringkasan JSON)")
+
+
+def _siapkan_ulang(tmp: Path) -> KlienCampur:
+    """Klien yang sama dengan _siapkan_campur tanpa menulis ulang PDF-nya."""
+    with tempfile.TemporaryDirectory() as d:
+        return _siapkan_campur(Path(d))
+
+
+def uji_hasil_pilah_versi_lama_gabungan_tetap_dikenali():
+    with tempfile.TemporaryDirectory() as d:
+        tmp = Path(d)
+        k = _siapkan(tmp)
+        lama = tmp / "SISA-SATUAN-1-2"
+        lama.mkdir()
+        pdf_lama = lama / "SISA-SATUAN_1QTY-REGULER-2A_2resi.pdf"
+        _pdf_label(pdf_lama, [("O3", "R3"), ("O6", "R6")])
+        kurasi_satuan.catat(ps.cari_pdf_satuan(tmp), "1-2")
+        assert set(kurasi_satuan.baca().values()) == {"1-2"}, "folder lama tanpa akhiran kurir tetap berlaku"
+        assert kurasi_satuan.label_folder("SISA-SATUAN-1-2", "SISA-SATUAN") == "1-2"
+        assert kurasi_satuan.label_folder("SISA-SATUAN-1-2+3-JNT", "SISA-SATUAN") == "1-2+3"
+        # sudah dicetak -> tidak boleh diganti folder per kurir (label akan dobel)
+        print_spesial.catat_sudah_dicetak(pdf_lama)
+        try:
+            ps.pilah(k, tmp)
+            assert False, "harus ditolak"
+        except ps.KurasiBentrok as e:
+            assert "versi lama" in str(e), e
+        assert pdf_lama.exists() and not (tmp / "SPESIAL-SATUAN-1-2-SPX").exists()
+        # belum dicetak -> diganti hasil per kurir, folder lama dibuang
+        print_spesial.lupakan_sudah_dicetak([pdf_lama])
+        ps.pilah(k, tmp)
+        assert not lama.exists() and (tmp / "SISA-SATUAN-1-2-SPX").is_dir()
+    print("  hasil pilah lama (gabungan): penanda tetap berlaku, ditolak bila sudah dicetak, kalau belum diganti per kurir")
+
+
+def uji_pilah_lanjutan_dari_hasil_versi_lama():
+    with tempfile.TemporaryDirectory() as d:
+        tmp = Path(d)
+        k = _siapkan(tmp)
+        ps.pilah(k, tmp)
+        # bentuk lama: folder tanpa akhiran kurir
+        for awalan in ("SPESIAL-SATUAN", "SISA-SATUAN"):
+            (tmp / f"{awalan}-1-2-SPX").rename(tmp / f"{awalan}-1-2")
+        h = ps.pilah(_siapkan_sesi3(tmp, k), tmp, sesi=["3"], lanjutan_dari="1-2")
+        assert h["sudah_spesial"] == 3 and set(h["layak"]["SPX"]) == {"Y"}, h
+        assert (tmp / "SPESIAL-SATUAN-1-2+3-SPX").is_dir()
+        assert not list((tmp / "SISA-SATUAN-1-2").glob("*.pdf")) and h["sisa_lama_dipindah"] == 1
+    print("  pilah lanjutan membaca hasil versi lama (gabungan) dan menulis hasil per kurir")
 
 
 if __name__ == "__main__":

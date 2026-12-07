@@ -144,17 +144,18 @@ project secara umum, root tidak boleh berisi file `.py`):
   kelompok "Urgent Lazada · skala 68%", `--ulang`, lanjut sebagian). Jumlah halaman sama; `sudah_dicetak` tetap
   path asli. SumatraPDF tidak punya opsi skala persen - jangan diganti `-print-settings fit/shrink`.
 - `src/pilah_satuan.py` — pilah ulang label SATUAN yang sudah dicetak (`python src/pilah_satuan.py --tanggal YYYY-MM-DD`):
-  READ-ONLY ke Jubelio (GET `sales/picklists/{id}`), SEMUA jenis satuan (2026-10-23: gabungan `SATUAN` + per kurir `JNT_/SPX_/SPXHEMAT_/SPXHEMATPAGI_/JNTNDD_SATUAN`, `pdf_satuan_sesi()`) DIGABUNG lintas kurir; TANPA batas jam (2026-10-24: syarat 07.00-12.00 / 20.00-07.00 dihapus, sesi jam berapa pun boleh; `periksa_sesi()` hanya menolak sesi tanpa label satuan atau yang PDF-nya baru diubah); resi kurir selain J&T/SPX tidak dihitung; memetakan tiap halaman PDF SATUAN semua sesi ke SKU lewat "No Resi"
-  di teks label, lalu SKU dengan >= `MIN_RESI` resi (gabungan lintas sesi) dibuatkan PDF per SKU + `ringkasan-pilah-satuan.xlsx`
-  di `label-pengiriman/<tanggal>/pilah-satuan/`. Tidak membuat picklist/resi baru. Halaman tak cocok = umumnya pesanan batal
-  setelah dicetak. Hasil: `SPESIAL-SATUAN-<sesi>/` (PDF per SKU + `detail-resi-spesial-satuan-<sesi>.xlsx`) dan
-  `SISA-SATUAN-<sesi>/` (sisa per kelompok rak 2A/3A/1B/2B/3B/LAINNYA); `--sesi 1-2-3`, `--analisis-saja`, `--cache`, `--json`.
+  READ-ONLY ke Jubelio (GET `sales/picklists/{id}`), SEMUA jenis satuan (2026-10-23: gabungan `SATUAN` + per kurir `JNT_/SPX_/SPXHEMAT_/SPXHEMATPAGI_/JNTNDD_SATUAN`, `pdf_satuan_sesi()`) dikumpulkan lintas sesi; **J&T dan SPX dipilah TERPISAH** (2026-12-07: `kode_kurir()` = JNT/SPX/LAIN, ambang `MIN_RESI` dihitung per kurir, tidak pernah satu PDF berisi dua kurir); TANPA batas jam (2026-10-24: syarat 07.00-12.00 / 20.00-07.00 dihapus, sesi jam berapa pun boleh; `periksa_sesi()` hanya menolak sesi tanpa label satuan atau yang PDF-nya baru diubah); resi kurir selain J&T/SPX tidak dihitung; memetakan tiap halaman PDF SATUAN semua sesi ke SKU lewat "No Resi"
+  di teks label, lalu SKU dengan >= `MIN_RESI` resi (lintas sesi, per kurir) dibuatkan PDF per SKU
+  di `label-pengiriman/<tanggal>/`. Tidak membuat picklist/resi baru. Halaman tak cocok = umumnya pesanan batal
+  setelah dicetak. Hasil: `SPESIAL-SATUAN-<sesi>-<JNT|SPX|LAIN>/` (PDF per SKU + `detail-resi-spesial-satuan-<sesi>-<K>.xlsx`) dan
+  `SISA-SATUAN-<sesi>-<K>/` (sisa per kelompok rak 2A/3A/1B/2B/3B/LAINNYA). Folder versi lama tanpa akhiran kurir tetap dikenali
+  (`kurasi_satuan.folder_hasil_ada()`/`label_folder()`), dan yang sudah (sebagian) tercetak tidak boleh dibuat ulang per kurir (`KurasiBentrok`); `--sesi 1-2-3`, `--analisis-saja`, `--cache`, `--json`.
   Syarat spesial SAMA dengan spesial biasa (15-10-2026): awalan `C225-UB` dikecualikan, bundle (`bundle_item_id`; BD dst,
   PTAA ikut ditolak), pesanan multi-item & qty bukan 1 ditolak (`item_picklist()` -> `boleh_spesial`, `kelompokkan()`); cache lama tanpa kunci itu diabaikan.
   Pengaman: sesi yang PDF-nya diubah <2 menit lalu ditolak (proses harian masih menulis), server 409 selama job harian/download ulang berjalan;
   pilah ulang di atas PDF yang sudah dikurasi ke folder hasil LAIN ditolak (`KurasiBentrok`, resi dobel); cache analisis maks 15 menit;
   nomor PICK terlompat di antara picklist satuan = peringatan. `--tanpa-pdf` / UI "Hanya Excel" = daftar resi saja (label fisik sudah dicetak,
-  tidak menandai dikurasi). PDF SPESIAL-SATUAN bernama `SPESIAL-SATUAN_<rak>_<SKU>_<n>resi.pdf` -> urut cetak rak (1B,2A,2B,3A,3B,LAINNYA) lalu SKU.
+  tidak menandai dikurasi). PDF SPESIAL-SATUAN bernama `SPESIAL-SATUAN_<K>_<rak>_<SKU>_<n>resi.pdf` -> urut cetak per kurir, lalu rak (1B,2A,2B,3A,3B,LAINNYA) lalu SKU.
   Penanda "dikurasi" (`src/kurasi_satuan.py`, `logs/satuan_dikurasi.json`): PDF satuan asal yang halamannya sudah dipindah ke folder hasil
   dianggap sudah tercetak oleh cetak bulk (`print_spesial.sudah_atau_dikurasi()`) & ditandai pill "dikurasi" di UI Cetak (disembunyikan bersama
   yang tercetak); berlaku selama folder hasilnya ada. Status "tercetak" file hasil dijaga bila dibuat ulang dengan isi identik (sidik SHA-256),
@@ -439,8 +440,13 @@ GTL-SiCepat, selalu manual terpisah, TIDAK pernah bagian dari `--label --jalanka
 `--reguler` (sisa TikTok Shop & Shopee non-spesial, bisa berdiri sendiri atau otomatis
 setelah `--label`), `--shopee-pagi` dan `--jnt-siang` (manual 1x/hari, filter waktu pesan
 WIB). Opsi `--kurir jnt`/`--kurir spx` pada `--label`/`--reguler` memisahkan picklist per
-kurir saat PEMBUATAN saja — penentuan SKU "spesial" itu sendiri selalu menggabung J&T+SPX
-(kecuali mode event di bawah).
+kurir.
+**J&T dan SPX wajib selalu dipisah** (2026-12-07): `--label`/`--reguler` TANPA `--kurir` ditolak (`main.pesan_salah_mode_event`), SKU
+"spesial" dihitung PER KURIR (`main.kurir_hitung()` = `--kurir`), tidak ada lagi langkah "SPX-J&T" gabungan di `alur.py` (TIPE 1/4/MALAM
+memakai `LANGKAH_JNT` lalu `LANGKAH_SPX`; `flag_non_wajib`: TIPE 1/4 menandai J&T & SPX, TIPE 2/3 hanya SPX). Laporan tanpa `--label`
+dan tanpa `--kurir` membuat dua PDF (J&T, SPX). `muat_data_excel()` mengambil nilai pesanan untuk SEMUA kandidat J&T+SPX sekaligus
+(snapshot dipakai kedua kurir). Cetak jenis `spesial`/`satuan`/`kombinasi` mencetak folder J&T dulu lalu SPX (tidak berselang-seling);
+folder gabungan lama (`SPESIAL`/`SATUAN`/`KOMBINASI`) tetap dikenali.
 
 **Mode event** (hari 10.10/11.11/12.12 dst; `bat\proses-event.bat`/`bat\proses-event-uji.bat`, 5 pilihan
 menu: EVENT - TIPE 1-4 + MALAM): J&T, SPX Hemat, SPX Standard dipisah seharian. Flag `--event` (bersama `--label`/

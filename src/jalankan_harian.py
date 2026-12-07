@@ -36,7 +36,7 @@ import wajib_cek
 # nama-nama di bawah di-ekspor ulang supaya pemakai lama (server_ui, tes) tetap jalan.
 from alur import (FLAG, FLAG_EVENT, JUDUL_EVENT, JUDUL_LEWATI_MALAM, JUDUL_TANPA_IRESIS,  # noqa: F401
                   JUDUL_VALID, KATALOG, KATALOG_EVENT, LANGKAH_IRESIS, MENU_JAM,
-                  NON_WAJIB_SPX_DIPISAH, NON_WAJIB_SPX_GABUNG, flag_non_wajib, langkah_urut,
+                  LANGKAH_JNT, LANGKAH_SPX, flag_non_wajib, langkah_urut,
                   susun_argumen)
 
 ROOT = Path(__file__).resolve().parent.parent

@@ -6,9 +6,9 @@ echo ==================================================================
 echo   CETAK LABEL SATUAN / 1 QTY REGULER (BULK)
 echo ==================================================================
 echo   Mencari folder sesi label-pengiriman TERBARU, menyaring label
-echo   di subfolder SATUAN (1 Qty Reguler per grup rak), lalu
-echo   mencetaknya berurut (nomor PICK terkecil dulu) ke printer yang
-echo   anda pilih.
+echo   satuan J^&T dan SPX (1 Qty Reguler per grup rak), lalu mencetak
+echo   J^&T dulu baru SPX (masing-masing nomor PICK terkecil dulu) ke
+echo   printer yang anda pilih.
 echo ==================================================================
 echo.
 

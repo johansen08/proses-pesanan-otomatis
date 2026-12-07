@@ -1,10 +1,12 @@
 """Pilah ulang label SATUAN yang sudah dibuat/dicetak: cari SKU yang (digabung dari banyak
 sesi/picklist) punya >= MIN_RESI resi sehingga bisa dikelompokkan seperti SKU spesial.
 
-SEMUA jenis satuan ikut: gabungan J&T + SPX (subfolder `SATUAN`) DAN satuan per kurir (JNT_SATUAN, SPX_SATUAN,
-event: SPXHEMAT_/SPXHEMATPAGI_/JNTNDD_SATUAN) - semuanya DIGABUNG (SKU yang sama lintas kurir dihitung satu).
+SEMUA jenis satuan ikut: satuan per kurir (JNT_SATUAN, SPX_SATUAN, event: SPXHEMAT_/SPXHEMATPAGI_/JNTNDD_SATUAN)
+dan subfolder `SATUAN` lama. J&T dan SPX SELALU DIPISAH (kurir dibaca per resi dari Jubelio): ambang spesial
+dihitung per kurir dan hasilnya folder sendiri-sendiri. Varian dalam satu kurir (NDD, SPX Hemat, ...) disatukan.
 TIDAK ada batas jam: sesi dari jam berapa pun boleh dipilah (batas 07.00-12.00 / 20.00-07.00 dihapus 2026-10-24
-supaya resi spesial yang terkumpul sebanyak mungkin). Resi berkurir selain J&T/SPX tidak dihitung spesial.
+supaya resi spesial yang terkumpul sebanyak mungkin). Resi berkurir selain J&T/SPX tidak dihitung spesial
+(masuk SISA-SATUAN-<sesi>-LAIN).
 
 Program ini READ-ONLY terhadap Jubelio (hanya GET `sales/picklists/{id}`) dan TIDAK membuat
 picklist/resi baru. Alurnya:
@@ -13,9 +15,9 @@ picklist/resi baru. Alurnya:
   3. Tiap halaman PDF dicocokkan ke item lewat "No Resi" (cadangan: "No Pesanan") di teks label.
   4. SKU dengan >= MIN_RESI halaman dikumpulkan: PDF label baru per SKU (halaman yang sama,
      urut sesi/picklist asal) + ringkasan Excel per resi (untuk menarik label cetak fisik).
-Hasil di `<folder tanggal>/SPESIAL-SATUAN-<sesi>/` (mis. SPESIAL-SATUAN-1-2-3): PDF per SKU dan
-`detail-resi-spesial-satuan-<sesi>.xlsx` (format sama persis dengan detail-resi-spesial.xlsx: 1 sheet, 4 kolom).
-Halaman yang TIDAK terpilih jadi spesial masuk `<folder tanggal>/SISA-SATUAN-<sesi>/`: PDF per kelompok rak
+Hasil di `<folder tanggal>/SPESIAL-SATUAN-<sesi>-<JNT|SPX>/` (mis. SPESIAL-SATUAN-1-2-3-JNT): PDF per SKU dan
+`detail-resi-spesial-satuan-<sesi>-<JNT|SPX>.xlsx` (format sama persis dengan detail-resi-spesial.xlsx: 1 sheet, 4 kolom).
+Halaman yang TIDAK terpilih jadi spesial masuk `<folder tanggal>/SISA-SATUAN-<sesi>-<JNT|SPX|LAIN>/`: PDF per kelompok rak
 asal (1QTY-REGULER-2A/3A/1B/2B/3B/LAINNYA, gabungan lintas sesi/picklist, urut nomor PICK).
 
 Pemakaian:
@@ -46,8 +48,8 @@ from sku_spesial import KURIR_DIIZINKAN, MIN_RESI, sku_dikecualikan_spesial
 
 ROOT = Path(__file__).resolve().parent.parent
 FOLDER_LABEL = ROOT / "label-pengiriman"
-# Pilah berlaku untuk SEMUA subfolder satuan (SATUAN gabungan J&T + SPX, JNT_SATUAN/SPX_SATUAN/SPXHEMAT_SATUAN/...
-# = mode dipisah per kurir, digabung jadi satu). Tidak ada batas jam proses sesi.
+# Pilah berlaku untuk SEMUA subfolder satuan (JNT_SATUAN/SPX_SATUAN/SPXHEMAT_SATUAN/..., SATUAN lama); hasilnya
+# dipisah lagi J&T vs SPX per resi. Tidak ada batas jam proses sesi.
 # Hasil analisis di cache (--cache) hanya dipercaya selama ini: pesanan bisa dibatalkan di Jubelio
 # di antara "Analisis" dan "Buat folder" - cache lama bisa memuat label pesanan yang sudah batal.
 UMUR_CACHE_MAKS_S = 15 * 60
@@ -88,7 +90,7 @@ class KurasiBentrok(ValueError):
 
 
 def pesan_bentrok(b: dict[str, list[str]]) -> str:
-    return ("; ".join(f"{len(n)} PDF sudah dikurasi ke SPESIAL-SATUAN-{s} / SISA-SATUAN-{s}" for s, n in sorted(b.items()))
+    return ("; ".join(f"{len(n)} PDF sudah dikurasi ke hasil pilah SPESIAL-SATUAN-{s} / SISA-SATUAN-{s}" for s, n in sorted(b.items()))
             + " - hapus folder hasil itu dulu atau pilih sesi yang persis sama")
 
 
@@ -243,6 +245,22 @@ def kurir_diizinkan(kurir: str) -> bool:
     return str(kurir or "").strip().upper().startswith(tuple(a.upper() for a in KURIR_DIIZINKAN))
 
 
+def kode_kurir(kurir: str) -> str:
+    """"JNT" / "SPX" / "LAIN" dari teks kurir Jubelio (semua varian J&T = JNT, semua varian SPX = SPX)."""
+    teks = str(kurir or "").strip().upper()
+    if teks.startswith("J&T"):
+        return "JNT"
+    return "SPX" if teks.startswith("SPX") else "LAIN"
+
+
+def pisah_kurir(baris: list[dict]) -> dict[str, list[dict]]:
+    """Baris per kurir, urut JNT, SPX, LAIN (yang kosong tidak ada)."""
+    hasil: dict[str, list[dict]] = {k: [] for k in kurasi_satuan.KURIR_HASIL}
+    for b in baris:
+        hasil[kode_kurir(b.get("kurir"))].append(b)
+    return {k: v for k, v in hasil.items() if v}
+
+
 def kelompokkan(baris: list[dict], min_resi: int = MIN_RESI) -> tuple[dict[str, list[dict]], dict[str, int]]:
     """(SKU dengan >= min_resi halaman, jumlah resi SKU yang di bawah ambang). Resi dobel
     (halaman yang sama muncul 2x) hanya dihitung sekali. Resi berkurir selain J&T/SPX tidak
@@ -322,8 +340,8 @@ def nama_sesi(pdfs: list[Path]) -> str:
     return "-".join(sorted(kode, key=lambda n: (pola_sesi.POLA_KODE.match(n) is None, pola_sesi.urutan_kode(n), n)))
 
 
-def tulis_excel(folder: Path, layak: dict[str, list[dict]], sesi: str) -> Path:
-    """detail-resi-spesial-satuan-<sesi>.xlsx: FORMAT SAMA PERSIS dengan detail-resi-spesial.xlsx
+def tulis_excel(folder: Path, layak: dict[str, list[dict]], sesi: str, kurir: str) -> Path:
+    """detail-resi-spesial-satuan-<sesi>-<kurir>.xlsx: FORMAT SAMA PERSIS dengan detail-resi-spesial.xlsx
     (proses_label.catat_detail_spesial) - satu sheet "Detail", kolom KOLOM_DETAIL_SPESIAL
     (No Picklist, SKU, No Pesanan, No Resi), lebar kolom sama, tanpa kolom/sheet tambahan.
     No Picklist = picklist satuan asal resi itu; baris terkelompok per SKU."""
@@ -338,7 +356,7 @@ def tulis_excel(folder: Path, layak: dict[str, list[dict]], sesi: str) -> Path:
             nilai = {"No Picklist": POLA_PICK_PENUH.match(b["pdf"].name).group(1), "SKU": sku,
                      "No Pesanan": b["pesanan"], "No Resi": b["resi"]}
             ws.append([nilai[kol] for kol in proses_label.KOLOM_DETAIL_SPESIAL])
-    tujuan = folder / f"detail-resi-spesial-satuan-{sesi}.xlsx"
+    tujuan = folder / f"detail-resi-spesial-satuan-{sesi}-{kurir}.xlsx"
     wb.save(tujuan)
     return tujuan
 
@@ -459,21 +477,24 @@ def periksa_lanjutan(folder_tanggal: Path, lama: str, sesi: list[str] | None) ->
         raise SesiTidakValid(str(e)) from None
     if not sesi_lama:
         raise SesiTidakValid("Label hasil pilah sebelumnya kosong")
-    if not any(kurasi_satuan.folder_hasil(folder_tanggal, a, lama).is_dir() for a in kurasi_satuan.AWALAN_HASIL):
+    if not any(kurasi_satuan.folder_hasil_ada(folder_tanggal, a, lama) for a in kurasi_satuan.AWALAN_HASIL):
         raise SesiTidakValid(f"Hasil pilah {lama} tidak ditemukan di {folder_tanggal.name} "
                              f"(SPESIAL-SATUAN-{lama} / SISA-SATUAN-{lama})")
     tumpang = sorted(set(sesi) & set(sesi_lama), key=pola_sesi.urutan_kode)
     if tumpang:
         raise SesiTidakValid(f"Sesi {', '.join(tumpang)} sudah termasuk hasil pilah {lama}")
-    folder_sisa = kurasi_satuan.folder_hasil(folder_tanggal, NAMA_FOLDER_SISA, lama)
-    if folder_sisa.is_dir():
-        import print_spesial
-        sudah = print_spesial.baca_sudah_dicetak()
-        tercetak = [f.name for f in folder_sisa.glob("*.pdf") if str(f.resolve()) in sudah]
-        if tercetak:
-            raise SesiTidakValid(f"{len(tercetak)} PDF di SISA-SATUAN-{lama} sudah dicetak - pilah lanjutan hanya "
-                                 "untuk sisa yang belum dicetak (resi yang sama akan tercetak dobel)")
+    tercetak = pdf_tercetak(kurasi_satuan.folder_hasil_ada(folder_tanggal, NAMA_FOLDER_SISA, lama))
+    if tercetak:
+        raise SesiTidakValid(f"{len(tercetak)} PDF di SISA-SATUAN-{lama} sudah dicetak - pilah lanjutan hanya "
+                             "untuk sisa yang belum dicetak (resi yang sama akan tercetak dobel)")
     return sesi_lama
+
+
+def pdf_tercetak(folders: list[Path]) -> list[Path]:
+    """PDF di `folders` yang sudah tercatat tercetak."""
+    import print_spesial
+    sudah = print_spesial.baca_sudah_dicetak()
+    return [f for d in folders for f in d.glob("*.pdf") if str(f.resolve()) in sudah]
 
 
 def resi_spesial_sebelumnya(folder_tanggal: Path, lama: str) -> set[str]:
@@ -482,10 +503,8 @@ def resi_spesial_sebelumnya(folder_tanggal: Path, lama: str) -> set[str]:
     sudah dicetak sebagai spesial, jadi tidak boleh ikut dikelompokkan lagi di putaran lanjutan."""
     from openpyxl import load_workbook
     hasil: set[str] = set()
-    for label in rantai_label(lama):
-        folder = kurasi_satuan.folder_hasil(folder_tanggal, NAMA_FOLDER_HASIL, label)
-        if not folder.is_dir():
-            continue
+    for folder in (d for label in rantai_label(lama)
+                   for d in kurasi_satuan.folder_hasil_ada(folder_tanggal, NAMA_FOLDER_HASIL, label)):
         excel = sorted(folder.glob("detail-resi-spesial-satuan-*.xlsx"))
         for f in excel:
             wb = load_workbook(f, read_only=True, data_only=True)
@@ -524,16 +543,16 @@ def pindahkan_sisa_terpakai(folder_tanggal: Path, lama: str) -> int:
     """PDF SISA-SATUAN-<lama> sudah digantikan hasil putaran lanjutan: dipindah ke subfolder (bukan dihapus -
     jejak masih ada, folder tetap ada supaya penanda "dikurasi" sesi lama tetap berlaku) agar tidak ikut
     tercetak bulk. Mengembalikan jumlah file yang dipindah."""
-    folder = kurasi_satuan.folder_hasil(folder_tanggal, NAMA_FOLDER_SISA, lama)
-    if not folder.is_dir():
-        return 0
-    pdfs = sorted(folder.glob("*.pdf"))
-    if pdfs:
-        tujuan = folder / FOLDER_SISA_TERPAKAI
-        tujuan.mkdir(exist_ok=True)
-        for f in pdfs:
-            f.replace(tujuan / f.name)
-    return len(pdfs)
+    jumlah = 0
+    for folder in kurasi_satuan.folder_hasil_ada(folder_tanggal, NAMA_FOLDER_SISA, lama):
+        pdfs = sorted(folder.glob("*.pdf"))
+        if pdfs:
+            tujuan = folder / FOLDER_SISA_TERPAKAI
+            tujuan.mkdir(exist_ok=True)
+            for f in pdfs:
+                f.replace(tujuan / f.name)
+        jumlah += len(pdfs)
+    return jumlah
 
 
 def pilah(k, folder_tanggal: Path, min_resi: int = MIN_RESI, buat_pdf: bool = True,
@@ -541,6 +560,9 @@ def pilah(k, folder_tanggal: Path, min_resi: int = MIN_RESI, buat_pdf: bool = Tr
           lanjutan_dari: str | None = None) -> dict:
     """`tulis=False`: hanya analisis (tidak ada folder/file dibuat). Sesi tanpa label satuan atau yang
     masih menulis label ditolak: SesiTidakValid.
+
+    J&T dan SPX dihitung & ditulis TERPISAH: hasil["layak"] = {kurir: {sku: baris}}, hasil["sisa"] =
+    {kurir: {kelompok rak: baris}}, kurir = "JNT"/"SPX"/"LAIN".
 
     `lanjutan_dari` ("1-2"): pilah LANJUTAN - `sesi` adalah sesi BARU; satuan sesi lama digabung lagi
     TANPA resi yang sudah jadi SPESIAL-SATUAN-<lama> (sudah dicetak), lalu SKU yang kini >= min_resi jadi
@@ -555,14 +577,22 @@ def pilah(k, folder_tanggal: Path, min_resi: int = MIN_RESI, buat_pdf: bool = Tr
         sebelumnya = resi_spesial_sebelumnya(folder_tanggal, lanjutan_dari)
         sisa_baris = [b for b in semua if b["resi"] not in sebelumnya and b["pesanan"] not in sebelumnya]
         dikecualikan, semua = len(semua) - len(sisa_baris), sisa_baris
-    layak, sisa = kelompokkan(semua, min_resi)
+    layak: dict[str, dict[str, list[dict]]] = {}
+    sisa_halaman: dict[str, dict[str, list[dict]]] = {}
+    sisa_sku = 0
+    for kurir, baris_kurir in pisah_kurir(semua).items():
+        layak_kurir, sisa = kelompokkan(baris_kurir, min_resi)
+        sisa_sku += len(sisa)
+        if layak_kurir:
+            layak[kurir] = layak_kurir
+        if (kelompok := kelompok_sisa(baris_kurir, layak_kurir)):
+            sisa_halaman[kurir] = kelompok
     label_sesi = f"{lanjutan_dari}+{'-'.join(sesi)}" if lanjutan_dari else "-".join(sesi)
     hasil = {"pdf": len(pdfs), "halaman": len(semua), "tak_cocok": tak_cocok_total,
              "kurir_lain": sum(1 for b in semua if not kurir_diizinkan(b.get("kurir"))),
-             "layak": layak, "sisa_sku": len(sisa), "file": [], "sesi": label_sesi,
-             "lanjutan_dari": lanjutan_dari, "sudah_spesial": dikecualikan}
-    sisa_halaman = kelompok_sisa(semua, layak)
-    hasil["sisa"] = sisa_halaman
+             "layak": layak, "sisa_sku": sisa_sku, "file": [], "sesi": label_sesi,
+             "lanjutan_dari": lanjutan_dari, "sudah_spesial": dikecualikan,
+             "sisa": sisa_halaman, "folder": [], "folder_sisa": []}
     hasil["terlompat"] = nomor_terlompat_satuan(pdfs)
     hasil["bentrok"] = kurasi_satuan.bentrok(pdfs, label_sesi)
     if lanjutan_dari:   # PDF sesi lama memang bertanda dikurasi ke hasil putaran sebelumnya: itu disengaja
@@ -572,27 +602,37 @@ def pilah(k, folder_tanggal: Path, min_resi: int = MIN_RESI, buat_pdf: bool = Tr
         return hasil
     if hasil["bentrok"] and buat_pdf:   # mode hanya-Excel tidak menandai dikurasi, jadi tidak bentrok
         raise KurasiBentrok(pesan_bentrok(hasil["bentrok"]))
+    # Hasil versi lama (J&T+SPX digabung) yang sudah dicetak tidak boleh diganti folder per kurir:
+    # nama filenya baru, jadi label yang sama akan dianggap belum tercetak (dobel).
+    gabungan_lama = [kurasi_satuan.folder_hasil(folder_tanggal, a, label_sesi) for a in kurasi_satuan.AWALAN_HASIL]
+    if buat_pdf and pdf_tercetak([d for d in gabungan_lama if d.is_dir()]):
+        raise KurasiBentrok(f"Hasil pilah {label_sesi} versi lama (J&T & SPX digabung) sudah dicetak - jangan dibuat "
+                            f"ulang; hapus folder SPESIAL-SATUAN-{label_sesi} / SISA-SATUAN-{label_sesi} dulu kalau "
+                            "memang mau dicetak ulang")
     # Hasil pilah sebelumnya (sesi yang sama) selalu dibersihkan - termasuk folder yang kali ini tidak
     # terisi lagi (mis. ambang berubah sehingga tak ada sisa), supaya tidak tertinggal PDF usang.
-    folder = kurasi_satuan.folder_hasil(folder_tanggal, NAMA_FOLDER_HASIL, label_sesi)
-    folder_sisa = kurasi_satuan.folder_hasil(folder_tanggal, NAMA_FOLDER_SISA, label_sesi)
+    folder_lama = [d for a in kurasi_satuan.AWALAN_HASIL
+                   for d in kurasi_satuan.folder_hasil_ada(folder_tanggal, a, label_sesi)]
     lama: dict[Path, str] = {}
-    for f in (folder, folder_sisa):
-        if f.is_dir():
-            lama.update(bersihkan_hasil_lama(f))
-    if layak:
+    for f in folder_lama:
+        lama.update(bersihkan_hasil_lama(f))
+    for kurir, per_sku in layak.items():
+        folder = kurasi_satuan.folder_hasil(folder_tanggal, NAMA_FOLDER_HASIL, label_sesi, kurir)
         folder.mkdir(parents=True, exist_ok=True)
-        hasil["folder"] = folder
-        hasil["file"].append(tulis_excel(folder, layak, label_sesi))
+        hasil["folder"].append(folder)
+        hasil["file"].append(tulis_excel(folder, per_sku, label_sesi, kurir))
         if buat_pdf:
-            for sku, baris in urutan_spesial(layak):
-                hasil["file"].append(tulis_pdf(folder, sku, baris, rak=rak_dominan(baris)))
-    if sisa_halaman and buat_pdf:
-        folder_sisa.mkdir(parents=True, exist_ok=True)
-        hasil["folder_sisa"] = folder_sisa
-        for kelompok, baris in sorted(sisa_halaman.items()):
-            hasil["file"].append(tulis_pdf(folder_sisa, kelompok, baris, "SISA-SATUAN"))
-    for f in (folder, folder_sisa):   # folder yang kini kosong (tidak ada yang ditulis) dibuang
+            for sku, baris in urutan_spesial(per_sku):
+                hasil["file"].append(tulis_pdf(folder, sku, baris, f"{NAMA_FOLDER_HASIL}_{kurir}",
+                                               rak=rak_dominan(baris)))
+    if buat_pdf:
+        for kurir, per_kelompok in sisa_halaman.items():
+            folder = kurasi_satuan.folder_hasil(folder_tanggal, NAMA_FOLDER_SISA, label_sesi, kurir)
+            folder.mkdir(parents=True, exist_ok=True)
+            hasil["folder_sisa"].append(folder)
+            for kelompok, baris in sorted(per_kelompok.items()):
+                hasil["file"].append(tulis_pdf(folder, kelompok, baris, f"{NAMA_FOLDER_SISA}_{kurir}"))
+    for f in folder_lama:   # folder yang kini kosong (tidak ada yang ditulis) dibuang
         if f.is_dir() and not any(f.iterdir()):
             f.rmdir()
     if lama:
@@ -609,21 +649,24 @@ def pilah(k, folder_tanggal: Path, min_resi: int = MIN_RESI, buat_pdf: bool = Tr
 
 
 def ringkasan_json(h: dict) -> dict:
-    """Ringkasan hasil untuk UI: SKU spesial (jumlah, kelompok rak dominan, jumlah per sesi) dan
-    jumlah resi sisa per kelompok rak."""
+    """Ringkasan hasil untuk UI, per kurir: SKU spesial (jumlah, kelompok rak dominan, jumlah per sesi)
+    dan jumlah resi sisa per kelompok rak ({kurir: {rak: n}})."""
     spesial = []
-    for sku, baris in urutan_spesial(h["layak"]):   # urutan = urutan cetak (rak -> SKU)
-        per_sesi = Counter(b["pdf"].parent.parent.name for b in baris)
-        spesial.append({"sku": sku, "n": len(baris), "rak": rak_dominan(baris), "sesi": dict(per_sesi)})
+    for kurir, per_sku in h["layak"].items():
+        for sku, baris in urutan_spesial(per_sku):   # urutan = urutan cetak (kurir -> rak -> SKU)
+            per_sesi = Counter(b["pdf"].parent.parent.name for b in baris)
+            spesial.append({"kurir": kurir, "sku": sku, "n": len(baris), "rak": rak_dominan(baris),
+                            "sesi": dict(per_sesi)})
     return {"sesi": h["sesi"], "lanjutan_dari": h.get("lanjutan_dari"), "sudah_spesial": h.get("sudah_spesial", 0),
             "pdf": h["pdf"], "halaman": h["halaman"], "tak_cocok": h["tak_cocok"],
             "kurir_lain": h["kurir_lain"],
             "terlompat": [f"PICK-{n:09d}" for n in h["terlompat"]],
             "bentrok": {s: len(n) for s, n in h["bentrok"].items()},
             "tanpa_pdf": not any(f.suffix == ".pdf" for f in h["file"]) and bool(h["file"]),
-            "spesial": spesial, "sisa": {_kode_kelompok(k): len(b) for k, b in h["sisa"].items()},
-            "folder": [f.name for f in (h.get("folder"), h.get("folder_sisa")) if f],
-            "file": len(h["file"])}
+            "spesial": spesial,
+            "sisa": {kurir: {_kode_kelompok(k): len(b) for k, b in per.items()} for kurir, per in h["sisa"].items()},
+            "folder": [f.name for f in (*h.get("folder", []), *h.get("folder_sisa", []))],
+            "file": len(h["file"]), "n_pdf": sum(f.suffix == ".pdf" for f in h["file"])}
 
 
 def main() -> int:
@@ -672,10 +715,13 @@ def main() -> int:
     if h.get("lanjutan_dari"):
         print(f"LANJUTAN dari {h['lanjutan_dari']} + sesi {'-'.join(sesi)}: {h['sudah_spesial']} halaman sudah jadi "
               f"SPESIAL-SATUAN sebelumnya (dikecualikan) -> hasil {h['sesi']}")
-    print(f"SKU yang bisa dikelompokkan (>= {args.min_resi} resi): {len(h['layak'])} SKU, "
-          f"{sum(len(b) for b in h['layak'].values())} resi; SKU lain di bawah ambang: {h['sisa_sku']}")
-    for sku, baris in sorted(h["layak"].items(), key=lambda kv: (-len(kv[1]), kv[0])):
-        print(f"  {sku}: {len(baris)} resi")
+    print(f"SKU yang bisa dikelompokkan (>= {args.min_resi} resi, dihitung per kurir): "
+          f"{sum(len(p) for p in h['layak'].values())} SKU, "
+          f"{sum(len(b) for p in h['layak'].values() for b in p.values())} resi; "
+          f"SKU lain di bawah ambang: {h['sisa_sku']}")
+    for kurir, per_sku in h["layak"].items():
+        for sku, baris in sorted(per_sku.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+            print(f"  [{kurir}] {sku}: {len(baris)} resi")
     if h["kurir_lain"]:
         print(f"{h['kurir_lain']} resi berkurir selain J&T/SPX tidak dihitung spesial")
     if h["terlompat"]:
@@ -683,8 +729,11 @@ def main() -> int:
               "tidak ikut terhitung): " + ", ".join(f"PICK-{n:09d}" for n in h["terlompat"]))
     if h["bentrok"] and args.analisis_saja:
         print("PERINGATAN: " + pesan_bentrok(h["bentrok"]) + " (tidak bisa dibuat sebelum dibereskan)")
-    print("Sisa satuan per kelompok: " + (", ".join(
-        f"{_kode_kelompok(k)}={len(b)}" for k, b in sorted(h["sisa"].items())) or "-"))
+    for kurir, per in h["sisa"].items():
+        print(f"Sisa satuan {kurir} per kelompok: " +
+              ", ".join(f"{_kode_kelompok(k)}={len(b)}" for k, b in sorted(per.items())))
+    if not h["sisa"]:
+        print("Sisa satuan per kelompok: -")
     for f in h["file"]:
         print("Dibuat:", f)
     if args.json:

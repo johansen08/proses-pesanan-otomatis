@@ -24,15 +24,15 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 # ---------------------------------------------------------------- konfigurasi
 KOLOM_WAJIB = ["No pesanan", "SKU", "qty", "Kurir"]
 KURIR_DIIZINKAN = ("J&T", "SPX")   # dicocokkan dengan awalan teks kolom Kurir
-MIN_RESI = 3                       # minimal resi per SKU (J&T + SPX digabung)
+MIN_RESI = 3                       # minimal resi per SKU, dihitung per kurir (J&T dan SPX terpisah)
 
 # Mode EVENT (proses-event.bat, lihat docs/jadwal-proses.md): penentuan SKU spesial dihitung
 # PER KURIR, bukan digabung - J&T dan SPX Hemat masing-masing punya ambang MIN_RESI sendiri dan
 # daftar resi spesial sendiri; SPX Standard tidak punya jalur spesial sama sekali (volumenya
 # kecil, hanya dipecah per lantai - lihat proses_label.proses_spx_standard()). Kunci = nilai
 # --kurir CLI (sama dengan proses_label.KURIR_PILIHAN), nilai = awalan teks kolom Kurir Excel
-# (huruf besar). Hanya dipakai kalau `kurir_hitung` diisi; default None = J&T+SPX digabung
-# seperti semula (alur harian TIDAK berubah).
+# (huruf besar). Alur harian juga SELALU per kurir ("jnt"/"spx", sejak 2026-12-07); None = keduanya,
+# hanya dipakai untuk mengumpulkan kandidat yang perlu dicek nilainya.
 #
 # J&T NEXT-DAY DELIVERY (NDD) dipisah dari J&T lain (Standard/Hemat) di mode event: "jnt-ndd" hanya
 # NDD, sedangkan "jnt-event" (nilai --kurir jnt + --event, lihat main.terapkan_kurir_event()) =

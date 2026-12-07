@@ -3,6 +3,7 @@ label-pengiriman TERBARU.
 
 Program ini TIDAK membuat label baru - cuma mencari file PDF yang SUDAH ada di
 subfolder terkait jenis yang dipilih lewat --jenis (lihat JENIS_LABEL):
+  Jenis spesial/satuan/kombinasi (tanpa akhiran kurir) mencetak per kurir: J&T dulu lalu SPX.
   --jenis spesial    -> subfolder SPESIAL/JNT_SPESIAL/SPX_SPESIAL (Alur 1, SKU
                         spesial - lihat TAG_SPESIAL & _tag_spesial() di
                         proses_label.py), HANYA file bertanda `_SPESIAL_` yang ikut
@@ -20,7 +21,7 @@ subfolder terkait jenis yang dipilih lewat --jenis (lihat JENIS_LABEL):
                         KOMBINASI-REGULER-LANTAI2).
   --jenis spesial-jnt / spesial-spx / satuan-jnt / satuan-spx / kombinasi-jnt /
   kombinasi-spx -> sama dengan tiga jenis di atas, tapi HANYA subfolder kurir itu
-                        (JNT_SPESIAL, SPX_SATUAN, dst - hasil --kurir jnt/spx, TIPE 2 & 3).
+                        (JNT_SPESIAL, SPX_SATUAN, dst - hasil --kurir jnt/spx).
   --jenis spx-pagi   -> subfolder SPX_PAGI (--shopee-pagi), SEMUA PDF ikut (SHOPEE-PAGI-LANTAI*).
   --jenis jnt-siang  -> subfolder JNT_SIANG (--jnt-siang), SEMUA PDF ikut (JNT-SIANG-LANTAI*).
   Mode EVENT (proses-event.bat, lihat docs/jadwal-proses.md) - jenis TERPISAH, tidak ikut
@@ -159,8 +160,8 @@ POLA_SPESIAL = re.compile(
     rf"^PICK-0*(\d+)_(?:(?:{_KODE_KURIR_POLA})_)?SPESIAL_.*\.pdf$",
     re.IGNORECASE)
 # Subfolder tempat label SPESIAL disimpan: tanpa --kurir di folder `SPESIAL`, dengan
-# --kurir jnt/spx di folder `JNT_SPESIAL`/`SPX_SPESIAL` (lihat _tag_spesial()) - dicari
-# semuanya supaya label dari ketiga kemungkinan tetap ketemu dan tercetak.
+# --kurir jnt/spx di folder `JNT_SPESIAL`/`SPX_SPESIAL` (lihat _tag_spesial()). Alur harian kini
+# SELALU per kurir; folder polos `SPESIAL` hanya ada di sesi lama - tetap dicari supaya tercetak.
 SUBFOLDER_SPESIAL = [TAG_SPESIAL] + [f"{v}_{TAG_SPESIAL}" for v in KURIR_LABEL_FILE.values()]
 
 # Pola generik untuk jenis selain `spesial`: label gtl-sicepat/satuan/kombinasi TIDAK
@@ -197,9 +198,9 @@ JENIS_LABEL: dict[str, list[str]] = {
                                      for v in KURIR_LABEL_FILE.values()],
     "kombinasi": [SUBFOLDER_KOMBINASI] + [f"{v}_{SUBFOLDER_KOMBINASI}"
                                            for v in KURIR_LABEL_FILE.values()],
-    # Varian per kurir (TIPE 2 & 3, kurir dipisah): HANYA subfolder kurir itu, supaya J&T dan
-    # SPX bisa dicetak terpisah (printer/rak/kurir pickup berbeda). Jenis tanpa akhiran kurir
-    # di atas tetap menggabung semuanya.
+    # Varian per kurir: HANYA subfolder kurir itu, supaya J&T dan SPX dicetak terpisah
+    # (printer/rak/kurir pickup berbeda). Jenis tanpa akhiran kurir di atas memuat keduanya
+    # (J&T dulu, lalu SPX) plus folder gabungan sesi lama.
     **{f"{dasar}-{kode}": [f"{KURIR_LABEL_FILE[kode]}_{sub}"]
        for dasar, sub in (("spesial", TAG_SPESIAL), ("satuan", SUBFOLDER_SATUAN),
                           ("kombinasi", SUBFOLDER_KOMBINASI))
@@ -242,7 +243,7 @@ _E_URGENT_SIANG = ["gtl-spesial", "gtl-sicepat", "jnt-siang-spesial", "satuan-jn
 PAKET: dict[str, tuple[str, list[str]]] = {
     "pilah-satuan": ("Hasil pilah satuan (SPESIAL-SATUAN + SISA-SATUAN)", _PILAH),
     "jnt": ("Semua J&T (spesial + satuan + kombinasi)", _JNT),
-    "spx": ("Semua SPX (spesial + satuan + kombinasi, hasil TIPE 2 & 3)", _SPX),
+    "spx": ("Semua SPX (spesial + satuan + kombinasi)", _SPX),
     "jnt-ndd": ("Semua J&T NEXT-DAY DELIVERY (spesial + satuan + kombinasi)", _JNT_NDD),
     "spx-hemat": ("Semua SPX Hemat (spesial + satuan + kombinasi)", _HEMAT),
     "spx-hemat-pagi": ("Semua SPX Hemat Pagi (spesial + satuan + kombinasi)", _HEMAT_PAGI),
@@ -262,9 +263,12 @@ def _paket(kode: str) -> tuple[str, list[str]]:
 # dari menu (dijaga tests/test_print_spesial.py).
 MENU: list[tuple[str, list[tuple[str, list[str]]]]] = [
     ("HARIAN", [
-        ("SPESIAL (semua kurir)", ["spesial"]),
-        ("SATUAN / 1 QTY REGULER (semua kurir)", ["satuan"]),
-        ("KOMBINASI (semua kurir)", ["kombinasi"]),
+        ("J&T SPESIAL", ["spesial-jnt"]),
+        ("J&T SATUAN / 1 QTY REGULER", ["satuan-jnt"]),
+        ("J&T KOMBINASI", ["kombinasi-jnt"]),
+        ("SPX SPESIAL", ["spesial-spx"]),
+        ("SPX SATUAN / 1 QTY REGULER", ["satuan-spx"]),
+        ("SPX KOMBINASI", ["kombinasi-spx"]),
         ("GTL & SICEPAT SPESIAL (per SKU)", ["gtl-spesial"]),
         ("GTL & SICEPAT (per lantai)", ["gtl-sicepat"]),
         ("SHOPEE PAGI SPESIAL (SPX s.d. 12.00, per SKU)", ["spx-pagi-spesial"]),
@@ -278,7 +282,7 @@ MENU: list[tuple[str, list[tuple[str, list[str]]]]] = [
         _paket("event-semua"), _paket("jnt"), _paket("jnt-ndd"), _paket("spx-hemat-pagi"),
         _paket("spx-hemat"), _paket("spx-standard"), _paket("event-urgent-siang"),
     ]),
-    ("PER KURIR (harian, hasil TIPE 2 & 3)", [_paket("jnt"), _paket("spx")]),
+    ("PER KURIR (semua J&T atau semua SPX)", [_paket("jnt"), _paket("spx")]),
     ("SATU JENIS (semua pilihan, satu per satu)",
      [(j, [j]) for j in sorted(JENIS_LABEL)]),
 ]
@@ -378,8 +382,9 @@ def daftar_folder_sesi(folder_label: Path = FOLDER_LABEL, hari: int = HARI_SEMUA
 
 def daftar_label(folder_sesi: Path, jenis: str, saring_nama: bool = True) -> list[Path]:
     """PDF label jenis `jenis` (salah satu key JENIS_LABEL) di subfolder-subfolder
-    terkait folder_sesi (lihat JENIS_LABEL), digabung lalu diurutkan dari nomor PICK
-    terkecil (urutan dibuat), BUKAN diurutkan abjad nama file apa adanya. Untuk jenis
+    terkait folder_sesi (lihat JENIS_LABEL), urut per subfolder (urutan di JENIS_LABEL - jadi
+    tumpukan J&T dan SPX tidak berselang-seling) lalu nomor PICK terkecil (urutan dibuat),
+    BUKAN diurutkan abjad nama file apa adanya. Untuk jenis
     `spesial`, nama file juga divalidasi mengandung tag SPESIAL (POLA_SPESIAL) - untuk
     jenis lain, SEMUA *.pdf di subfolder ikut (POLA_PICK hanya mengekstrak nomor PICK,
     lihat catatan di atas POLA_PICK), kecuali jenis di FILTER_NAMA (subfolder dipakai
@@ -392,7 +397,7 @@ def daftar_label(folder_sesi: Path, jenis: str, saring_nama: bool = True) -> lis
     pola = POLA_SPESIAL if jenis.startswith("spesial") else POLA_PICK
     filter_nama = FILTER_NAMA.get(jenis) if saring_nama else None
     berlabel = []
-    for nama_folder in JENIS_LABEL[jenis]:
+    for urutan, nama_folder in enumerate(JENIS_LABEL[jenis]):
         folder = folder_sesi / nama_folder
         if not folder.is_dir():
             continue
@@ -400,7 +405,7 @@ def daftar_label(folder_sesi: Path, jenis: str, saring_nama: bool = True) -> lis
             if f.is_file() and (filter_nama is None or filter_nama.match(f.name)):
                 cocok = pola.match(f.name)
                 if cocok:
-                    berlabel.append((int(cocok.group(1)), f))
+                    berlabel.append(((urutan, int(cocok.group(1))), f))
     berlabel.sort(key=lambda x: x[0])
     return [f for _, f in berlabel]
 
@@ -575,7 +580,7 @@ def nomor_pick_sesi(folder_sesi: Path) -> set[int]:
 def cari_nomor_terlompat(file_pdf: list[Path], jenis: str,
                          nomor_ada: set[int] | None = None) -> list[int]:
     """Cari nomor PICK yang terlompat (hilang) di antara nomor PICK terkecil dan
-    terbesar pada `file_pdf` (hasil daftar_label(), sudah urut naik) - tanda
+    terbesar pada `file_pdf` (hasil daftar_label()) - tanda
     kemungkinan ada label yang tidak ikut tercetak/tersalin ke folder ini. `jenis`
     menentukan pola ekstraksi nomor PICK (sama seperti daftar_label()). `nomor_ada`: nomor
     PICK yang ada di tempat lain di sesi yang sama (lihat nomor_pick_sesi()) - tidak dihitung
@@ -589,7 +594,7 @@ def cari_nomor_terlompat(file_pdf: list[Path], jenis: str,
             nomor.append(int(cocok.group(1)))
     if len(nomor) < 2:
         return []
-    lengkap = set(range(nomor[0], nomor[-1] + 1))
+    lengkap = set(range(min(nomor), max(nomor) + 1))
     return sorted(lengkap - set(nomor) - (nomor_ada or set()))
 
 

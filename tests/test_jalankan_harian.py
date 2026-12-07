@@ -94,14 +94,14 @@ def uji_urutan_katalog_flag_jalankan_dan_lewati_malam():
     palsu = Palsu()
     with mock.patch.object(jh, "_luncurkan", palsu), mock.patch.object(jh, "_sesi_label", return_value="2026-10-08/7"):
         # dikirim acak: urutan harus mengikuti KATALOG
-        jh.mulai(["Upload faktur & pesanan ke IRESIS", "SPX-J&T Spesial", "Urgent Lazada", "Recheck stok"], "TIPE 1")
+        jh.mulai(["Upload faktur & pesanan ke IRESIS", "J&T Spesial", "Urgent Lazada", "Recheck stok"], "TIPE 1")
         j = _tunggu()
     assert j["status"] == "selesai", j
-    assert [x["nama"] for x in j["langkah"]] == ["Recheck stok", "Urgent Lazada", "SPX-J&T Spesial", "Upload faktur & pesanan ke IRESIS"]
+    assert [x["nama"] for x in j["langkah"]] == ["Recheck stok", "Urgent Lazada", "J&T Spesial", "Upload faktur & pesanan ke IRESIS"]
     assert palsu.flag_main() == [
         ["--recheck-stok", "--jalankan"],
         ["--urgent", "--channel", "lazada", "--jalankan", "--lewati-malam"],   # TIPE 1 -> lewati malam
-        ["--label", "--tanpa-reguler", "--jalankan", "--non-wajib-sore"],      # TIPE 1 -> tulisan non wajib (sore)
+        ["--label", "--kurir", "jnt", "--tanpa-reguler", "--jalankan", "--non-wajib-sore"],      # TIPE 1 -> tulisan non wajib (sore)
         ["--upload-iresis", "--jalankan"]], palsu.flag_main()
     assert all(env["LABEL_SESI_DIR"] == "2026-10-08/7" for _, env in palsu.panggilan)
     assert len({env["SNAPSHOT_SIAP_PROSES"] for _, env in palsu.panggilan}) == 1      # 1 snapshot per job
@@ -123,14 +123,14 @@ def uji_urutan_katalog_flag_jalankan_dan_lewati_malam():
 
 
 def uji_non_wajib_keluar():
-    """TIPE 2/3: hanya 3 langkah SPX; TIPE 4: 3 langkah SPX-J&T (--non-wajib); TIPE 1: 3 langkah
-    SPX-J&T dengan --non-wajib-sore; MALAM/KUSTOM/EVENT tidak. WAKTU_MENU_MULAI selalu diisi."""
+    """TIPE 2/3: hanya 3 langkah SPX; TIPE 4: 6 langkah J&T & SPX (--non-wajib); TIPE 1: 6 langkah
+    J&T & SPX dengan --non-wajib-sore; MALAM/KUSTOM/EVENT tidak. WAKTU_MENU_MULAI selalu diisi."""
     semua = [n for n, _ in jh.KATALOG if n != jh.LANGKAH_IRESIS]
     harapan = {
-        "TIPE 1": ("--non-wajib-sore", jh.NON_WAJIB_SPX_GABUNG),
-        "TIPE 2": ("--non-wajib", jh.NON_WAJIB_SPX_DIPISAH),
-        "TIPE 3": ("--non-wajib", jh.NON_WAJIB_SPX_DIPISAH),
-        "TIPE 4": ("--non-wajib", jh.NON_WAJIB_SPX_GABUNG),
+        "TIPE 1": ("--non-wajib-sore", jh.LANGKAH_JNT + jh.LANGKAH_SPX),
+        "TIPE 2": ("--non-wajib", jh.LANGKAH_SPX),
+        "TIPE 3": ("--non-wajib", jh.LANGKAH_SPX),
+        "TIPE 4": ("--non-wajib", jh.LANGKAH_JNT + jh.LANGKAH_SPX),
         "MALAM": (None, set()), "KUSTOM": (None, set())}
     for judul, (flag_nw, nama_nw) in harapan.items():
         _reset()
@@ -149,7 +149,7 @@ def uji_non_wajib_keluar():
         jh.mulai(["SPX Hemat Spesial", "J&T Spesial"], "EVENT - TIPE 2")
         _tunggu()
     assert not any("--non-wajib" in a for a, _ in palsu.panggilan)
-    print("  NON WAJIB KELUAR: flag hanya di langkah SPX TIPE 2/3, SPX-J&T TIPE 4 (+sore TIPE 1), tidak di MALAM/KUSTOM/EVENT")
+    print("  NON WAJIB KELUAR: flag hanya di langkah SPX TIPE 2/3, J&T & SPX TIPE 4 (+sore TIPE 1), tidak di MALAM/KUSTOM/EVENT")
 
 
 def uji_menu_event():
