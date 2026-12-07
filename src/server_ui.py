@@ -29,11 +29,11 @@ API (JSON):
   POST /api/terhenti/jalankan    {"picklist": ["PICK-...", ...]} -> `main.py --lanjut` berurutan
                                  (SUNGGUHAN; 409 kalau download ulang/proses harian masih berjalan)
   GET  /api/pilah/sesi           sesi 3 hari terakhir yang punya PDF SATUAN (jumlah picklist & label, `layak`:
-                                 semua jenis satuan boleh; sesi satuan gabungan J&T + SPX harus diproses 07.00-12.00 / 20.00-07.00)
+                                 semua jenis satuan boleh, jam berapa pun; hasilnya dipisah J&T dan SPX)
   POST /api/pilah/analisis       {"tanggal": "YYYY-MM-DD", "sesi": ["1","2"], "min_resi": 3} -> {"job": id}
                                  (`pilah_satuan.py --analisis-saja`: READ-ONLY ke Jubelio, tidak menulis file;
                                  "tanpa_pdf": true = hanya Excel, label fisik sudah dicetak)
-  POST /api/pilah/buat           sama, tapi membuat folder SPESIAL-SATUAN-<sesi> & SISA-SATUAN-<sesi>
+  POST /api/pilah/buat           sama, tapi membuat folder SPESIAL-SATUAN-<sesi>-<JNT|SPX> & SISA-SATUAN-...
                                  (memakai cache hasil analisis maks 15 menit -> Jubelio tidak dipanggil lagi; 409 kalau
                                  pilah/proses harian/download ulang masih berjalan; 400 kalau sebagian PDF sudah
                                  dikurasi ke folder hasil lain)
@@ -84,7 +84,7 @@ HTML_UI = ROOT / "data" / "prototype-desktop" / "index.html"
 HARI_UI = 3                      # hari ini, kemarin, 2 hari lalu
 # Urutan penting: PDF dimiliki kelompok PERTAMA yang cocok (`terpakai` di data_sesi), jadi varian
 # per kurir (subfolder JNT_/SPX_/SPXHEMAT_...) harus sebelum kelompok gabungan ("Spesial" dst),
-# yang tinggal memuat sisanya (subfolder tanpa awalan kurir).
+# yang tinggal memuat sisanya (subfolder tanpa awalan kurir = sesi lama sebelum J&T/SPX selalu dipisah).
 JENIS_UI = [(f"{dasar} {kurir}", f"{kode}-{kk}")
             for dasar, kode in (("Spesial", "spesial"), ("Satuan", "satuan"), ("Kombinasi", "kombinasi"))
             for kurir, kk in (("J&T", "jnt"), ("J&T NDD", "jnt-ndd"), ("SPX", "spx"),
@@ -94,6 +94,7 @@ JENIS_UI += [("Spesial", "spesial"), ("Satuan", "satuan"), ("Kombinasi", "kombin
              ("Shopee Pagi Spesial", "spx-pagi-spesial"), ("Shopee Pagi", "spx-pagi"), ("J&T Siang Spesial", "jnt-siang-spesial"), ("J&T Siang Satuan", "satuan-jnt-siang"), ("J&T Resi Siang", "jnt-siang"), ("SPX Standard", "spx-standard")]
 BARIS_LOG_MAKS = 400
 HASIL_PILAH = ("SPESIAL-SATUAN", "SISA-SATUAN")   # awalan folder hasil pilah_satuan.py
+NAMA_KURIR_PILAH = {"JNT": "J&T", "SPX": "SPX", "LAIN": "kurir lain"}
 
 _jobs: dict[str, dict] = {}      # kunci = nama printer: printer BERBEDA boleh mencetak bersamaan
 _terakhir: str | None = None
@@ -116,6 +117,13 @@ def _info_file(f: Path, sudah: set, waktu: list[float], kurasi: dict | None = No
     if sesi:
         info["kurasi"] = sesi
     return info
+
+
+def nama_jenis_pilah(folder: str) -> str:
+    """Judul kelompok folder hasil pilah di menu Cetak, mis. "Spesial hasil pilah J&T"."""
+    dasar = "Spesial hasil pilah" if folder.startswith(HASIL_PILAH[0]) else "Sisa satuan hasil pilah"
+    kurir = kurasi_satuan.kurir_folder(folder)
+    return f"{dasar} {NAMA_KURIR_PILAH[kurir]}" if kurir else dasar
 
 
 def data_sesi(hari_ini: date | None = None) -> dict:
@@ -166,8 +174,7 @@ def data_sesi(hari_ini: date | None = None) -> dict:
                 per_tanggal[tanggal].append({
                     "no": 0, "id": f"{tanggal}/{d.name}", "judul": d.name,
                     "jam": datetime.fromtimestamp(min(waktu)).strftime("%H.%M"),
-                    "jenis": [{"nama": "Spesial hasil pilah" if d.name.startswith(HASIL_PILAH[0]) else
-                               "Sisa satuan hasil pilah", "files": files}]})
+                    "jenis": [{"nama": nama_jenis_pilah(d.name), "files": files}]})
     return {"hari_ini": hari_ini.isoformat(),
             "hari": [{"tanggal": t, "sesi": per_tanggal[t]} for t in sorted(per_tanggal)]}
 
@@ -434,7 +441,7 @@ def _jumlah_halaman(f: Path) -> int:
 
 
 def _pdf_satuan_sesi(folder: Path) -> list[Path]:
-    """PDF SEMUA jenis satuan sebuah sesi (gabungan SATUAN + per kurir JNT_SATUAN dst)."""
+    """PDF SEMUA jenis satuan sebuah sesi (per kurir JNT_SATUAN dst + SATUAN lama)."""
     import pilah_satuan as pl
     return pl.pdf_satuan_sesi(folder)
 
@@ -466,8 +473,8 @@ def _hasil_bisa_dilanjutkan(folder_tanggal: Path) -> list[str]:
     yang bisa dilanjutkan dengan sesi baru (pilah lanjutan). Yang sisanya sudah dipindah/tidak ada: tidak."""
     awalan = kurasi_satuan.AWALAN_SISA + "-"
     try:
-        return sorted(d.name[len(awalan):] for d in folder_tanggal.iterdir()
-                      if d.is_dir() and d.name.startswith(awalan) and any(d.glob("*.pdf")))
+        return sorted({kurasi_satuan.label_folder(d.name, kurasi_satuan.AWALAN_SISA) for d in folder_tanggal.iterdir()
+                       if d.is_dir() and d.name.startswith(awalan) and any(d.glob("*.pdf"))})
     except OSError:
         return []
 

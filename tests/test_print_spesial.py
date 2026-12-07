@@ -106,6 +106,21 @@ def uji_daftar_label_spesial_gabung_folder_jnt_spx_dan_gabungan():
               "(dari --kurir) semuanya ikut dicari & digabung, urut nomor PICK naik")
 
 
+def uji_jenis_tanpa_kurir_mencetak_jnt_dulu_lalu_spx_tidak_berselang_seling():
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        for sub, nomor in (("SPX_SATUAN", (10, 13)), ("JNT_SATUAN", (11, 12))):
+            (folder / sub).mkdir()
+            _buat(folder / sub, *[f"PICK-{n:09d}_{sub[:3]}-1QTY-REGULER-2A_2026-12-07_080000.pdf" for n in nomor])
+        hasil = ps.daftar_label(folder, "satuan")
+        assert [f.parent.name for f in hasil] == ["JNT_SATUAN"] * 2 + ["SPX_SATUAN"] * 2, hasil
+        assert ps.cari_nomor_terlompat(hasil, "satuan") == []     # 10-13 lengkap walau urutan cetak bukan nomor
+        (folder / "SPX_SATUAN" / "PICK-000000013_SPX-1QTY-REGULER-2A_2026-12-07_080000.pdf").rename(
+            folder / "SPX_SATUAN" / "PICK-000000015_SPX-1QTY-REGULER-2A_2026-12-07_080000.pdf")
+        assert ps.cari_nomor_terlompat(ps.daftar_label(folder, "satuan"), "satuan") == [13, 14]
+    print("  jenis satuan: J&T dulu lalu SPX; deteksi nomor terlompat tetap benar")
+
+
 def uji_daftar_label_spesial_folder_kosong():
     with tempfile.TemporaryDirectory() as tmp:
         assert ps.daftar_label(Path(tmp), "spesial") == []
@@ -676,9 +691,12 @@ def _menu(masukan):
 
 
 def uji_menu_memilih_jenis_paket_keluar_dan_salah_ketik():
-    # grup 1 (HARIAN) pilihan 4 = GTL & SiCepat spesial, pilihan 5 = GTL & SiCepat per lantai
-    assert _menu(["1", "4"])[0] == ["gtl-spesial"]
-    assert _menu(["1", "5"])[0] == ["gtl-sicepat"]
+    # grup 1 (HARIAN) pilihan 1-6 = J&T lalu SPX (spesial, satuan, kombinasi) - tidak ada pilihan gabungan
+    assert [_menu(["1", str(n)])[0] for n in range(1, 7)] == [
+        ["spesial-jnt"], ["satuan-jnt"], ["kombinasi-jnt"], ["spesial-spx"], ["satuan-spx"], ["kombinasi-spx"]]
+    # pilihan 7 = GTL & SiCepat spesial, pilihan 8 = GTL & SiCepat per lantai
+    assert _menu(["1", "7"])[0] == ["gtl-spesial"]
+    assert _menu(["1", "8"])[0] == ["gtl-sicepat"]
     # grup 2 (EVENT) pilihan 1 = SEMUA EVENT
     hasil, layar = _menu(["2", "1"])
     assert hasil == ps.PAKET["event-semua"][1]
@@ -694,7 +712,7 @@ def uji_menu_memilih_jenis_paket_keluar_dan_salah_ketik():
     assert _menu([])[0] is None
     # salah ketik diulang, tidak meloncat atau menutup
     hasil, layar = _menu(["x", "9", "1", "99", "abc", "2"])
-    assert hasil == ["satuan"] and layar.count("tidak dikenali") == 4, layar
+    assert hasil == ["satuan-jnt"] and layar.count("tidak dikenali") == 4, layar
     print("  menu: pilih jenis/paket per grup, 0 = kembali/keluar, input habis = keluar, "
           "salah ketik diulang")
 
@@ -716,7 +734,7 @@ def uji_parse_jenis_dan_pilih_jenis():
     assert ps.pilih_jenis(SimpleNamespace(jenis=["spesial"], paket=None), lambda p: "1") == ["spesial"]
     assert ps.pilih_jenis(SimpleNamespace(jenis=None, paket="jnt")) == ps.PAKET["jnt"][1]
     assert ps.pilih_jenis(SimpleNamespace(jenis=None, paket=None), lambda p: "1" if "Pilih" in p
-                          else "", lambda s: None)[0] == "spesial"
+                          else "", lambda s: None)[0] == "spesial-jnt"
     print("  parse_jenis: daftar dipisah koma (duplikat dibuang, jenis salah ditolak); "
           "pilih_jenis: --jenis, lalu --paket, lalu menu")
 

@@ -61,17 +61,16 @@ Sejajar dengan itu, ada **Picklist J&T Resi Siang** (`--jnt-siang`) — juga man
 maksimal jam 15:00 hari ini (aturan bisnis J&T: wajib keluar TikTok Shop paling lambat jam
 15.00). Lihat bagian 5 di bawah.
 
-**Pemisahan J&T/SPX (`--kurir`)**: `--label` dan `--reguler` menerima opsi `--kurir jnt` /
-`--kurir spx` supaya J&T dan SPX jadi picklist **terpisah** saat pembuatan, bukan digabung.
-Tanpa `--kurir` (default), J&T dan SPX tetap digabung seperti semula. Penentuan SKU mana yang
-"spesial" (dari Excel, `hitung_sku_spesial`) **selalu** menggabung J&T+SPX — `--kurir` cuma
-membatasi resi mana yang benar-benar dipicklist saat itu. Dipakai `bat\proses-harian.bat` **TIPE 2**
-dan **TIPE 3** (lihat `bat\proses-harian.bat`/[docs/jadwal-proses.md](docs/jadwal-proses.md)); **TIPE 1**
-dan **TIPE 4** tetap menggabung J&T+SPX.
+**J&T dan SPX wajib selalu dipisah (`--kurir`)**: `--label` dan `--reguler` **wajib** diberi
+`--kurir jnt` atau `--kurir spx` (tanpa itu ditolak). Hasilnya selalu J&T Spesial, SPX Spesial,
+J&T Satuan, SPX Satuan, J&T Kombinasi, dan SPX Kombinasi — di semua TIPE `bat\proses-harian.bat`
+maupun `bat\proses-malam.bat`. Penentuan SKU mana yang "spesial" juga dihitung **per kurir**
+(minimal 3 resi di kurir itu sendiri). Menjalankan `bat\jalankan.bat` tanpa `--label` (laporan
+saja) membuat dua PDF daftar SKU spesial: J&T dan SPX.
 
 **Mode event (`--event`, hari 10.10 / 11.11 / 12.12 dst)**: J&T, **SPX Hemat**, dan **SPX
-Standard** dipisah seharian lewat `bat\proses-event.bat` (alur harian tidak berubah). Di mode ini
-penentuan SKU spesial dihitung **per kurir** (bukan digabung); SPX Standard hanya dipecah per
+Standard** dipisah seharian lewat `bat\proses-event.bat`. Di mode ini penentuan SKU spesial
+dihitung per kurir event (SPX Hemat sendiri); SPX Standard hanya dipecah per
 lantai. Lihat bagian 7 di bawah dan [docs/jadwal-proses.md](docs/jadwal-proses.md).
 
 Aturan SKU spesial dan data uji: lihat [docs/panduan-sku-spesial.md](docs/panduan-sku-spesial.md)
@@ -105,7 +104,7 @@ Aturan SKU spesial dan data uji: lihat [docs/panduan-sku-spesial.md](docs/pandua
 | `bat\proses-event-uji.bat` | Menu interaktif MODE UJI mode event (`menu_konsol.py event --uji`), langkah identik karena definisinya satu (`src/alur.py`) — tidak ada perubahan di Jubelio |
 | `bat\proses-harian.bat` | Menu interaktif SUNGGUHAN (klik 2x), 4 TIPE + Keluar: TIPE 1-4 — tiap TIPE menjalankan urutan langkahnya sendiri (lihat [docs/jadwal-proses.md](docs/jadwal-proses.md)) dalam satu kali konfirmasi Y/N. Peluncur tipis ke `src\menu_konsol.py harian`; isi TIPE ada di `src/alur.py` |
 | `bat\proses-harian-uji.bat` | Menu interaktif MODE UJI (klik 2x), struktur sama seperti `bat\proses-harian.bat` - tidak ada perubahan di Jubelio |
-| `bat\proses-malam.bat` / `bat\proses-malam-uji.bat` | Proses malam tanpa menu (urgent + SPX-J&T, tanpa IRESIS), sungguhan / mode uji — `src\menu_konsol.py malam [--uji]` |
+| `bat\proses-malam.bat` / `bat\proses-malam-uji.bat` | Proses malam tanpa menu (urgent + J&T & SPX terpisah, tanpa IRESIS), sungguhan / mode uji — `src\menu_konsol.py malam [--uji]` |
 | `.env` | Email & password Jubelio (`JUBELIO_EMAIL`, `JUBELIO_PASSWORD`) + akun IRESIS (`IRESIS_USERNAME`, `IRESIS_PASSWORD`) |
 | `sniff/` | Perekam alur Jubelio (`run_sniff_jubel.bat`) untuk analisa jika Jubelio berubah |
 | `docs/` | Dokumentasi tambahan (instalasi, jadwal, panduan SKU spesial, analisa alur label, cetak bulk label) |
@@ -278,13 +277,12 @@ diselesaikan, resi diminta, lalu label PDF diunduh. Detail alur:
 akan diproses / dibuang beserta alasannya. Tidak ada yang berubah di Jubelio.
 
 ```bash
-bat\jalankan.bat --label
-bat\jalankan.bat --label --sku T01-BSBI-5
-bat\jalankan.bat --label --sku T01-BSBI-5 --jalankan
-bat\jalankan.bat --label --jalankan
-bat\jalankan.bat --label --tanpa-reguler --jalankan
-bat\jalankan.bat --label --kurir jnt --tanpa-reguler --jalankan    # J&T saja (TIPE 2/TIPE 3)
-bat\jalankan.bat --label --kurir spx --tanpa-reguler --jalankan    # SPX saja (TIPE 2/TIPE 3)
+bat\jalankan.bat --label --kurir jnt                               # mode uji J&T
+bat\jalankan.bat --label --kurir spx --sku T01-BSBI-5              # mode uji 1 SKU
+bat\jalankan.bat --label --kurir spx --sku T01-BSBI-5 --jalankan
+bat\jalankan.bat --label --kurir jnt --jalankan                    # spesial + reguler J&T
+bat\jalankan.bat --label --kurir jnt --tanpa-reguler --jalankan    # spesial J&T saja
+bat\jalankan.bat --label --kurir spx --tanpa-reguler --jalankan    # spesial SPX saja
 bat\jalankan.bat --lanjut PICK-000154839 --jalankan
 bat\jalankan.bat --lanjut PICK-000157269 --nama KOMBINASI-REGULER-LANTAI2 --subfolder KOMBINASI --sesi 2026-10-06/11 --jalankan
 ```
@@ -302,10 +300,9 @@ itu, PDF disimpan langsung di folder sesi BARU dengan nama `PICK-..._<SKU>_...` 
 reguler otomatis (lihat bagian 3) karena perlu daftar SKU spesial yang lengkap, bukan
 sebagian (picklist urgent tidak terpengaruh — memang tidak pernah otomatis, lihat bagian 1).
 `--tanpa-reguler` melewatkan langkah yang sama tapi tetap memproses SEMUA SKU spesial (dipakai
-menu "SPX - J&T SPESIAL"/"J&T SPESIAL"/"SPX SPESIAL" supaya picklist sisa reguler diproses
-terpisah lewat `--reguler`, lihat bagian 3). `--kurir jnt`/`--kurir spx` membatasi picklist ke
-1 kurir saja (lihat catatan "Pemisahan J&T/SPX" di atas) — daftar SKU yang dianggap "spesial"
-tidak berubah, cuma resi kurir lain yang tidak ikut dipicklist saat itu.
+langkah "J&T Spesial"/"SPX Spesial" supaya picklist sisa reguler diproses
+terpisah lewat `--reguler`, lihat bagian 3). `--kurir jnt`/`--kurir spx` wajib (lihat catatan
+"J&T dan SPX wajib selalu dipisah" di atas): daftar SKU "spesial" dihitung dari resi kurir itu saja.
 
 SKU selalu diproses berurutan per `No Rak` (sama dengan urutan di PDF daftar). Di akhir log
 tampil ringkasan per SKU beserta durasinya, lama pembuatan daftar resi spesial, lama proses
@@ -318,12 +315,12 @@ kosong/invalidSO, PDF akan mencerminkan angka aktual itu, jadi total di PDF sela
 dengan yang benar-benar diproses. (Mode uji tetap memakai daftar kandidat, karena tidak ada
 proses sungguhan yang bisa "aktual".)
 
-`bat\proses-harian.bat` TIPE 1/TIPE 4, langkah "SPX - J&T SPESIAL" = `bat\jalankan.bat --label --tanpa-reguler --jalankan`;
-TIPE 2/TIPE 3, langkah "J&T SPESIAL"/"SPX SPESIAL" = `bat\jalankan.bat --label --kurir jnt
---tanpa-reguler --jalankan` / `bat\jalankan.bat --label --kurir spx --tanpa-reguler --jalankan`
-(satu konfirmasi Y/N per TIPE). `bat\proses-harian-uji.bat` = versi mode uji (tanpa `--jalankan`) yang sama.
+Di semua TIPE `bat\proses-harian.bat`, langkah "J&T Spesial"/"SPX Spesial" =
+`bat\jalankan.bat --label --kurir jnt --tanpa-reguler --jalankan` / `bat\jalankan.bat --label
+--kurir spx --tanpa-reguler --jalankan` (satu konfirmasi Y/N per TIPE).
+`bat\proses-harian-uji.bat` = versi mode uji (tanpa `--jalankan`) yang sama.
 
-- Label PDF: disimpan di subfolder `SPESIAL` folder sesi, `label-pengiriman/<tanggal>/<sesi>/SPESIAL/<PICK-no>_SPESIAL_<SKU>_<tanggal>_<jam>.pdf`, mis. `label-pengiriman/2026-10-02/1/SPESIAL/PICK-000155085_SPESIAL_BM-AKS27-1_2026-09-29_090947.pdf` (dipisah dari label alur lain supaya folder sesi tidak penuh puluhan file SPESIAL). Kalau `--kurir jnt`/`--kurir spx` dipakai, tag & subfoldernya jadi `JNT_SPESIAL`/`SPX_SPESIAL` (mis. `.../JNT_SPESIAL/PICK-000155085_JNT_SPESIAL_BM-AKS27-1_..._....pdf`) supaya label J&T dan SPX tidak bercampur/tertukar — `bat\cetak-label-spesial.bat` tetap mencari ketiga kemungkinan subfolder (lihat bagian "Cetak bulk label").
+- Label PDF: disimpan di subfolder `JNT_SPESIAL`/`SPX_SPESIAL` folder sesi, `label-pengiriman/<tanggal>/<sesi>/<JNT|SPX>_SPESIAL/<PICK-no>_<JNT|SPX>_SPESIAL_<SKU>_<tanggal>_<jam>.pdf` (dipisah dari label alur lain supaya folder sesi tidak penuh puluhan file SPESIAL; tag & subfolder per kurir (mis. `.../JNT_SPESIAL/PICK-000155085_JNT_SPESIAL_BM-AKS27-1_..._....pdf`) supaya label J&T dan SPX tidak bercampur/tertukar — `bat\cetak-label-spesial.bat` mencetak J&T dulu lalu SPX (folder `SPESIAL` lama ikut dicari) (lihat bagian "Cetak bulk label").
 - Riwayat: `data/riwayat_picklist.xlsx` (Waktu, SKU, No Picklist, Total Pesanan, Resi Keluar,
   File Label, Catatan, Durasi). Jika file sedang dibuka di Excel, ditulis ke `data/riwayat_picklist.csv`.
 - Detail resi (1 file per sesi, langsung di folder sesi `label-pengiriman/<tanggal>/<sesi>/`,
@@ -368,40 +365,31 @@ atas selalu memakai kurir SPX (`KURIR_FILTER_REGULER`) dan channel Shopee (`CHAN
 mengeluarkan "kilat") begitu salah satu dari dua kondisi itu terpenuhi — berlaku juga kalau
 nanti ada skenario lain yang memakai SPX atau Shopee.
 
-`bat\jalankan.bat --label --jalankan` otomatis menjalankan ini **SETELAH** SKU spesial selesai (kalau
+`bat\jalankan.bat --label --kurir jnt|spx --jalankan` otomatis menjalankan ini **SETELAH** SKU spesial selesai (kalau
 tidak dibatasi `--sku`, karena daftar SKU spesial perlu lengkap dulu supaya pengecualiannya
 benar). Bisa juga dijalankan terpisah, per bagian — ini tetap download & hitung Excel dulu
 (read-only, tanpa proses SKU spesial) supaya tahu resi mana yang harus dikecualikan:
 
 ```bash
-bat\jalankan.bat --reguler                                # mode uji (keduanya, digabung)
-bat\jalankan.bat --reguler --bagian 1qty --jalankan        # 1 Qty Reguler saja, sungguhan (digabung)
-bat\jalankan.bat --reguler --bagian kombinasi --jalankan   # Kombinasi Reguler saja, sungguhan (digabung)
-bat\jalankan.bat --reguler --bagian 1qty --kurir jnt --jalankan       # J&T saja
-bat\jalankan.bat --reguler --bagian kombinasi --kurir spx --jalankan  # SPX saja
+bat\jalankan.bat --reguler --kurir jnt                                # mode uji J&T (kedua bagian)
+bat\jalankan.bat --reguler --bagian 1qty --kurir jnt --jalankan       # satuan J&T
+bat\jalankan.bat --reguler --bagian 1qty --kurir spx --jalankan       # satuan SPX
+bat\jalankan.bat --reguler --bagian kombinasi --kurir jnt --jalankan  # kombinasi J&T
+bat\jalankan.bat --reguler --bagian kombinasi --kurir spx --jalankan  # kombinasi SPX
 ```
 
-`bat\proses-harian.bat` TIPE 1/TIPE 4, langkah "SPX - J&T 1 QTY REGULER"/"SPX - J&T KOMBINASI" =
-`bat\jalankan.bat --reguler --bagian 1qty --jalankan` / `bat\jalankan.bat --reguler --bagian kombinasi --jalankan`
-(digabung). TIPE 2/TIPE 3, langkah "J&T 1 QTY REGULER"/"J&T KOMBINASI"/"SPX 1 QTY
-REGULER"/"SPX KOMBINASI" = perintah yang sama ditambah `--kurir jnt`/`--kurir spx`.
-`bat\proses-harian-uji.bat` = versi mode uji (tanpa `--jalankan`) yang sama. Kolom SKU di riwayat
-untuk bagian 1 Qty Reguler kini per grup rak: `1QTY-REGULER-2A` / `1QTY-REGULER-3A` /
-`1QTY-REGULER-1B` / `1QTY-REGULER-2B` / `1QTY-REGULER-3B` / `1QTY-REGULER-LAINNYA` (digabung),
-atau diawali `J&T-`/`SPX-` kalau dipisah lewat `--kurir` (mis. `J&T-1QTY-REGULER-2A`). Bagian
-Kombinasi Reguler kini per lantai rak: `KOMBINASI-REGULER-LANTAI1` / `KOMBINASI-REGULER-LANTAI2`
-/ `KOMBINASI-REGULER-LANTAI3` / `KOMBINASI-REGULER-LAINNYA` (digabung), atau diawali `J&T-`/
-`SPX-` kalau dipisah lewat `--kurir` (mis. `J&T-KOMBINASI-REGULER-LANTAI1`). Nama file PDF tidak boleh memuat simbol `&` (dibuang
-otomatis), jadi khusus nama file J&T dituliskan `JNT` tanpa simbol, mis.
-`label-pengiriman/<tanggal>/<sesi>/SATUAN/PICK-000155300_1QTY-REGULER-2A_...pdf` atau
-`label-pengiriman/<tanggal>/<sesi>/SATUAN/PICK-000155301_JNT-1QTY-REGULER-2A_...pdf`.
+Di semua TIPE `bat\proses-harian.bat`, langkah "J&T 1 qty reguler"/"J&T Kombinasi"/"SPX 1 qty
+reguler"/"SPX Kombinasi" = perintah di atas. `bat\proses-harian-uji.bat` = versi mode uji (tanpa
+`--jalankan`) yang sama. Kolom SKU di riwayat untuk bagian 1 Qty Reguler per kurir & grup rak
+(`J&T-1QTY-REGULER-2A`, `SPX-1QTY-REGULER-3A`, ... `-LAINNYA`), bagian Kombinasi Reguler per kurir
+& lantai rak (`J&T-KOMBINASI-REGULER-LANTAI1`, `SPX-KOMBINASI-REGULER-LAINNYA`, ...). Nama file PDF
+tidak boleh memuat simbol `&` (dibuang otomatis), jadi khusus nama file J&T dituliskan `JNT`, mis.
+`label-pengiriman/<tanggal>/<sesi>/JNT_SATUAN/PICK-000155301_JNT-1QTY-REGULER-2A_...pdf`.
 
-Label PDF bagian "1 Qty Reguler" disimpan di subfolder `SATUAN` folder sesi, bagian
-"Kombinasi Reguler" di subfolder `KOMBINASI` — sama pola dengan subfolder `URGENT` di
-bagian 1 (nama file TIDAK disisipi penanda, cuma lokasinya yang pindah). Kalau `--kurir
-jnt`/`--kurir spx` dipakai, subfoldernya ikut disisipi awalan jadi `JNT_SATUAN`/`SPX_SATUAN`
-atau `JNT_KOMBINASI`/`SPX_KOMBINASI` (lihat `SUBFOLDER_SATUAN`/`SUBFOLDER_KOMBINASI` &
-`_gabung_kurir()` di `src/proses_label.py`), supaya label J&T dan SPX tidak bercampur.
+Label PDF bagian "1 Qty Reguler" disimpan di subfolder `JNT_SATUAN`/`SPX_SATUAN` folder sesi,
+bagian "Kombinasi Reguler" di `JNT_KOMBINASI`/`SPX_KOMBINASI` (lihat `SUBFOLDER_SATUAN`/
+`SUBFOLDER_KOMBINASI` & `_gabung_kurir()` di `src/proses_label.py`), sehingga label J&T dan SPX
+tidak bercampur.
 
 Tiap TIPE `bat\proses-harian.bat` (TIPE 1-4) menjalankan seluruh langkahnya secara berurut dalam
 satu kali klik + satu konfirmasi Y/N — urutan lengkap tiap TIPE ada di

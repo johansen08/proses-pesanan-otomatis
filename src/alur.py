@@ -23,6 +23,8 @@ _LANGKAH_DASAR: list[tuple[str, list[str]]] = [
 ]
 
 # (nama langkah di UI/konsol, flag main.py tanpa --jalankan). Urutan = urutan eksekusi.
+# J&T dan SPX SELALU dipisah (2026-12-07): tiap langkah spesial/1 qty/kombinasi wajib `--kurir`
+# (main.py menolak --label/--reguler tanpa --kurir), tidak ada lagi langkah "SPX-J&T" gabungan.
 KATALOG: list[tuple[str, list[str]]] = [
     *_LANGKAH_DASAR,
     ("Spesial SPX ≤ 12.00 (Resi Pagi)", ["--shopee-pagi", "--spesial-saja"]),
@@ -30,9 +32,6 @@ KATALOG: list[tuple[str, list[str]]] = [
     ("Spesial J&T ≤ 15.00 (Resi Siang)", ["--jnt-siang", "--spesial-saja"]),
     ("Satuan J&T ≤ 15.00 (Resi Siang)", ["--jnt-siang", "--satuan-saja"]),
     ("J&T ≤ 15.00 (Resi Siang)", ["--jnt-siang"]),
-    ("SPX-J&T Spesial", ["--label", "--tanpa-reguler"]),
-    ("SPX-J&T 1 qty reguler", ["--reguler", "--bagian", "1qty"]),
-    ("SPX-J&T Kombinasi", ["--reguler", "--bagian", "kombinasi"]),
     ("J&T Spesial", ["--label", "--kurir", "jnt", "--tanpa-reguler"]),
     ("J&T 1 qty reguler", ["--reguler", "--bagian", "1qty", "--kurir", "jnt"]),
     ("J&T Kombinasi", ["--reguler", "--bagian", "kombinasi", "--kurir", "jnt"]),
@@ -83,20 +82,19 @@ JUDUL_TANPA_IRESIS = {"MALAM", "EVENT - MALAM"}   # IRESIS hanya di jaringan lok
 MENU_JAM = {"TIPE 1": "1", "TIPE 2": "2", "TIPE 3": "3", "TIPE 4": "4",
             "EVENT - TIPE 1": "1", "EVENT - TIPE 2": "2", "EVENT - TIPE 3": "3", "EVENT - TIPE 4": "4"}
 
-# Tulisan NON WAJIB KELUAR di kolom U PICKLIST.xlsx (lihat docs/jadwal-proses.md): langkah SPX
-# dipisah di TIPE 2/3 dan langkah SPX-J&T gabungan di TIPE 4 selalu (`--non-wajib`); langkah
-# gabungan TIPE 1 hanya kalau menu dimulai setelah 16.00 (`--non-wajib-sore`). Event, MALAM,
-# KUSTOM tidak.
-NON_WAJIB_SPX_DIPISAH = {"SPX Spesial", "SPX 1 qty reguler", "SPX Kombinasi"}
-NON_WAJIB_SPX_GABUNG = {"SPX-J&T Spesial", "SPX-J&T 1 qty reguler", "SPX-J&T Kombinasi"}
+# Tulisan NON WAJIB KELUAR di kolom U PICKLIST.xlsx (lihat docs/jadwal-proses.md): TIPE 2/3 hanya
+# langkah SPX; TIPE 4 langkah J&T & SPX selalu (`--non-wajib`); TIPE 1 langkah J&T & SPX hanya kalau
+# menu dimulai setelah 16.00 (`--non-wajib-sore`). Event, MALAM, KUSTOM tidak.
+LANGKAH_JNT = ("J&T Spesial", "J&T 1 qty reguler", "J&T Kombinasi")
+LANGKAH_SPX = ("SPX Spesial", "SPX 1 qty reguler", "SPX Kombinasi")
 
 
 def flag_non_wajib(judul: str, nama_langkah: str) -> str | None:
-    if judul in ("TIPE 2", "TIPE 3") and nama_langkah in NON_WAJIB_SPX_DIPISAH:
+    if judul in ("TIPE 2", "TIPE 3") and nama_langkah in LANGKAH_SPX:
         return "--non-wajib"
-    if judul == "TIPE 4" and nama_langkah in NON_WAJIB_SPX_GABUNG:
+    if judul == "TIPE 4" and nama_langkah in LANGKAH_JNT + LANGKAH_SPX:
         return "--non-wajib"
-    if judul == "TIPE 1" and nama_langkah in NON_WAJIB_SPX_GABUNG:
+    if judul == "TIPE 1" and nama_langkah in LANGKAH_JNT + LANGKAH_SPX:
         return "--non-wajib-sore"
     return None
 
@@ -104,9 +102,8 @@ def flag_non_wajib(judul: str, nama_langkah: str) -> str | None:
 # ----------------------------------------------------------------------------- isi tiap TIPE
 _PERSIAPAN = ["Recheck stok", "Sampel TikTok (nilai 0)"]
 _URGENT = ["Urgent Lazada", "Spesial GTL & SiCepat", "Urgent GTL & SiCepat", "Urgent JNE & LEX"]
-_GABUNG = ["SPX-J&T Spesial", "SPX-J&T 1 qty reguler", "SPX-J&T Kombinasi"]
-_JNT = ["J&T Spesial", "J&T 1 qty reguler", "J&T Kombinasi"]
-_SPX = ["SPX Spesial", "SPX 1 qty reguler", "SPX Kombinasi"]
+_JNT = list(LANGKAH_JNT)
+_SPX = list(LANGKAH_SPX)
 _SIANG = ["Spesial J&T ≤ 15.00 (Resi Siang)", "Satuan J&T ≤ 15.00 (Resi Siang)", "J&T ≤ 15.00 (Resi Siang)"]   # urut: spesial, satuan, sisanya per lantai
 _E_PAGI = ["Spesial SPX Standard Pagi ≤ 12.00", "SPX Standard Pagi ≤ 12.00 (per lantai)", "SPX Hemat Pagi Spesial",
            "SPX Hemat Pagi 1 qty reguler", "SPX Hemat Pagi Kombinasi"]
@@ -117,11 +114,11 @@ _IRESIS = [LANGKAH_IRESIS]
 
 # Isi preset tiap judul (himpunan; urutan eksekusi selalu mengikuti KATALOG/KATALOG_EVENT).
 PRESET: dict[str, list[str]] = {
-    "TIPE 1": [*_PERSIAPAN, *_URGENT, *_GABUNG, *_IRESIS],
+    "TIPE 1": [*_PERSIAPAN, *_URGENT, *_JNT, *_SPX, *_IRESIS],
     "TIPE 2": [*_PERSIAPAN, *_URGENT, "Spesial SPX ≤ 12.00 (Resi Pagi)", "SPX ≤ 12.00 (Resi Pagi)", *_JNT, *_SPX, *_IRESIS],
     "TIPE 3": [*_PERSIAPAN, *_URGENT, *_JNT, *_SPX, *_IRESIS],
-    "TIPE 4": [*_PERSIAPAN, *_URGENT, *_SIANG, *_GABUNG, *_IRESIS],
-    "MALAM": [*_URGENT, *_GABUNG],
+    "TIPE 4": [*_PERSIAPAN, *_URGENT, *_SIANG, *_JNT, *_SPX, *_IRESIS],
+    "MALAM": [*_URGENT, *_JNT, *_SPX],
     "EVENT - TIPE 1": [*_PERSIAPAN, *_URGENT, *_E_SEHARIAN, *_IRESIS],
     "EVENT - TIPE 2": [*_PERSIAPAN, *_URGENT, *_E_PAGI, *_E_SEHARIAN, *_IRESIS],
     "EVENT - TIPE 3": [*_PERSIAPAN, *_URGENT, *_E_SEHARIAN, *_IRESIS],
@@ -132,13 +129,13 @@ PRESET: dict[str, list[str]] = {
 # Teks menu konsol. `menu` = baris di daftar pilihan; `jam` = teks peringatan di luar jam;
 # `catatan` = tambahan di kalimat PERHATIAN. Urutan = nomor pilihan 1..N.
 MENU_HARIAN: list[tuple[str, str, str, str]] = [
-    ("TIPE 1", "GABUNG JNT+SPX                           (07.00-12.00 / 16.00-17.00)",
+    ("TIPE 1", "JNT & SPX DIPISAH                        (07.00-12.00 / 16.00-17.00)",
      "TIPE 1 (07.00-12.00 / 16.00-17.00)", ""),
     ("TIPE 2", "DIPISAH + SPX RESI <= 12.00              (TEPAT JAM 13.00)",
      "TIPE 2 (TEPAT JAM 13.00)", "SPX RESI PAGI cuma 1x sehari."),
     ("TIPE 3", "DIPISAH, TANPA SPX RESI PAGI             (13.00-15.00)",
      "TIPE 3 (13.00-15.00)", ""),
-    ("TIPE 4", "GABUNG JNT+SPX LAGI + JNT RESI <= 15.00  (TEPAT JAM 15.00)",
+    ("TIPE 4", "DIPISAH + JNT RESI <= 15.00              (TEPAT JAM 15.00)",
      "TIPE 4 (TEPAT JAM 15.00)", "J&T RESI SIANG cuma 1x sehari."),
 ]
 MENU_EVENT: list[tuple[str, str, str, str]] = [

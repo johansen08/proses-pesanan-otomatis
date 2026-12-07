@@ -18,13 +18,10 @@ urgent) lewat main.py --sampel: 1 picklist kalau ada pesanannya, dilewati kalau 
 lalu lanjut seperti biasa ke urgent/spesial/reguler. ambil_pesanan_channel() (Alur 2-5) TETAP
 mengeluarkan pesanan sampel ini dari hasilnya supaya tidak dobel diproses.
 
-Alur 1 - SKU spesial (fungsi rencana()/proses()/lanjutkan()): per SKU, filter kurir J&T/SPX
-(default, digabung) atau 1 kurir saja lewat parameter `kurir` ("jnt"/"spx" - lihat
-KURIR_PILIHAN, dipakai TIPE 2 & TIPE 3 supaya J&T dan SPX jadi picklist terpisah
-saat pembuatan, lihat JADWAL-PROSES.md), disaring lagi dengan aturan SKU spesial (resi
-tunggal, qty 1, nilai != 0, SKU >= 3 resi sejenis - lihat panduan-sku-spesial.md; penentuan
-SKU spesial itu sendiri TETAP menggabung J&T+SPX, `kurir` hanya membatasi resi mana yang
-benar-benar dipicklist). 1 picklist = 1 SKU, validasi SKU-nya sama semua lewat _cek_item().
+Alur 1 - SKU spesial (fungsi rencana()/proses()/lanjutkan()): per SKU, SELALU 1 kurir per
+proses lewat parameter `kurir` ("jnt"/"spx" - lihat KURIR_PILIHAN; J&T dan SPX tidak pernah
+digabung), disaring dengan aturan SKU spesial (resi tunggal, qty 1, nilai != 0, SKU >= 3 resi
+sejenis PER KURIR - lihat panduan-sku-spesial.md). 1 picklist = 1 SKU, validasi SKU-nya sama semua lewat _cek_item().
 Nama file label PDF alur ini (dan hanya alur ini) disisipi penanda `SPESIAL`:
 `PICK-000xxxxxx_SPESIAL_<SKU>_<tanggal>_<jam>.pdf`, DAN disimpan di subfolder `SPESIAL`
 di dalam folder sesi (mis. `label-pengiriman/2026-10-02/1/SPESIAL/`, bukan langsung di
@@ -53,8 +50,8 @@ skenario (Lazada maupun GTL/SiCepat) disimpan di subfolder `URGENT` di dalam fol
 `subfolder` di lanjutkan_picklist().
 
 Alur 3 - picklist sisa reguler (fungsi rencana_reguler()/proses_reguler()), dijalankan
-SETELAH alur 1: lintas SKU, channel TikTok Shop ("Shop | Tokopedia" TT-... & "TOKOPEDIA" TP-...) & Shopee, kurir J&T/SPX
-(default, digabung) atau 1 kurir saja lewat parameter `kurir` (sama seperti alur 1), yang
+SETELAH alur 1: lintas SKU, channel TikTok Shop ("Shop | Tokopedia" TT-... & "TOKOPEDIA" TP-...) & Shopee, 1 kurir
+per proses lewat parameter `kurir` (J&T atau SPX, sama seperti alur 1), yang
 BUKAN bagian SKU spesial (dikecualikan lewat resi_spesial_semua) - dipecah 2 picklist: 1 SKU
 1 qty, dan kombinasi (qty > 1). Sama seperti alur 2: lintas SKU, maks MAKS_PESANAN_PICKLIST
 per picklist. Label bagian "1 qty" disimpan di subfolder `SATUAN`, bagian "kombinasi" di
@@ -118,7 +115,8 @@ HOST_REPORT_UTAMA = HOST_REPORT[0]
 KURIR_FILTER = ["j&t", "spx"]           # nilai filter kurir di web Jubelio
 # Pemisahan J&T/SPX saat proses (dipakai TIPE 2 & TIPE 3 - lihat proses-harian.bat/
 # JADWAL-PROSES.md): nilai --kurir CLI ("jnt"/"spx") -> nilai filter kurir Jubelio.
-# kurir=None (default, dipakai TIPE 1/TIPE 4) = J&T dan SPX digabung seperti semula.
+# Alur harian SELALU memakai "jnt" atau "spx" (J&T & SPX dipisah, main.py mewajibkan --kurir);
+# kurir=None (keduanya) hanya untuk pemanggil internal/tes.
 #
 # "spx-hemat"/"spx-standard" (mode EVENT, proses-event.bat - lihat docs/jadwal-proses.md): varian
 # SPX dipisah sendiri-sendiri. Nilai filter `couriers[]` Jubelio TIDAK membedakan huruf besar/
@@ -410,8 +408,8 @@ def nama_detail_per_kurir(nama_dasar: str, tag: str | None) -> str:
     """Nama file detail resi untuk `tag` picklist: kalau --kurir jnt/spx dipakai (tag diawali
     JNT_/SPX_, lihat _tag_spesial()) disisipi akhiran kurir sebelum ekstensi, mis.
     detail-resi-spesial.xlsx -> detail-resi-spesial-jnt.xlsx, supaya resi J&T dan SPX
-    (TIPE 2 & 3, kurir dipisah) tidak bercampur di 1 file. Tanpa kurir (TIPE 1 & 4, digabung)
-    nama dasar apa adanya."""
+    tidak bercampur di 1 file. Tanpa kurir (picklist lama gabungan, lewat --lanjut) nama dasar
+    apa adanya."""
     for kode in KURIR_KODE_FILE_SEMUA.values():
         if tag and tag.startswith(f"{kode}_"):
             dasar, ekstensi = nama_dasar.rsplit(".", 1)
@@ -673,8 +671,8 @@ def saring_sampai_batas(pesanan: list[dict], batas: datetime | None) -> list[dic
 
 def cari_pesanan(k: Klien, sku: str, kurir: str | None = None,
                  batas: datetime | None = None) -> list[dict]:
-    """`kurir`: None (default) = J&T + SPX digabung, atau "jnt"/"spx" untuk 1 kurir saja
-    (lihat KURIR_PILIHAN - dipakai TIPE 2 & TIPE 3; "spx-hemat"/"spx-standard" mode event).
+    """`kurir`: "jnt"/"spx" (alur harian; None = keduanya, tidak dipakai alur CLI)
+    (lihat KURIR_PILIHAN; "spx-hemat"/"spx-standard" mode event).
     `batas`: kalau diisi, hanya pesanan dengan jam pesan <= batas (lihat saring_sampai_batas();
     dipakai Shopee Pagi mode event)."""
     filter_kurir = _filter_kurir(kurir, KURIR_FILTER)

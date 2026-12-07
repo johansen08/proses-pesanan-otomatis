@@ -520,7 +520,7 @@ def uji_muat_data_excel_snapshot_dipakai_ulang_antar_langkah():
         assert len(unduhan) == 1, "Excel hanya diunduh SEKALI untuk semua langkah"
         assert len(panggilan_nilai) == 1 and panggilan_nilai[0][1] is True, panggilan_nilai   # paging penuh hanya sekali
         assert nilai1 == nilai2 == {"A1": 10.0, "A2": 10.0}
-        assert nilai3 == {"A2": 10.0}, nilai3                                  # kandidat SPX Hemat saja
+        assert nilai3 == {"A1": 10.0, "A2": 10.0}, nilai3                      # semua kandidat J&T+SPX
         # resi kandidat yang tidak ketemu (B1) dicatat di snapshot: tidak dicari berulang
         data = json.loads((Path(d) / "snap.json").read_text(encoding="utf-8"))
         assert data["tak_ketemu"] == ["B1"], data
@@ -685,16 +685,16 @@ def uji_mode_event_validasi_kombinasi_flag():
 
 
 def uji_mode_event_kurir_hitung_dan_nama_pdf():
-    assert m.kurir_hitung(_args(kurir="jnt")) is None, "harian --kurir jnt tetap menggabung"
-    assert m.kurir_hitung(_args(kurir="spx")) is None
+    assert m.kurir_hitung(_args(kurir="jnt")) == "jnt", "harian J&T & SPX dihitung terpisah"
+    assert m.kurir_hitung(_args(kurir="spx")) == "spx"
     assert m.kurir_hitung(_args()) is None
     assert m.kurir_hitung(_args(event=True, kurir="jnt")) == "jnt"
     assert m.kurir_hitung(_args(event=True, kurir="spx-hemat-pagi")) == "spx-hemat-pagi"
     waktu = datetime(2026, 10, 10, 13, 5)
-    assert m.nama_pdf_spesial(waktu, _args(kurir="jnt")) == "SKU_Spesial_2026-10-10_1305.pdf"
+    assert m.nama_pdf_spesial(waktu, _args(kurir="jnt")) == "SKU_Spesial_2026-10-10_1305_jnt.pdf"
     assert m.nama_pdf_spesial(waktu, _args(event=True, kurir="spx-hemat")) \
         == "SKU_Spesial_2026-10-10_1305_spx-hemat.pdf"
-    print("  kurir_hitung: hanya --event yang menghitung per kurir; PDF event diberi akhiran kurir")
+    print("  kurir_hitung: selalu per kurir (harian & event); PDF diberi akhiran kurir")
 
 
 def _df_event():
@@ -726,11 +726,11 @@ def _jalankan_reguler(args):
 
 def uji_mode_event_reguler_picklist_spesial_per_kurir_dan_batas():
     harian = _jalankan_reguler(_args(reguler=True, kurir="jnt"))
-    assert harian.args[1] == ({f"{p}{i}" for p in "JH" for i in range(3)}
-                              | {f"S{i}" for i in range(4)}), \
-        "harian: J&T + semua SPX (Hemat & Standard) digabung = 10 resi X, kurir=jnt hanya " \
-        "membatasi picklist"
+    assert harian.args[1] == {"J0", "J1", "J2"}, "harian: J&T dihitung sendiri, SPX tidak ikut"
     assert harian.kwargs["batas"] is None
+    harian_spx = _jalankan_reguler(_args(reguler=True, kurir="spx"))
+    assert harian_spx.args[1] == {f"H{i}" for i in range(3)} | {f"S{i}" for i in range(4)}, \
+        "harian SPX: semua SPX (Hemat & Standard) dihitung bersama, tanpa J&T"
 
     event_jnt = _jalankan_reguler(_args(reguler=True, kurir="jnt", event=True))
     assert event_jnt.args[1] == {"J0", "J1", "J2"}, event_jnt.args[1]
@@ -749,7 +749,7 @@ def uji_mode_event_reguler_picklist_spesial_per_kurir_dan_batas():
     uji = _jalankan_reguler(_args(reguler=True, kurir="spx-hemat-pagi", event=True, jalankan=False))
     assert uji.kwargs["batas"] is not None and uji.kwargs["batas"].hour == 12, \
         "mode uji juga membawa batas jam"
-    print("  reguler_picklist: harian digabung & tanpa batas; event J&T/Hemat dihitung per kurir; "
+    print("  reguler_picklist: harian J&T & SPX terpisah & tanpa batas; event J&T/Hemat per kurir; "
           "spx-hemat-pagi membawa batas jam 12:00 (juga di mode uji)")
 
 
@@ -793,6 +793,50 @@ def uji_main_menolak_spx_hemat_tanpa_event_sebelum_login():
 
 
 
+def uji_label_dan_reguler_wajib_kurir():
+    salah = m.pesan_salah_mode_event
+    for kw in ({"label": True}, {"reguler": True}):
+        pesan = salah(_args(**kw))
+        assert pesan and "--kurir jnt" in pesan and "--kurir spx" in pesan, (kw, pesan)
+        for flag in ("--label", "--reguler"):
+            with mock.patch.object(sys, "argv", ["main.py", flag, "--jalankan"]), \
+                    mock.patch.object(m, "login") as login, mock.patch.object(m, "muat_env"), \
+                    mock.patch.object(m, "siapkan_log"):
+                try:
+                    m._main()
+                except SystemExit as e:
+                    assert e.code == 2
+                else:
+                    raise AssertionError(f"{flag} tanpa --kurir harus ditolak")
+                login.assert_not_called()
+    print("  --label/--reguler tanpa --kurir ditolak (J&T & SPX wajib dipisah) sebelum login")
+
+
+def uji_laporan_tanpa_kurir_membuat_pdf_jnt_dan_spx_terpisah():
+    import logging
+    pdfs = []
+
+    def buat_pdf_palsu(tabel, ringkasan, tujuan, waktu):
+        pdfs.append((tujuan.name, {r for daftar in ringkasan["resi_per_sku"].values() for r in daftar}))
+
+    with tempfile.TemporaryDirectory() as d, \
+            mock.patch.object(sys, "argv", ["main.py", "--excel", "x.xlsx", "--tanpa-cek-nilai"]), \
+            mock.patch.object(m, "muat_env"), \
+            mock.patch.object(m, "siapkan_log", return_value=logging.getLogger("uji-laporan")), \
+            mock.patch.object(m, "bersihkan_laporan_lama"), \
+            mock.patch.object(m, "folder_label_sesi", return_value=Path(d) / "sesi" / "1"), \
+            mock.patch.object(m, "FOLDER_LABEL_SESI", m.FOLDER_LABEL_SESI), \
+            mock.patch.object(m, "FOLDER_PDF", Path(d) / "pdf"), \
+            mock.patch.object(m, "muat_data_excel", return_value=(_df_event(), None)), \
+            mock.patch.object(m, "buat_pdf", buat_pdf_palsu), \
+            mock.patch.object(m, "login") as login:
+        assert m._main() == 0
+        login.assert_not_called()
+    assert [n.rsplit("_", 1)[1] for n, _ in pdfs] == ["jnt.pdf", "spx.pdf"], pdfs
+    assert pdfs[0][1] == {"J0", "J1", "J2"} and not (pdfs[1][1] & pdfs[0][1]) and len(pdfs[1][1]) == 7, pdfs
+    print("  laporan tanpa --kurir: dua PDF (J&T lalu SPX), resi tidak tercampur")
+
+
 def uji_dalam_jam_menu_event_pilihan_2_setelah_jam_12():
     with mock.patch.object(m, "datetime") as dt:
         for jam, mnt, harapan in ((11, 59, False), (12, 0, True), (13, 0, True),
@@ -827,8 +871,8 @@ def uji_atur_catatan_non_wajib():
         assert rme._catatan_proses == (m.TEKS_NON_WAJIB if aktif else "")
     rme.atur_catatan_proses("")
     assert m.pesan_salah_mode_event(_args(non_wajib=True)) is not None
-    assert m.pesan_salah_mode_event(_args(non_wajib_sore=True, reguler=True)) is None
-    assert m.pesan_salah_mode_event(_args(non_wajib=True, label=True)) is None
+    assert m.pesan_salah_mode_event(_args(non_wajib_sore=True, reguler=True, kurir="jnt")) is None
+    assert m.pesan_salah_mode_event(_args(non_wajib=True, label=True, kurir="spx")) is None
     print("  atur_catatan_non_wajib(): --non-wajib selalu, --non-wajib-sore hanya menu mulai >16.00; butuh --label/--reguler")
 
 
@@ -844,7 +888,7 @@ def uji_mode_event_jnt_ndd_validasi_dan_terjemahan_kurir():
     assert a.kurir == "jnt-event" and m.kurir_hitung(a) == "jnt-event"
     a = _args(label=True, kurir="jnt")
     m.terapkan_kurir_event(a)
-    assert a.kurir == "jnt" and m.kurir_hitung(a) is None
+    assert a.kurir == "jnt" and m.kurir_hitung(a) == "jnt"
     a = _args(event=True, label=True, kurir="jnt-ndd")
     m.terapkan_kurir_event(a)
     assert a.kurir == "jnt-ndd"

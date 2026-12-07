@@ -24,7 +24,7 @@ import menu_konsol as mk  # noqa: E402
 
 coba_ulang.FOLDER_LOG = Path(tempfile.mkdtemp())     # jangan baca logs/ sungguhan
 
-JUMLAH_LANGKAH = {"TIPE 1": 10, "TIPE 2": 15, "TIPE 3": 13, "TIPE 4": 13, "MALAM": 7,
+JUMLAH_LANGKAH = {"TIPE 1": 13, "TIPE 2": 15, "TIPE 3": 13, "TIPE 4": 16, "MALAM": 10,
                   "EVENT - TIPE 1": 18, "EVENT - TIPE 2": 23, "EVENT - TIPE 3": 18,
                   "EVENT - TIPE 4": 21, "EVENT - MALAM": 15}
 
@@ -55,9 +55,9 @@ def uji_preset_lengkap_dan_nama_ada_di_katalog():
 
 
 def uji_langkah_urut_mengikuti_katalog_bukan_urutan_kiriman():
-    acak = ["Upload faktur & pesanan ke IRESIS", "SPX-J&T Spesial", "Urgent Lazada", "Recheck stok", "tidak ada"]
+    acak = ["Upload faktur & pesanan ke IRESIS", "J&T Spesial", "Urgent Lazada", "Recheck stok", "tidak ada"]
     assert alur.langkah_urut("TIPE 1", acak) == [
-        "Recheck stok", "Urgent Lazada", "SPX-J&T Spesial", "Upload faktur & pesanan ke IRESIS"]
+        "Recheck stok", "Urgent Lazada", "J&T Spesial", "Upload faktur & pesanan ke IRESIS"]
     print("  langkah_urut(): urutan katalog, nama tak dikenal dibuang")
 
 
@@ -94,10 +94,11 @@ def uji_susun_argumen_jalankan_lewati_malam_dan_non_wajib():
     assert s("MALAM", "Urgent Lazada") == ["--urgent", "--channel", "lazada", "--jalankan"]
     assert s("EVENT - TIPE 3", "Urgent GTL & SiCepat")[-1] == "--lewati-malam"
     assert s("EVENT - TIPE 2", "Urgent GTL & SiCepat")[-1] == "--jalankan"
-    assert s("TIPE 1", "SPX-J&T Spesial")[-1] == "--non-wajib-sore"
-    assert s("TIPE 4", "SPX-J&T Spesial")[-1] == "--non-wajib"
+    for nama in ("J&T Spesial", "SPX Spesial"):
+        assert s("TIPE 1", nama)[-1] == "--non-wajib-sore"
+        assert s("TIPE 4", nama)[-1] == "--non-wajib"
     assert s("TIPE 2", "SPX Spesial")[-1] == "--non-wajib" and "--non-wajib" not in s("TIPE 2", "J&T Spesial")
-    assert "--non-wajib" not in s("MALAM", "SPX-J&T Spesial")
+    assert "--non-wajib" not in s("MALAM", "SPX Spesial")
     assert s("EVENT - TIPE 2", "SPX Hemat Spesial") == [
         "--label", "--event", "--kurir", "spx-hemat", "--tanpa-reguler", "--jalankan"]
     print("  susun_argumen(): --jalankan, --lewati-malam (TIPE 1/KUSTOM/EVENT 1,3,4), --non-wajib(-sore)")
@@ -116,19 +117,26 @@ def uji_aturan_bisnis_harian():
             assert alur.susun_argumen(judul, "Spesial SPX ≤ 12.00 (Resi Pagi)")[:2] == ["--shopee-pagi", "--spesial-saja"]
         else:
             assert "Spesial SPX ≤ 12.00 (Resi Pagi)" not in urut, judul
-        gabung = [n for n in urut if n in alur.NON_WAJIB_SPX_GABUNG]
-        dipisah = [n for n in urut if n in alur.NON_WAJIB_SPX_DIPISAH]
-        assert (len(gabung), len(dipisah)) == ((3, 0) if judul in ("TIPE 1", "TIPE 4") else (0, 3)), judul
         nw = [n for n in urut if alur.flag_non_wajib(judul, n)]
-        assert len(nw) == 3, (judul, nw)
+        assert len(nw) == (6 if judul in ("TIPE 1", "TIPE 4") else 3), (judul, nw)
+    for judul in ("TIPE 1", "TIPE 2", "TIPE 3", "TIPE 4", "MALAM"):   # J&T & SPX wajib selalu dipisah
+        urut = _urut(judul)
+        assert [n for n in urut if n in alur.LANGKAH_JNT + alur.LANGKAH_SPX] == [
+            *alur.LANGKAH_JNT, *alur.LANGKAH_SPX], (judul, urut)
+        for nama in urut:
+            argumen = alur.susun_argumen(judul, nama)
+            if "--label" in argumen or "--reguler" in argumen:
+                kurir = argumen[argumen.index("--kurir") + 1]
+                assert kurir == ("jnt" if nama in alur.LANGKAH_JNT else "spx"), (judul, nama, argumen)
     assert LANGKAH_MALAM_HARIAN == _urut("MALAM")
     assert alur.LANGKAH_IRESIS not in _urut("MALAM")
     print("  harian: recheck+sampel+IRESIS di TIPE 1-4, Resi Pagi hanya TIPE 2, Resi Siang hanya TIPE 4, "
-          "gabung/dipisah sesuai TIPE, MALAM tanpa IRESIS, non wajib 3 langkah per TIPE")
+          "J&T & SPX selalu dipisah, MALAM tanpa IRESIS, non wajib 6/3/3/6 langkah")
 
 
 LANGKAH_MALAM_HARIAN = ["Urgent Lazada", "Spesial GTL & SiCepat", "Urgent GTL & SiCepat", "Urgent JNE & LEX",
-                        "SPX-J&T Spesial", "SPX-J&T 1 qty reguler", "SPX-J&T Kombinasi"]
+                        "J&T Spesial", "J&T 1 qty reguler", "J&T Kombinasi",
+                        "SPX Spesial", "SPX 1 qty reguler", "SPX Kombinasi"]
 
 
 def uji_aturan_bisnis_event():
@@ -299,7 +307,7 @@ def uji_malam_langsung_tanpa_menu_dan_tanpa_iresis():
     papan = Papan("Y", "")
     mk.malam(True, "s/1", masukan=papan.masukan, cetak=papan.cetak, jalankan=papan.jalankan)
     assert papan.flag_main() and not any("--jalankan" in f for f in papan.flag_main())
-    print("  malam: tanpa menu, 6 langkah, tanpa IRESIS; N membatalkan; --uji tanpa --jalankan")
+    print("  malam: tanpa menu, 10 langkah, tanpa IRESIS; N membatalkan; --uji tanpa --jalankan")
 
 
 def uji_nama_langkah_aman_untuk_konsol():

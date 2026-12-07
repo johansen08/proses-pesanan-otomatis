@@ -345,14 +345,14 @@ def _resi(awalan, kurir, jumlah, sku="X"):
 
 
 def uji_event_default_tetap_menggabung_semua_kurir():
-    # 2 J&T + 2 SPX Hemat + 2 SPX Standard untuk SKU yang sama: digabung (alur harian) = 6 resi
+    # 2 J&T + 2 SPX Hemat + 2 SPX Standard untuk SKU yang sama: digabung (fungsi tanpa kurir_hitung) = 6 resi
     df = _df(_resi("J", "J&T Express Standard", 2) + _resi("H", "SPX Hemat", 2)
              + _resi("S", "SPX Standard", 2))
     tabel, ringkasan = ss.hitung_sku_spesial(df)
     assert int(tabel["Jumlah Resi"].iat[0]) == 6, tabel
     assert ringkasan["kurir_hitung"] is None
     assert ss.resi_kandidat(df) == ss.resi_kandidat(df, None) == set(df["No pesanan"])
-    print("  tanpa kurir_hitung: J&T + SPX Hemat + SPX Standard tetap digabung (alur harian)")
+    print("  tanpa kurir_hitung: J&T + SPX Hemat + SPX Standard tetap digabung (main.py selalu memberi kurir)")
 
 
 def uji_event_jnt_dan_spx_hemat_dihitung_terpisah_masing_masing_min_resi():

@@ -36,6 +36,12 @@ tepat setelah J&T Kombinasi di semua pilihan menu event (TIPE 1-4 + MALAM), `KAT
 Event di UI desktop), menggantikan 2 pilihan lama (SESI BIASA / TEPAT JAM 13.00); J&T Resi Siang kini langkah
 tetap TIPE 4. Lihat bagian "bat\proses-event.bat — mode event".
 
+**Revisi 2026-12-07**: **J&T dan SPX wajib selalu dipisah** di SEMUA TIPE dan MALAM — selalu ada
+J&T Spesial, J&T 1 qty reguler, J&T Kombinasi, SPX Spesial, SPX 1 qty reguler, SPX Kombinasi.
+Langkah gabungan "SPX - J&T ..." dihapus, `--label`/`--reguler` wajib diberi `--kurir`, SKU spesial
+dihitung per kurir, dan pilah satuan juga menghasilkan folder per kurir. Catatan revisi lama di bawah
+yang menyebut "gabung J&T+SPX" tidak berlaku lagi.
+
 **Revisi 2026-10-08**: tambah **mode event** (`bat\proses-event.bat`, hari 10.10 / 11.11 / 12.12 dst)
 — J&T, SPX Hemat, dan SPX Standard dipisah sepanjang hari. `bat\proses-harian.bat` **tidak berubah**
 sama sekali; lihat bagian "bat\proses-event.bat — mode event" di bawah.
@@ -49,15 +55,13 @@ langkah-langkah berikutnya TIPE yang sama. Lihat bagian "Recheck stok" di bawah.
 **Revisi 2026-10-01**: `bat\proses-harian.bat` memakai **4 TIPE** (menggantikan
 penamaan "SESI PAGI/JAM 13.00/SESI SORE/JAM 15.00" sebelumnya yang kurang
 jelas) — **TIPE 1**, **TIPE 2**, **TIPE 3**, **TIPE 4**, dijalankan **1 kali
-klik + 1 konfirmasi Y/N** per tipe. TIPE 1 & TIPE 4 menggabung J&T+SPX;
-TIPE 2 & TIPE 3 memisahnya (`--kurir jnt`/`--kurir spx`). TIPE 2 (tepat jam
+klik + 1 konfirmasi Y/N** per tipe. (saat itu TIPE 1 & 4 masih menggabung J&T+SPX - sudah tidak berlaku sejak revisi 2026-12-07).
+TIPE 2 (tepat jam
 13.00) menghabiskan wajib keluar Shopee (SPX Resi Pagi, ≤ 12.00); TIPE 4
 (tepat jam 15.00) menghabiskan wajib keluar TikTok Shop (J&T Resi Siang,
 ≤ 15.00). **TIPE 1 juga dipakai di sore hari, 16.00–17.00** — dulu
 jendelanya terus sampai 07.00 keesokan harinya, kini dibatasi sampai 17.00;
-setelah itu malam/dini hari memakai `bat\proses-malam.bat` (Urgent + SPX-J&T). Penentuan SKU mana yang "spesial" (dari Excel) **tidak
-berubah** di semua tipe, tetap menggabung J&T+SPX; `--kurir` cuma
-membatasi resi kurir mana yang benar-benar dipicklist saat itu.
+setelah itu malam/dini hari memakai `bat\proses-malam.bat` (Urgent + J&T & SPX).
 
 ## Istilah tim → bat\proses-harian.bat / perintah program
 
@@ -69,30 +73,27 @@ membatasi resi kurir mana yang benar-benar dipicklist saat itu.
 | Spesial GTL & SiCepat | `--urgent --channel gtl-sicepat-spesial --jalankan` |
 | Urgent GTL & SiCepat | `--urgent --channel gtl-sicepat --jalankan` |
 | Urgent JNE & LEX | `--urgent --channel jne-lex --jalankan` (kurir di luar J&T/SPX/GTL/SiCepat: 1 picklist gabungan lintas channel, tanpa jam tunda) |
-| SPX & J&T spesial (digabung) | `--label --tanpa-reguler --jalankan` |
-| SPX & J&T 1 SKU 1 qty reguler (digabung) | `--reguler --bagian 1qty --jalankan` |
-| SPX & J&T kombinasi reguler (digabung) | `--reguler --bagian kombinasi --jalankan` |
 | Spesial SPX ≤ 12.00 (SKU >= 3 pesanan, folder `SPX-PAGI-SPESIAL`, hanya TIPE 2; sebelum langkah di bawah) | `--shopee-pagi --spesial-saja --jalankan` |
 | SPX ≤ 12.00 (SPX Resi Pagi, habiskan wajib keluar Shopee; per lantai) | `--shopee-pagi --jalankan` |
 | Spesial J&T ≤ 15.00 (SKU >= 3 pesanan, folder `JNT-SIANG-SPESIAL`, TIPE 4; langkah 1 dari 3) | `--jnt-siang --spesial-saja --jalankan` |
 | Satuan J&T ≤ 15.00 (1 qty per grup rak, folder `JNTSIANG_SATUAN`, ikut pilah satuan; langkah 2 dari 3) | `--jnt-siang --satuan-saja --jalankan` |
 | J&T ≤ 15.00, channel TikTok Shop (J&T Resi Siang, sisanya per lantai; langkah 3 dari 3) | `--jnt-siang --jalankan` |
-| J&T spesial (dipisah) | `--label --kurir jnt --tanpa-reguler --jalankan` |
-| J&T 1 SKU 1 qty reguler (dipisah) | `--reguler --bagian 1qty --kurir jnt --jalankan` |
-| J&T kombinasi reguler (dipisah) | `--reguler --bagian kombinasi --kurir jnt --jalankan` |
-| SPX spesial (dipisah) | `--label --kurir spx --tanpa-reguler --jalankan` |
-| SPX 1 SKU 1 qty reguler (dipisah) | `--reguler --bagian 1qty --kurir spx --jalankan` |
-| SPX kombinasi reguler (dipisah) | `--reguler --bagian kombinasi --kurir spx --jalankan` |
+| J&T spesial | `--label --kurir jnt --tanpa-reguler --jalankan` |
+| J&T 1 SKU 1 qty reguler | `--reguler --bagian 1qty --kurir jnt --jalankan` |
+| J&T kombinasi reguler | `--reguler --bagian kombinasi --kurir jnt --jalankan` |
+| SPX spesial | `--label --kurir spx --tanpa-reguler --jalankan` |
+| SPX 1 SKU 1 qty reguler | `--reguler --bagian 1qty --kurir spx --jalankan` |
+| SPX kombinasi reguler | `--reguler --bagian kombinasi --kurir spx --jalankan` |
 
 ## bat\proses-harian.bat — 4 TIPE
 
 > Isi tiap TIPE di bawah = `PRESET` di `src/alur.py`; `.bat` hanya meluncurkan `src\menu_konsol.py harian`.
 
 ```
-1. TIPE 1 - GABUNG J&T+SPX              (07.00-12.00 / 16.00-17.00)
-2. TIPE 2 - DIPISAH + SPX RESI PAGI     (TEPAT JAM 13.00)
-3. TIPE 3 - DIPISAH                     (13.00-15.00)
-4. TIPE 4 - GABUNG LAGI + J&T RESI SIANG (TEPAT JAM 15.00)
+1. JNT & SPX DIPISAH                    (07.00-12.00 / 16.00-17.00)
+2. DIPISAH + SPX RESI <= 12.00          (TEPAT JAM 13.00)
+3. DIPISAH, TANPA SPX RESI PAGI         (13.00-15.00)
+4. DIPISAH + JNT RESI <= 15.00          (TEPAT JAM 15.00)
 0. Keluar
 ```
 
@@ -105,7 +106,7 @@ ikut setelahnya — tidak ada lagi cara memicunya sendirian lewat menu (masih
 bisa manual lewat `bat\jalankan.bat --recheck-stok ...`/`bat\jalankan.bat --sampel
 ...`/`bat\jalankan.bat --urgent ...` kalau perlu).
 
-### TIPE 1 — gabung J&T+SPX (07.00-12.00, dan 16.00-17.00)
+### TIPE 1 — J&T & SPX dipisah (07.00-12.00, dan 16.00-17.00)
 
 1. RECHECK STOK
 2. SAMPEL TIKTOK (NILAI 0)
@@ -113,10 +114,13 @@ bisa manual lewat `bat\jalankan.bat --recheck-stok ...`/`bat\jalankan.bat --samp
 4. SPESIAL GTL & SICEPAT (SKU >= 3 PESANAN, FOLDER GTL_SICEPAT_SPESIAL)
 5. URGENT GTL & SICEPAT (PER LANTAI)
 6. URGENT JNE & LEX
-7. SPX - J&T SPESIAL
-8. SPX - J&T 1 QTY REGULER
-9. SPX - J&T KOMBINASI
-10. UPLOAD FAKTUR & PESANAN KE IRESIS *(lihat "Upload faktur ke IRESIS" di bawah)*
+7. J&T SPESIAL
+8. J&T 1 QTY REGULER
+9. J&T KOMBINASI
+10. SPX SPESIAL
+11. SPX 1 QTY REGULER
+12. SPX KOMBINASI
+13. UPLOAD FAKTUR & PESANAN KE IRESIS *(lihat "Upload faktur ke IRESIS" di bawah)*
 
 Dipakai untuk siklus pagi **07.00-11.xx**, DAN dipakai lagi untuk siklus
 sore **16.00-17.00** — begitu TIPE 4 selesai (jam 15.00-an), TIPE 1
@@ -169,7 +173,7 @@ Dipakai **setelah TIPE 2 selesai** (kapan pun itu, tidak harus tepat jam
 dipakai lagi** di luar rentang ini (malam hari pakai `bat\proses-malam.bat`, lihat
 di bawah).
 
-### TIPE 4 — gabung lagi + J&T Resi Siang (TEPAT jam 15.00)
+### TIPE 4 — dipisah + J&T Resi Siang (TEPAT jam 15.00)
 
 1. RECHECK STOK
 2. SAMPEL TIKTOK (NILAI 0)
@@ -180,18 +184,18 @@ di bawah).
 7. SPESIAL J&T ≤ 15.00 (J&T RESI SIANG; FOLDER JNT-SIANG-SPESIAL)
 8. SATUAN J&T ≤ 15.00 (J&T RESI SIANG; FOLDER JNTSIANG_SATUAN, IKUT PILAH SATUAN)
 9. J&T ≤ 15.00 (J&T RESI SIANG; SISANYA PER LANTAI)
-10. SPX - J&T SPESIAL *(digabung, seperti TIPE 1 - bukan dipisah)*
-11. SPX - J&T 1 QTY REGULER *(digabung)*
-12. SPX - J&T KOMBINASI *(digabung)*
-13. UPLOAD FAKTUR & PESANAN KE IRESIS *(lihat "Upload faktur ke IRESIS" di bawah)*
+10. J&T SPESIAL
+11. J&T 1 QTY REGULER
+12. J&T KOMBINASI
+13. SPX SPESIAL
+14. SPX 1 QTY REGULER
+15. SPX KOMBINASI
+16. UPLOAD FAKTUR & PESANAN KE IRESIS *(lihat "Upload faktur ke IRESIS" di bawah)*
 
 Dipicu **tepat jam 15.00**, menghabiskan wajib keluar TikTok Shop (langkah
-6-8, channel TikTok Shop, kurir J&T, jam pesan WIB maksimal 15.00 hari itu,
-cukup **1x sehari** — jangan diulang di TIPE 1 berikutnya). Mulai langkah 9,
-kurir **tidak** dipisah lagi — langsung memakai pola gabungan TIPE 1, karena
-setelah J&T Resi Siang selesai tidak ada lagi alasan bisnis untuk memisah
-J&T/SPX hari itu. Setelah TIPE 4 selesai, lanjut ke **TIPE 1** (lihat di
-atas) sampai jam 17.00.
+7-9, channel TikTok Shop, kurir J&T, jam pesan WIB maksimal 15.00 hari itu,
+cukup **1x sehari** — jangan diulang di TIPE 1 berikutnya). Setelah TIPE 4
+selesai, lanjut ke **TIPE 1** (lihat di atas) sampai jam 17.00.
 
 ### bat\proses-malam.bat (tanpa menu)
 
@@ -199,7 +203,7 @@ atas) sampai jam 17.00.
 
 Satu klik + 1 konfirmasi Y/N, tanpa cek jam & tanpa Recheck Stok/Sampel/IRESIS: 1. Urgent Lazada,
 2. Spesial GTL & SiCepat, 3. Urgent GTL & SiCepat (tanpa `--lewati-malam`, jadi tidak ditahan), 4. Urgent JNE & LEX,
-5. SPX - J&T SPESIAL, 6. 1 QTY REGULER, 7. KOMBINASI (J&T+SPX digabung), 8. Tulis PICKLIST.xlsx, lalu rekap waktu.
+5. J&T SPESIAL, 6. J&T 1 QTY REGULER, 7. J&T KOMBINASI, 8. SPX SPESIAL, 9. SPX 1 QTY REGULER, 10. SPX KOMBINASI, lalu rekap waktu.
 
 ### Upload faktur ke IRESIS (langkah paling terakhir tiap TIPE)
 
@@ -336,8 +340,8 @@ Lewat flag `main.py --non-wajib` / `--non-wajib-sore` pada langkah `--label`/`--
 | Menu | Langkah bertulisan | Flag |
 |---|---|---|
 | TIPE 2, TIPE 3 | SPX Spesial, SPX 1 Qty (Satuan), SPX Kombinasi | `--non-wajib` |
-| TIPE 4 | SPX-J&T Spesial, 1 Qty, Kombinasi | `--non-wajib` |
-| TIPE 1 | SPX-J&T Spesial, 1 Qty, Kombinasi — **hanya kalau menu dimulai 16.01 atau lebih** | `--non-wajib-sore` |
+| TIPE 4 | J&T dan SPX: Spesial, 1 Qty, Kombinasi | `--non-wajib` |
+| TIPE 1 | J&T dan SPX: Spesial, 1 Qty, Kombinasi — **hanya kalau menu dimulai 16.01 atau lebih** | `--non-wajib-sore` |
 
 TIPE 1 pagi (07.00-12.00) dan 16.00 pas tetap wajib keluar (tanpa tulisan). Jam ditentukan dari waktu
 **menu dimulai** (env `WAKTU_MENU_MULAI`, diisi sekali per menu oleh `menu_konsol.py` (dipanggil
@@ -375,7 +379,7 @@ jam di luar jam kerja:
 
 | Jam | Yang dijalankan | TIPE bat\proses-harian.bat |
 |---|---|---|
-| 07.00 | Recheck stok, Sampel TikTok (nilai 0/kosong), Urgent Lazada, Urgent GTL/SiCepat, SPX & J&T spesial, 1 qty reguler, kombinasi reguler (**digabung**) | 1 |
+| 07.00 | Recheck stok, Sampel TikTok (nilai 0/kosong), Urgent Lazada, Urgent GTL/SiCepat, J&T lalu SPX: spesial, 1 qty reguler, kombinasi reguler (**dipisah**) | 1 |
 | 07.xx (setelah transfer) | (ulang) | 1 |
 | 09.00 | (ulang) | 1 |
 | 09.xx (setelah transfer) | (ulang) | 1 |
@@ -384,10 +388,10 @@ jam di luar jam kerja:
 | 12.00-13.00 | *(jam istirahat, tidak ada proses)* | - |
 | 13.00 | Recheck stok, Sampel TikTok (nilai 0/kosong), Urgent Lazada, Urgent GTL/SiCepat, **SPX ≤ 12.00 (SPX Resi Pagi)**, J&T spesial, J&T 1 qty reguler, J&T kombinasi, SPX spesial, SPX 1 qty reguler, SPX kombinasi (**dipisah**) | 2 |
 | 13.xx (setelah TIPE 2 selesai) | Recheck stok, Sampel TikTok (nilai 0/kosong), Urgent Lazada, Urgent GTL/SiCepat, J&T spesial, J&T 1 qty reguler, J&T kombinasi, SPX spesial, SPX 1 qty reguler, SPX kombinasi (**dipisah**, tanpa SPX Resi Pagi lagi) | 3 |
-| 15.00 | Recheck stok, Sampel TikTok (nilai 0/kosong), Urgent Lazada, Urgent GTL/SiCepat, **J&T ≤ 15.00 (J&T Resi Siang)**, lalu SPX-J&T spesial, 1 qty reguler, kombinasi (**digabung lagi**) | 4 |
-| 16.00 | Recheck stok, Sampel TikTok (nilai 0/kosong), ~~Urgent Lazada, Urgent GTL/SiCepat~~ (**dilewati** 16.00-06.59, lihat catatan di bawah), SPX-J&T spesial, 1 qty reguler, kombinasi (**digabung**, tanpa J&T Resi Siang lagi - sudah selesai jam 15.00) | 1 |
+| 15.00 | Recheck stok, Sampel TikTok (nilai 0/kosong), Urgent Lazada, Urgent GTL/SiCepat, **J&T ≤ 15.00 (J&T Resi Siang)**, lalu J&T dan SPX: spesial, 1 qty reguler, kombinasi (**dipisah**) | 4 |
+| 16.00 | Recheck stok, Sampel TikTok (nilai 0/kosong), ~~Urgent Lazada, Urgent GTL/SiCepat~~ (**dilewati** 16.00-06.59, lihat catatan di bawah), J&T dan SPX: spesial, 1 qty reguler, kombinasi (**dipisah**, tanpa J&T Resi Siang lagi - sudah selesai jam 15.00) | 1 |
 | 16.xx (setelah transfer, sebelum 17.00) | (ulang) | 1 |
-| 17.00-06.xx (malam & dini hari) | Urgent Lazada, Urgent GTL/SiCepat, SPX-J&T (**digabung**), 1x per jam bila ada pesanan masuk | `bat\proses-malam.bat` |
+| 17.00-06.xx (malam & dini hari) | Urgent Lazada, Urgent GTL/SiCepat, J&T dan SPX (**dipisah**), 1x per jam bila ada pesanan masuk | `bat\proses-malam.bat` |
 
 **Catatan jam 13.00**: hanya siklus ini yang menyertakan SPX Resi Pagi
 (langkah 5 di TIPE 2 — channel Shopee, jam pesan WIB maksimal 12.00 siang
@@ -397,9 +401,7 @@ hari itu). Setelah jam 13.00, siklus berikutnya (13.xx dst, sebelum jam
 **Catatan jam 15.00**: hanya siklus ini yang menyertakan J&T Resi Siang
 (channel TikTok Shop, jam pesan WIB maksimal 15.00 siang hari itu). Setelah
 jam 15.00, siklus berikutnya (16.00-17.00) **kembali**
-pakai TIPE 1 (gabung) — bukan TIPE 3 (dipisah) lagi, karena alasan bisnis
-pemisahan J&T/SPX (TIPE 2 & TIPE 3) sudah tidak berlaku setelah J&T Resi
-Siang selesai.
+pakai TIPE 1 (J&T dan SPX tetap dipisah).
 
 **Jadwal malam & dini hari (17.00-07.00)** memakai `bat\proses-malam.bat`
 (lihat bagian "bat\proses-malam.bat" di atas), bukan lagi siklus TIPE 1. Kalau belum pernah dicoba pakai program di luar jam kerja normal
@@ -411,20 +413,15 @@ pengawasan.
 
 - **Pesanan SPX tipe pengiriman kilat tidak pernah diikutkan** ke picklist
   apa pun di alur ini (spesial, 1 qty reguler, kombinasi reguler, SPX Resi
-  Pagi) — baik saat J&T/SPX digabung (TIPE 1, TIPE 4) maupun dipisah (TIPE
-  2, TIPE 3). Ini sudah diimplementasikan di kode (`TIPE_PESANAN_FILTER`,
+  Pagi), di TIPE mana pun. Ini sudah diimplementasikan di kode (`TIPE_PESANAN_FILTER`,
   otomatis aktif setiap kali filter kurir SPX atau channel Shopee dipakai —
   lihat bagian 3 [README.md](../README.md)). Setiap pengembangan baru wajib
   mempertahankan aturan ini.
-- **Penentuan SKU "spesial"** (dari Excel, `hitung_sku_spesial` di
-  `sku_spesial.py`) di **alur harian** (`bat\proses-harian.bat`) **selalu**
-  menggabung resi J&T+SPX (minimal 3 resi sejenis), terlepas dari TIPE mana
-  yang dipakai. `--kurir` di TIPE 2/TIPE 3 hanya membatasi resi kurir mana
-  yang benar-benar dipicklist saat proses SKU spesial itu berjalan — bukan
-  mengubah daftar SKU spesial itu sendiri. **Satu-satunya pengecualian**
-  adalah mode event (`bat\proses-event.bat`, flag `--event`): di sana hitungan
-  dilakukan per kurir (J&T tanpa NDD, J&T NDD, dan SPX Hemat terpisah, SPX Standard tidak ikut).
-  Pengecualian ini tidak pernah aktif tanpa `--event`.
+- **J&T dan SPX tidak pernah digabung** dalam satu picklist spesial/satuan/kombinasi, di TIPE mana
+  pun maupun MALAM; `--label`/`--reguler` tanpa `--kurir` ditolak. Penentuan SKU "spesial" (dari
+  Excel, `hitung_sku_spesial` di `sku_spesial.py`) dihitung **per kurir** (minimal 3 resi di kurir
+  itu). Mode event (`--event`) membagi lebih halus lagi: J&T tanpa NDD, J&T NDD, SPX Hemat
+  terpisah, SPX Standard tidak ikut hitungan spesial.
 
 ---
 

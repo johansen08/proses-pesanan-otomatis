@@ -21,16 +21,16 @@ perlu buka file PDF satu-satu secara manual. Ada 23 jenis; 4 jenis harian punya 
 
 | Jenis (`--jenis`) | `.bat` | Subfolder dicari | Dibuat alur |
 |---|---|---|---|
-| `spesial` | `bat\cetak-label-spesial.bat` | `SPESIAL`, `JNT_SPESIAL`, `SPX_SPESIAL` — hanya file bertanda `_SPESIAL_` | `--label` (Alur 1, SKU spesial) |
+| `spesial` | `bat\cetak-label-spesial.bat` | `SPESIAL`, `JNT_SPESIAL`, `SPX_SPESIAL` — hanya file bertanda `_SPESIAL_` | `--label --kurir jnt/spx` (Alur 1, SKU spesial); J&T dicetak dulu, lalu SPX |
 | `gtl-sicepat` | `bat\cetak-label-gtl-sicepat.bat` | `URGENT` (tanpa varian kurir) — hanya file `GTL-SICEPAT-*` | `--urgent --channel gtl-sicepat` (Alur 2) |
-| `satuan` | `bat\cetak-label-satuan.bat` | `SATUAN`, `JNT_SATUAN`, `SPX_SATUAN` — semua PDF | `--reguler --bagian 1qty` (Alur 3) |
-| `spesial-jnt` / `spesial-spx` | menu: PER KURIR | `JNT_SPESIAL` / `SPX_SPESIAL` saja (TIPE 2 & 3) | `--label --kurir jnt/spx` |
+| `satuan` | `bat\cetak-label-satuan.bat` | `SATUAN`, `JNT_SATUAN`, `SPX_SATUAN` — semua PDF | `--reguler --bagian 1qty` (Alur 3); J&T dulu, lalu SPX |
+| `spesial-jnt` / `spesial-spx` | menu: PER KURIR | `JNT_SPESIAL` / `SPX_SPESIAL` saja | `--label --kurir jnt/spx` |
 | `satuan-jnt` / `satuan-spx` | menu: PER KURIR | `JNT_SATUAN` / `SPX_SATUAN` saja | `--reguler --bagian 1qty --kurir jnt/spx` |
 | `kombinasi-jnt` / `kombinasi-spx` | menu: PER KURIR | `JNT_KOMBINASI` / `SPX_KOMBINASI` saja | `--reguler --bagian kombinasi --kurir jnt/spx` |
 | `spx-pagi` | menu: HARIAN | `SPX_PAGI` (Shopee Pagi, `SHOPEE-PAGI-LANTAI*`) — sesi lama (sebelum 2026-10-07) masih di root folder sesi, tidak ikut | `--shopee-pagi` |
 | `jnt-siang` | menu: HARIAN | `JNT_SIANG` (`JNT-SIANG-LANTAI*`) — sesi lama tidak ikut | `--jnt-siang` |
 | `lazada` | menu: SATU JENIS (& UI desktop: "Urgent Lazada · skala 68%") | `URGENT` — hanya file `PICK-..._LAZADA_...`, dicetak **skala 68%** | `--urgent` (Alur 2, Lazada) |
-| `kombinasi` | `bat\cetak-label-kombinasi.bat` | `KOMBINASI`, `JNT_KOMBINASI`, `SPX_KOMBINASI` — semua PDF | `--reguler --bagian kombinasi` (Alur 3) |
+| `kombinasi` | `bat\cetak-label-kombinasi.bat` | `KOMBINASI`, `JNT_KOMBINASI`, `SPX_KOMBINASI` — semua PDF | `--reguler --bagian kombinasi` (Alur 3); J&T dulu, lalu SPX |
 
 **Mode event** (`bat\proses-event.bat`, hari 10.10 / 11.11 / 12.12 dst — lihat
 [jadwal-proses.md](jadwal-proses.md)) punya jenis sendiri; jenis gabungan di atas (`spesial`,
@@ -141,7 +141,7 @@ bat\cetak-label.bat
 ```
 
 ```
-1. HARIAN                   -> SPESIAL / SATUAN / KOMBINASI / GTL & SICEPAT / SHOPEE PAGI / J&T RESI SIANG
+1. HARIAN                   -> J&T (SPESIAL/SATUAN/KOMBINASI) / SPX (SPESIAL/SATUAN/KOMBINASI) / GTL & SICEPAT / SHOPEE PAGI / J&T RESI SIANG
 2. EVENT                    -> SEMUA EVENT / J&T / SPX Hemat Pagi / SPX Hemat / SPX Standard
 3. PER KURIR (harian)       -> Semua J&T / Semua SPX (hasil TIPE 2 & 3)
 4. SATU JENIS               -> semua 23 jenis, satu per satu

@@ -6,9 +6,9 @@ echo ==================================================================
 echo   CETAK LABEL KOMBINASI REGULER (BULK)
 echo ==================================================================
 echo   Mencari folder sesi label-pengiriman TERBARU, menyaring label
-echo   di subfolder KOMBINASI (Kombinasi Reguler per lantai rak), lalu
-echo   mencetaknya berurut (nomor PICK terkecil dulu) ke printer yang
-echo   anda pilih.
+echo   kombinasi J^&T dan SPX (Kombinasi Reguler per lantai rak), lalu
+echo   mencetak J^&T dulu baru SPX (masing-masing nomor PICK terkecil
+echo   dulu) ke printer yang anda pilih.
 echo ==================================================================
 echo.
 

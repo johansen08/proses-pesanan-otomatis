@@ -73,8 +73,6 @@ main{flex:1;min-width:0;display:flex;flex-direction:column}
 .ps .rm{width:24px;height:24px;border-radius:7px;color:var(--faint);display:grid;place-items:center;opacity:0}
 .ps:hover .rm,.ps .rm:focus-visible{opacity:1}
 .ps .rm:hover{background:var(--badbg);color:var(--bad)}
-.ps.konf .no{background:var(--warnbg);color:var(--warn)}
-.tg{font-size:11.5px;font-weight:600;padding:1px 8px;border-radius:99px;background:var(--warnbg);color:var(--warn)}
 .lbl.tgl{cursor:pointer;user-select:none;margin-bottom:10px}
 .lbl.tgl .chev{width:15px;height:15px;color:var(--faint);transition:.15s}.lbl.tgl.open .chev{transform:rotate(90deg)}
 .lbl.tgl .hid{font-size:12.5px;text-transform:none;letter-spacing:0;color:var(--acc);font-weight:600}
@@ -391,21 +389,20 @@ const bacaLokal=(k,d)=>{try{const v=localStorage.getItem(k);return v?JSON.parse(
 /* =========================================================
    DATA — Harian & Event memakai komponen yang sama
    ========================================================= */
-const GAB=['SPX-J&T Spesial','SPX-J&T 1 qty reguler','SPX-J&T Kombinasi'];
+const DUA=['J&T Spesial','J&T 1 qty reguler','J&T Kombinasi','SPX Spesial','SPX 1 qty reguler','SPX Kombinasi'];   // J&T dan SPX wajib selalu dipisah
 const A=['Recheck stok','Sampel TikTok (nilai 0)','Urgent Lazada','Spesial GTL & SiCepat','Urgent GTL & SiCepat','Urgent JNE & LEX'],Z=['Upload faktur & pesanan ke IRESIS'];
 const CFG={
  harian:{
   grup:[['Persiapan',['Recheck stok','Sampel TikTok (nilai 0)']],['Urgent',['Urgent Lazada','Spesial GTL & SiCepat','Urgent GTL & SiCepat','Urgent JNE & LEX']],['Batas waktu',['Spesial SPX ≤ 12.00 (Resi Pagi)','SPX ≤ 12.00 (Resi Pagi)','Spesial J&T ≤ 15.00 (Resi Siang)','Satuan J&T ≤ 15.00 (Resi Siang)','J&T ≤ 15.00 (Resi Siang)']],
-   ['Gabung J&T + SPX',GAB],['Dipisah — J&T',['J&T Spesial','J&T 1 qty reguler','J&T Kombinasi']],['Dipisah — SPX',['SPX Spesial','SPX 1 qty reguler','SPX Kombinasi']],['Penutup',Z]],
+   ['J&T',['J&T Spesial','J&T 1 qty reguler','J&T Kombinasi']],['SPX',['SPX Spesial','SPX 1 qty reguler','SPX Kombinasi']],['Penutup',Z]],
   preset:[
-   {id:1,nama:'TIPE 1',jam:'07.00–12.00 · 16.00–17.00',dari:7,sampai:12,steps:[...A,...GAB,...Z]},
+   {id:1,nama:'TIPE 1',jam:'07.00–12.00 · 16.00–17.00',dari:7,sampai:12,steps:[...A,...DUA,...Z]},
    {id:2,nama:'TIPE 2',jam:'Tepat 13.00',dari:12.9,sampai:13.5,steps:[...A,'Spesial SPX ≤ 12.00 (Resi Pagi)','SPX ≤ 12.00 (Resi Pagi)','J&T Spesial','J&T 1 qty reguler','J&T Kombinasi','SPX Spesial','SPX 1 qty reguler','SPX Kombinasi',...Z]},
    {id:3,nama:'TIPE 3',jam:'13.00–15.00',dari:13.5,sampai:15,steps:[...A,'J&T Spesial','J&T 1 qty reguler','J&T Kombinasi','SPX Spesial','SPX 1 qty reguler','SPX Kombinasi',...Z]},
-   {id:4,nama:'TIPE 4',jam:'Tepat 15.00',dari:15,sampai:16,steps:[...A,'Spesial J&T ≤ 15.00 (Resi Siang)','Satuan J&T ≤ 15.00 (Resi Siang)','J&T ≤ 15.00 (Resi Siang)',...GAB,...Z]},
-   {id:5,nama:'MALAM',jam:'Malam hari',dari:17,sampai:31,steps:['Urgent Lazada','Spesial GTL & SiCepat','Urgent GTL & SiCepat','Urgent JNE & LEX',...GAB]},
+   {id:4,nama:'TIPE 4',jam:'Tepat 15.00',dari:15,sampai:16,steps:[...A,'Spesial J&T ≤ 15.00 (Resi Siang)','Satuan J&T ≤ 15.00 (Resi Siang)','J&T ≤ 15.00 (Resi Siang)',...DUA,...Z]},
+   {id:5,nama:'MALAM',jam:'Malam hari',dari:17,sampai:31,steps:['Urgent Lazada','Spesial GTL & SiCepat','Urgent GTL & SiCepat','Urgent JNE & LEX',...DUA]},
   ],
-  konflik:s=>GAB.some(x=>s.has(x))&&['J&T Spesial','SPX Spesial'].some(x=>s.has(x))?'“Gabung” dan “dipisah” sama-sama aktif — biasanya hanya salah satu.':'',
-  kGab:GAB, kDis:['J&T Spesial','J&T 1 qty reguler','J&T Kombinasi','SPX Spesial','SPX 1 qty reguler','SPX Kombinasi'],
+  konflik:s=>'',
  },
 };
 { // Event
@@ -419,7 +416,7 @@ const CFG={
    {id:3,nama:'EVENT - TIPE 3',jam:'13.00–15.00',dari:13.5,sampai:15,steps:biasa},
    {id:4,nama:'EVENT - TIPE 4',jam:'Tepat 15.00 · + J&T Resi Siang',dari:15,sampai:16,steps:all.filter(x=>!PAGI.includes(x))},
    {id:5,nama:'EVENT - MALAM',jam:'Urgent + J&T/SPX dipisah',dari:17,sampai:31,steps:all.filter(x=>['Urgent Lazada','Spesial GTL & SiCepat','Urgent GTL & SiCepat','Urgent JNE & LEX','J&T Spesial','J&T 1 qty reguler','J&T Kombinasi','J&T NDD Spesial','J&T NDD 1 qty reguler','J&T NDD Kombinasi','SPX Hemat Spesial','SPX Hemat 1 qty reguler','SPX Hemat Kombinasi','Spesial SPX Standard','SPX Standard (per lantai)'].includes(x))}],
-  konflik:s=>PAGI.some(x=>s.has(x))?'Shopee Pagi cukup 1× sehari (EVENT - TIPE 2).':'',kGab:[],kDis:[]};
+  konflik:s=>PAGI.some(x=>s.has(x))?'Shopee Pagi cukup 1× sehari (EVENT - TIPE 2).':''};
 }
 const jamDesimal=()=>{const d=new Date();return d.getHours()+d.getMinutes()/60};
 function recNow(k){const h=jamDesimal(),p=CFG[k].preset.find(p=>h>=p.dari&&h<p.sampai);return p?p.id:5}
@@ -438,15 +435,13 @@ function bangun(k){
   const c=CFG[k],m=S[k],el=$('#v-'+k),sel=urut(k),p=c.preset.find(x=>x.id===m.aktif),rec=recNow(k);
   const konf=c.konflik(m.pilih);
   const noSel=c.grup.map(([g,ls])=>[g,ls.filter(x=>!m.pilih.has(x))]).filter(g=>g[1].length);
-  const adaGab=c.kGab.some(x=>m.pilih.has(x)),adaDis=c.kDis.some(x=>m.pilih.has(x));
   el.innerHTML=`
    <div class="col">
           <div class="sched">${c.preset.map(x=>`<button class="pk ${m.aktif===x.id?'on':''}" data-id="${x.id}"><b>${x.nama.replace('EVENT - ','')}</b><span class="j" title="${x.jam}">${x.jam.split(' · +')[0]}</span>${x.id===rec?'<i class="nowdot" title="Sesuai jam sekarang"></i>':''}</button>`).join('')}</div>
 
      <div class="lbl tgl ${m.tampil?'open':''}" id="tglUrut" role="button" tabindex="0">${ic('chev').replace('<svg','<svg class="chev"')}Urutan langkah <span class="n">${sel.length}</span><div class="sp"></div>${m.tampil&&sel.length?'<button id="clr">Kosongkan</button>':''}<span class="hid">${m.tampil?'Sembunyikan':'Tampilkan'}</span></div>
-     <div class="urut" ${m.tampil?'':'hidden'}><div class="pipe">${sel.length?sel.map((x,i)=>{const kf=(adaGab&&adaDis)&&(c.kGab.includes(x)||c.kDis.includes(x));
-        return `<div class="ps ${kf?'konf':''}"><span class="no">${i+1}</span><span class="nm">${esc(x)}</span>${kf?`<span class="tg">${c.kGab.includes(x)?'gabung':'dipisah'}</span>`:''}
-        <button class="rm" data-rm="${esc(x)}" title="Hapus langkah" aria-label="Hapus ${esc(x)}">${ic('x')}</button></div>`}).join(''):'<div class="kosong">Belum ada langkah.</div>'}</div>
+     <div class="urut" ${m.tampil?'':'hidden'}><div class="pipe">${sel.length?sel.map((x,i)=>`<div class="ps"><span class="no">${i+1}</span><span class="nm">${esc(x)}</span>
+        <button class="rm" data-rm="${esc(x)}" title="Hapus langkah" aria-label="Hapus ${esc(x)}">${ic('x')}</button></div>`).join(''):'<div class="kosong">Belum ada langkah.</div>'}</div>
      <details class="add" ${sel.length?'':'open'}><summary>${ic('plus')}Tambah langkah </summary>
        ${noSel.map(([g,ls])=>`<div class="ag"><small>${esc(g)}</small><div class="chips">${ls.map(x=>`<button class="chip" data-add="${esc(x)}">${esc(x)}</button>`).join('')}</div></div>`).join('')||'<div class="nol">Semua langkah sudah dipilih.</div>'}
      </details></div>
@@ -660,9 +655,12 @@ async function tickAPI(){
    CETAK — sesi → jenis → file (pilih per sesi / per jenis / per file)
    ========================================================= */
 const JENIS={
- 'Spesial':['SPESIAL_TRC1','SPESIAL_TRC4','SPESIAL_T01-PTAA-5','SPESIAL_C226-GTJ-1','SPESIAL_GL-FNA-2'],
- 'Satuan':['1QTY-REGULER-2A','1QTY-REGULER-3A','1QTY-REGULER-1B','1QTY-REGULER-LAINNYA'],
- 'Kombinasi':['KOMBINASI-REGULER-LANTAI1','KOMBINASI-REGULER-LANTAI2','KOMBINASI-REGULER-LAINNYA'],
+ 'Spesial J&T':['JNT_SPESIAL_TRC1','JNT_SPESIAL_TRC4','JNT_SPESIAL_GL-FNA-2'],
+ 'Spesial SPX':['SPX_SPESIAL_T01-PTAA-5','SPX_SPESIAL_C226-GTJ-1'],
+ 'Satuan J&T':['JNT_1QTY-REGULER-2A','JNT_1QTY-REGULER-3A','JNT_1QTY-REGULER-1B'],
+ 'Satuan SPX':['SPX_1QTY-REGULER-2A','SPX_1QTY-REGULER-3A','SPX_1QTY-REGULER-LAINNYA'],
+ 'Kombinasi J&T':['JNT_KOMBINASI-REGULER-LANTAI1','JNT_KOMBINASI-REGULER-LANTAI2'],
+ 'Kombinasi SPX':['SPX_KOMBINASI-REGULER-LANTAI1','SPX_KOMBINASI-REGULER-LAINNYA'],
  'GTL-SiCepat':['URGENT-GTL-SICEPAT-LANTAI1','URGENT-GTL-SICEPAT-LANTAI2'],
  'Urgent Lazada · skala 68%':['LAZADA']};
 const BLN=['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
@@ -675,7 +673,7 @@ function dataHari(t){
   if(API)return CACHE[t]=[];
   const r=rnd(+t.split('-').join('')%997),n=2+Math.floor(r()*2),hariIni=t===iso(HARI0),out=[];let pick=104700+Math.floor(r()*100);
   for(let i=1;i<=n;i++){const jam=['07.05','10.18','13.02','16.04'][i-1],hh=jam.replace('.','');
-    out.push({id:t+'/'+i,no:i,jam,jenis:Object.keys(JENIS).map(j=>({nama:j,files:JENIS[j].map(lb=>({f:'PICK-000'+(pick++)+'_'+lb+'_'+t+'_'+hh+String(10+Math.floor(r()*49))+'.pdf',rel:'',n:Math.floor(r()*60)+4,done:!(hariIni&&i===n)&&r()<.6,kurasi:j==='Satuan'&&i===1&&r()<.5?'1-2':undefined}))}))})}
+    out.push({id:t+'/'+i,no:i,jam,jenis:Object.keys(JENIS).map(j=>({nama:j,files:JENIS[j].map(lb=>({f:'PICK-000'+(pick++)+'_'+lb+'_'+t+'_'+hh+String(10+Math.floor(r()*49))+'.pdf',rel:'',n:Math.floor(r()*60)+4,done:!(hariIni&&i===n)&&r()<.6,kurasi:j.startsWith('Satuan')&&i===1&&r()<.5?'1-2':undefined}))}))})}
   return CACHE[t]=out;
 }
 let tgl=iso(HARI0),bukaS=new Set(),bukaJ=new Set(),pil=new Set(),sembunyi=true,kata='',ss=[];
@@ -860,6 +858,7 @@ const PSKU=[['TL001','1B'],['MX-5054-4','2A'],['T01-PTAA-5','2B'],['GL-FND-1','3
   ['BM-AKS28-11','1B'],['T01-PTAD-4','2B'],['ZQ-8','3A'],['MX1010-2','LAINNYA'],['ZL-5','2A'],['C225-UB11-2','1B'],['T01-PTAH-3','3B'],['GL-FNA-1','2B'],['M2-KCM19-4','3A'],['ZC7','1B'],['TPJ2','2A'],['MX-5015-34','3B']];
 const PLANTAI={'1B':'l1','2A':'l2','2B':'l2','3A':'l3','3B':'l3','LAINNYA':''};
 const PKEL=['2A','3A','1B','2B','3B','LAINNYA'];
+const PKUR={JNT:'J&amp;T',SPX:'SPX',LAIN:'Lain'};   // J&T dan SPX selalu dipilah terpisah (folder per kurir)
 const PDATA={},PAPI={},PLANJ={};   // PLANJ[tanggal] = label hasil pilah yang SISA-nya bisa dilanjutkan (mis. ["1-2"])
 function pilahHari(t){   // mode server: dari /api/pilah/sesi; tanpa server: sesi contoh deterministik
   if(TERSAMBUNG)return PAPI[t]||[];
@@ -883,13 +882,20 @@ const sesiLama=()=>P.lanjut?P.lanjut.replace(/\+/g,'-').split('-'):[];   // sesi
 const lanjutHari=t=>TERSAMBUNG?(PLANJ[t]||[]):[];
 const bolehSesi=()=>layakSesi(P.tgl).filter(k=>!sesiLama().includes(k));
 function pilahReset(){P.hasil=null;P.dibuat=false;P.err='';P.nBuat=null;P.buka.clear()}
-function hitungPilah(){
-  const ses=pilahHari(P.tgl).filter(s=>P.sesi.has(sk(s))),tot={},sesiSku={};let batal=0;
-  ses.forEach(s=>{batal+=s.batal;Object.entries(s.cnt).forEach(([k,n])=>{tot[k]=(tot[k]||0)+n;(sesiSku[k]=sesiSku[k]||{})[s.no]=n})});
-  const spesial=[],sisa={};PKEL.forEach(k=>sisa[k]=0);
-  Object.entries(tot).forEach(([k,n])=>{if(n>=P.min)spesial.push({sku:k,n,rak:rakSku(k),sesi:sesiSku[k]});else sisa[rakSku(k)]+=n});
-  spesial.sort((a,b)=>a.rak.localeCompare(b.rak)||a.sku.localeCompare(b.sku));   // urutan cetak: rak -> SKU
-  return {spesial,sisa,batal,resiSpesial:spesial.reduce((a,x)=>a+x.n,0),resiSisa:Object.values(sisa).reduce((a,b)=>a+b,0)};
+const jumlahSisa=sisa=>Object.values(sisa).reduce((a,per)=>a+Object.values(per).reduce((b,n)=>b+n,0),0);
+function hitungPilah(){   // data contoh: tiap SKU dibagi ke J&T & SPX, ambang minimal dihitung per kurir
+  const ses=pilahHari(P.tgl).filter(s=>P.sesi.has(sk(s))),spesial=[],sisa={};let batal=0;
+  ses.forEach(s=>batal+=s.batal);
+  ['JNT','SPX'].forEach(kurir=>{
+    const tot={},sesiSku={};
+    ses.forEach(s=>Object.entries(s.cnt).forEach(([k,n])=>{
+      const jnt=Math.ceil(n*(k.charCodeAt(k.length-1)%3+1)/3),x=kurir==='JNT'?jnt:n-jnt;
+      if(!x)return;tot[k]=(tot[k]||0)+x;(sesiSku[k]=sesiSku[k]||{})[s.no]=x}));
+    sisa[kurir]={};PKEL.forEach(k=>sisa[kurir][k]=0);
+    Object.entries(tot).forEach(([k,n])=>{if(n>=P.min)spesial.push({kurir,sku:k,n,rak:rakSku(k),sesi:sesiSku[k]});else sisa[kurir][rakSku(k)]+=n});
+  });
+  spesial.sort((a,b)=>a.kurir.localeCompare(b.kurir)||a.rak.localeCompare(b.rak)||a.sku.localeCompare(b.sku));   // urutan cetak: kurir -> rak -> SKU
+  return {spesial,sisa,batal,resiSpesial:spesial.reduce((a,x)=>a+x.n,0),resiSisa:jumlahSisa(sisa)};
 }
 
 /* ---- sambungan ke server_ui.py (pilah_satuan.py) ---- */
@@ -914,8 +920,8 @@ async function pilahJalankan(mode){
 let pilahT=null;
 const pilahPoll=()=>{clearInterval(pilahT);pilahT=setInterval(tickPilah,1000);tickPilah()};
 function petaHasil(h){
-  const sisa={};PKEL.forEach(k=>sisa[k]=0);Object.entries(h.sisa).forEach(([k,n])=>sisa[k]=(sisa[k]||0)+n);
-  return {spesial:h.spesial,sisa,batal:h.tak_cocok,sudahSpesial:h.sudah_spesial||0,bentrok:h.bentrok||{},terlompat:h.terlompat||[],resiSpesial:h.spesial.reduce((a,x)=>a+x.n,0),resiSisa:Object.values(sisa).reduce((a,b)=>a+b,0)};
+  const sisa=h.sisa;   // {kurir:{rak:n}}
+  return {spesial:h.spesial,sisa,batal:h.tak_cocok,sudahSpesial:h.sudah_spesial||0,bentrok:h.bentrok||{},terlompat:h.terlompat||[],resiSpesial:h.spesial.reduce((a,x)=>a+x.n,0),resiSisa:jumlahSisa(sisa),nPdf:h.n_pdf};
 }
 async function tickPilah(){
   try{
@@ -924,7 +930,7 @@ async function tickPilah(){
     clearInterval(pilahT);P.sibuk=false;P.prog=null;
     if(j.status==='selesai'&&j.hasil){
       if(j.mode==='analisis'){P.hasil=petaHasil(j.hasil);P.tab='spesial';toast('Analisis selesai ✓')}
-      else{P.dibuat=true;P.nBuat=j.hasil.tanpa_pdf?0:Math.max(0,j.hasil.file-1);toast((j.hasil.tanpa_pdf?'Excel di ':'Folder ')+j.hasil.folder.join(' dan ')+' dibuat ✓');muatData().catch(()=>{})}
+      else{P.dibuat=true;P.nBuat=j.hasil.n_pdf;toast((j.hasil.tanpa_pdf?'Excel di ':'Folder ')+j.hasil.folder.join(' dan ')+' dibuat ✓');muatData().catch(()=>{})}
     }else{P.err=(j.lines||[]).slice(-3).join(' | ')||'Proses gagal';toast('Pilah gagal - lihat catatan di panel')}
     gambarPilah();
   }catch(e){clearInterval(pilahT);P.sibuk=false;P.err='Koneksi ke server terputus: '+e.message;gambarPilah()}
@@ -933,14 +939,20 @@ async function bukaDiCetak(){
   if(TERSAMBUNG){
     try{await muatData()}catch(e){toast('Cetak: '+e.message)}
     tgl=P.tgl;pil.clear();bukaS.clear();bukaJ.clear();
-    const nm=pLabel();[`${P.tgl}/SPESIAL-SATUAN-${nm}`,`${P.tgl}/SISA-SATUAN-${nm}`].forEach(id=>bukaS.add(id));
+    const nm=pLabel();Object.keys(PKUR).forEach(k=>[`${P.tgl}/SPESIAL-SATUAN-${nm}-${k}`,`${P.tgl}/SISA-SATUAN-${nm}-${k}`].forEach(id=>bukaS.add(id)));
   }else toast('Prototype: folder hasil nanti muncul sebagai sesi/jenis baru di Cetak');
   asal='cetak';go('cetak');gambarCetak();
 }
 const layakSesi=t=>{const l=pilahHari(t).filter(s=>s.layak!==false).map(sk);return l.filter(k=>!l.includes(k+'P'))};   // N-PEMULIHAN menggantikan sesi asalnya
 //   // aturan sama dengan pilah_satuan.periksa_sesi
 const bentrokAda=h=>!P.tanpaPdf&&h.bentrok&&Object.keys(h.bentrok).length>0;
-const kelH=h=>[...new Set([...PKEL,...Object.keys(h.sisa)])];
+const kelH=h=>[...new Set([...PKEL,...Object.values(h.sisa).flatMap(Object.keys)])];
+const nKur=(h,k,r)=>(h.sisa[k]||{})[r]||0;
+const totKur=(h,k)=>kelH(h).reduce((a,r)=>a+nKur(h,k,r),0);
+// kurir yang punya hasil; sebelum analisis: J&T & SPX
+const kurSpesial=h=>h?Object.keys(PKUR).filter(k=>h.spesial.some(x=>x.kurir===k)):['JNT','SPX'];
+const kurSisa=h=>h?Object.keys(PKUR).filter(k=>totKur(h,k)):['JNT','SPX'];
+const pdfSisa=(h,k)=>kelH(h).filter(r=>nKur(h,k,r)).length;
 function gambarPilah(){
   if(!P.sesi)P.sesi=new Set(layakSesi(P.tgl));
   const el=$('#v-pilah'),ses=pilahHari(P.tgl),h=P.hasil,nm=pLabel(),lama=sesiLama(),boleh=ses.filter(s=>s.layak!==false&&!lama.includes(sk(s))),lanj=lanjutHari(P.tgl);
@@ -953,7 +965,8 @@ function gambarPilah(){
   let hasilHtml='';
   if(h){
     const q=P.cari.toLowerCase(),sp=h.spesial.filter(x=>!q||x.sku.toLowerCase().includes(q));
-    const maks=Math.max(1,...Object.values(h.sisa));
+    const kurs=kurSisa(h).length?kurSisa(h):['JNT','SPX'],totRak=r=>kurs.reduce((a,k)=>a+nKur(h,k,r),0);
+    const maks=Math.max(1,...kelH(h).map(totRak));
     hasilHtml=`<div class="kpi">
       <div class="card"><span class="bignum">${h.spesial.length}</span><small> SKU jadi spesial</small></div>
       <div class="card"><span class="bignum">${h.resiSpesial}</span><small> resi dikelompokkan</small></div>
@@ -961,17 +974,18 @@ function gambarPilah(){
      <div class="bar" style="margin-bottom:10px"><div class="seg"><button data-tab="spesial" class="${P.tab==='spesial'?'on':''}">Spesial baru &middot; ${h.spesial.length}</button><button data-tab="sisa" class="${P.tab==='sisa'?'on':''}">Sisa satuan &middot; ${h.resiSisa}</button></div><div class="sp"></div>
       ${P.tab==='spesial'?'<input type="search" id="pCari" placeholder="Cari SKU…" value="'+esc(P.cari)+'" style="min-width:180px">':''}</div>
      <div class="card" style="padding:6px 8px">${P.tab==='spesial'?
-      `<div class="nol" style="padding:6px 10px 2px">Urut cetak: rak (1B, 2A, 2B, 3A, 3B, lainnya) lalu SKU.</div><table class="tbl"><thead><tr><th>SKU</th><th>Rak</th><th class="num">Resi</th><th>Asal sesi</th></tr></thead><tbody>${sp.map(x=>`
-        <tr class="dt" data-sku="${esc(x.sku)}"><td class="sku">${esc(x.sku)}</td><td><span class="rk ${PLANTAI[x.rak]||''}">${x.rak}</span></td><td class="num">${x.n}</td><td>${Object.entries(x.sesi).filter(e=>e[1]).map(([s,n])=>'S'+s+'&times;'+n).join(' &middot; ')}</td></tr>
-        ${P.buka.has(x.sku)?`<tr class="dtl"><td colspan="4">Label dikumpulkan dalam satu PDF: <b>SPESIAL-SATUAN_${esc(x.rak)}_${esc(x.sku)}_${x.n}resi.pdf</b>. Nomor pesanan &amp; resi ada di Excel detail.</td></tr>`:''}`).join('')||'<tr><td colspan="4" class="kosong">Tidak ada SKU yang cocok</td></tr>'}</tbody></table>`:
-      `<table class="tbl"><thead><tr><th>Kelompok rak</th><th>Jumlah resi</th><th></th></tr></thead><tbody>${kelH(h).map(k=>`<tr><td><b>${k}</b> <span style="color:var(--faint)">&middot; 1QTY-REGULER-${k}</span></td><td class="num" style="text-align:left">${h.sisa[k]}</td><td><div class="bar2"><i style="width:${Math.round(h.sisa[k]/maks*100)}%"></i></div></td></tr>`).join('')}</tbody></table>
+      `<div class="nol" style="padding:6px 10px 2px">Urut cetak: kurir, lalu rak (1B, 2A, 2B, 3A, 3B, lainnya), lalu SKU.</div><table class="tbl"><thead><tr><th>Kurir</th><th>SKU</th><th>Rak</th><th class="num">Resi</th><th>Asal sesi</th></tr></thead><tbody>${sp.map(x=>`
+        <tr class="dt" data-sku="${esc(x.kurir+'|'+x.sku)}"><td>${PKUR[x.kurir]||esc(x.kurir)}</td><td class="sku">${esc(x.sku)}</td><td><span class="rk ${PLANTAI[x.rak]||''}">${x.rak}</span></td><td class="num">${x.n}</td><td>${Object.entries(x.sesi).filter(e=>e[1]).map(([s,n])=>'S'+s+'&times;'+n).join(' &middot; ')}</td></tr>
+        ${P.buka.has(x.kurir+'|'+x.sku)?`<tr class="dtl"><td colspan="5">Label dikumpulkan dalam satu PDF: <b>SPESIAL-SATUAN_${esc(x.kurir)}_${esc(x.rak)}_${esc(x.sku)}_${x.n}resi.pdf</b>. Nomor pesanan &amp; resi ada di Excel detail.</td></tr>`:''}`).join('')||'<tr><td colspan="5" class="kosong">Tidak ada SKU yang cocok</td></tr>'}</tbody></table>`:
+      `<table class="tbl"><thead><tr><th>Kelompok rak</th>${kurs.map(k=>`<th class="num">${PKUR[k]}</th>`).join('')}<th></th></tr></thead><tbody>${kelH(h).map(r=>`<tr><td><b>${r}</b> <span style="color:var(--faint)">&middot; 1QTY-REGULER-${r}</span></td>${kurs.map(k=>`<td class="num">${nKur(h,k,r)}</td>`).join('')}<td><div class="bar2"><i style="width:${Math.round(totRak(r)/maks*100)}%"></i></div></td></tr>`).join('')}</tbody></table>
        <div class="nol" style="padding:8px 10px 6px">Urutan halaman tetap mengikuti nomor PICK. Label pesanan yang sudah spesial tidak ikut di sini.</div>`}</div>`;
   }
-  const nPdf=P.nBuat!=null?P.nBuat:h?h.spesial.length+kelH(h).filter(k=>h.sisa[k]).length:0;
+  const nPdf=P.nBuat!=null?P.nBuat:h?h.spesial.length+kurSisa(h).reduce((a,k)=>a+pdfSisa(h,k),0):0;
+  const nExcel=kurSpesial(h).length;
   el.innerHTML=`<div class="col">
     <div class="stp-h"><span class="no">1</span><b>Hari</b></div><div class="bar" style="margin-bottom:14px">${hariHtml}</div>
     <div class="stp-h"><span class="no">2</span><b>Sesi yang dipilah</b><div class="sp"></div><button class="btn line sm auto" id="pAll" ${boleh.length?'':'disabled'}>${P.sesi.size===bolehSesi().length&&boleh.length?'Kosongkan':'Pilih semua'}</button></div>
-    <div style="color:var(--mut);font-size:12.5px;margin:-2px 0 8px">Semua jenis satuan (gabungan &amp; per kurir) dari jam berapa pun ikut.</div>${sesHtml}
+    <div style="color:var(--mut);font-size:12.5px;margin:-2px 0 8px">Satuan J&amp;T dan SPX dari jam berapa pun ikut; hasilnya dipisah per kurir.</div>${sesHtml}
     <div class="stp-h" style="margin-top:14px"><span class="no">3</span><b>Minimal resi per SKU</b></div>
     <div class="bar" style="margin-bottom:6px"><div class="seg" id="pMin">${[2,3,4,5].map(n=>`<button data-n="${n}" class="${P.min===n?'on':''}">${n}</button>`).join('')}</div><span style="color:var(--mut)">3 = sama dengan aturan SKU spesial</span></div>
     ${lanj.length?`<div class="stp-h" style="margin-top:14px"><span class="no">&bull;</span><b>Lanjutkan hasil sebelumnya</b></div>
@@ -987,14 +1001,14 @@ function gambarPilah(){
       <div style="display:flex;align-items:baseline;gap:8px"><span class="bignum">${P.sesi.size}</span><span style="color:var(--mut)">sesi dipilih</span></div>
       <div style="color:var(--mut)">${P.sesi.size?'Hasil ke folder label-pengiriman/'+P.tgl:'Pilih minimal satu sesi'}</div>
       <div style="margin-top:12px">
-        <div class="fold">${ic('folder')}<span><b>SPESIAL-SATUAN-${nm||'…'}</b><small>${P.tanpaPdf?'':'PDF per SKU (urut rak) + '}detail-resi-spesial-satuan-${nm||'…'}.xlsx</small></span></div>
-        ${P.tanpaPdf?'':`<div class="fold">${ic('folder')}<span><b>SISA-SATUAN-${nm||'…'}</b><small>PDF per kelompok rak (2A, 3A, 1B, 2B, 3B)</small></span></div>`}
+        ${kurSpesial(h).map(k=>`<div class="fold">${ic('folder')}<span><b>SPESIAL-SATUAN-${nm||'…'}-${k}</b><small>${P.tanpaPdf?'':'PDF per SKU (urut rak) + '}detail-resi-spesial-satuan-${nm||'…'}-${k}.xlsx</small></span></div>`).join('')}
+        ${P.tanpaPdf?'':kurSisa(h).map(k=>`<div class="fold">${ic('folder')}<span><b>SISA-SATUAN-${nm||'…'}-${k}</b><small>PDF per kelompok rak (2A, 3A, 1B, 2B, 3B)</small></span></div>`).join('')}
       </div>
       ${h&&h.sudahSpesial?`<div class="note" style="margin-top:6px">${h.sudahSpesial} label sudah jadi spesial di SPESIAL-SATUAN-${esc(P.lanjut)} &mdash; tidak ikut dihitung lagi.</div>`:''}
       ${h&&h.batal?`<div class="note" style="margin-top:6px">${h.batal} label dilewati &mdash; pesanannya sudah dibatalkan di Jubelio.</div>`:''}
       ${h&&bentrokAda(h)?`<div class="note" style="margin-top:6px;background:var(--badbg);color:var(--bad)">${Object.entries(h.bentrok).map(([k,n])=>n+' PDF sudah dikurasi ke SPESIAL-SATUAN-'+esc(k)+' / SISA-SATUAN-'+esc(k)).join('; ')}. Hapus folder hasil itu dulu atau pilih sesi yang persis sama &mdash; atau pakai &ldquo;Hanya Excel&rdquo;.</div>`:''}
       ${h&&h.terlompat&&h.terlompat.length?`<div class="note" style="margin-top:6px">Nomor PICK terlompat di antara picklist satuan (${h.terlompat.map(esc).join(', ')}): ada picklist gagal/terhenti, pesanannya tidak ikut terhitung.</div>`:''}
-      ${P.dibuat?`<div class="step-ok" style="margin:12px 0 4px">${ic('check')}${P.tanpaPdf?'Excel dibuat &mdash; tanpa PDF':'Folder dibuat &mdash; '+nPdf+' PDF + 1 Excel'}</div>
+      ${P.dibuat?`<div class="step-ok" style="margin:12px 0 4px">${ic('check')}${P.tanpaPdf?'Excel dibuat &mdash; tanpa PDF':'Folder dibuat &mdash; '+nPdf+' PDF + '+nExcel+' Excel'}</div>
         <div style="color:var(--mut);font-size:12.5px">${P.tanpaPdf?'Label fisik yang sudah dicetak dipilah dengan daftar resi di Excel. PDF satuan asal tidak ditandai dikurasi.':'PDF satuan asal kini bertanda <span class="pill acc">dikurasi</span> di menu Cetak &mdash; cetak folder hasilnya, bukan file asalnya.'}</div>
         ${P.tanpaPdf?'':`<button class="btn" id="pCetak" style="margin-top:6px">${ic('print')}Buka di Cetak</button>`}
         <button class="btn line" id="pUlang" style="margin-top:8px">Pilah lagi</button>`:
@@ -1007,7 +1021,7 @@ function gambarPilah(){
       <div class="terakhir">Hanya membaca Jubelio &mdash; tidak membuat picklist atau resi baru.</div>
     </div>
     <div class="card"><b>Cara kerja</b><ul class="facts" style="margin-bottom:0">
-      <li>Label satuan<b>semua jenis (gabungan &amp; per kurir)</b></li><li>Jam proses sesi<b>bebas</b></li><li>Label dari<b>PDF yang ada</b></li><li>SKU &amp; resi<b>dari Jubelio</b></li><li>Gabung lintas sesi<b>ya</b></li><li>Pesanan batal<b>dilewati</b></li></ul></div>
+      <li>J&amp;T dan SPX<b>selalu dipisah</b></li><li>Jam proses sesi<b>bebas</b></li><li>Label dari<b>PDF yang ada</b></li><li>SKU &amp; resi<b>dari Jubelio</b></li><li>Gabung lintas sesi<b>ya</b></li><li>Pesanan batal<b>dilewati</b></li></ul></div>
    </aside>`;
   el.querySelectorAll('.dchip').forEach(b=>b.onclick=()=>{if(P.sibuk)return;P.tgl=b.dataset.t;P.lanjut='';P.sesi=new Set(layakSesi(P.tgl));pilahReset();gambarPilah()});
   el.querySelectorAll('.psesi:not(.off)').forEach(b=>b.onclick=()=>{if(P.sibuk)return;const n=b.dataset.s;if(P.sesi.has(n))P.sesi.delete(n);else{P.sesi.add(n);P.sesi.delete(n.endsWith('P')?n.slice(0,-1):n+'P')}   /* sesi N & N-PEMULIHAN berisi resi sama: pilih salah satu */pilahReset();gambarPilah()});
@@ -1023,11 +1037,11 @@ function gambarPilah(){
   const a=el.querySelector('#pAnalisis');if(a)a.onclick=()=>{if(TERSAMBUNG)return pilahJalankan('analisis');P.sibuk=true;gambarPilah();setTimeout(()=>{P.sibuk=false;P.hasil=hitungPilah();P.tab='spesial';gambarPilah();toast('Analisis selesai ✓')},1200)};
   const b=el.querySelector('#pBuat');if(b)b.onclick=()=>{
     const hh=P.hasil;
-    modal(`<h2>${P.tanpaPdf?'Buat daftar Excel?':'Buat folder hasil?'}</h2><p>${P.tanpaPdf?'Satu folder berisi Excel dibuat':'Dua folder baru dibuat'} di <b>label-pengiriman/${P.tgl}</b>. Label yang sudah dicetak tidak berubah.</p>
-     <div class="fold">${ic('folder')}<span><b>SPESIAL-SATUAN-${nm}</b><small>${P.tanpaPdf?'':hh.spesial.length+' PDF SKU &middot; '}${hh.resiSpesial} resi &middot; 1 Excel</small></span></div>
-     ${P.tanpaPdf?'':`<div class="fold">${ic('folder')}<span><b>SISA-SATUAN-${nm}</b><small>${kelH(hh).filter(k=>hh.sisa[k]).length} PDF kelompok rak &middot; ${hh.resiSisa} resi</small></span></div>`}
+    modal(`<h2>${P.tanpaPdf?'Buat daftar Excel?':'Buat folder hasil?'}</h2><p>${P.tanpaPdf?'Folder berisi Excel dibuat':'Folder baru dibuat'} per kurir di <b>label-pengiriman/${P.tgl}</b>. Label yang sudah dicetak tidak berubah.</p>
+     ${kurSpesial(hh).map(k=>{const x=hh.spesial.filter(y=>y.kurir===k);return `<div class="fold">${ic('folder')}<span><b>SPESIAL-SATUAN-${nm}-${k}</b><small>${P.tanpaPdf?'':x.length+' PDF SKU &middot; '}${x.reduce((a,y)=>a+y.n,0)} resi &middot; 1 Excel</small></span></div>`}).join('')}
+     ${P.tanpaPdf?'':kurSisa(hh).map(k=>`<div class="fold">${ic('folder')}<span><b>SISA-SATUAN-${nm}-${k}</b><small>${pdfSisa(hh,k)} PDF kelompok rak &middot; ${totKur(hh,k)} resi</small></span></div>`).join('')}
      <div class="acts"><button class="btn line" onclick="tutup()">Batal</button><button class="btn" id="yaBuat">Buat</button></div>`);
-    $('#yaBuat').onclick=()=>{tutup();if(TERSAMBUNG)return pilahJalankan('buat');P.dibuat=true;gambarPilah();toast(P.tanpaPdf?'Excel SPESIAL-SATUAN-'+nm+' dibuat ✓':'Folder SPESIAL-SATUAN-'+nm+' dan SISA-SATUAN-'+nm+' dibuat ✓')}};
+    $('#yaBuat').onclick=()=>{tutup();if(TERSAMBUNG)return pilahJalankan('buat');P.dibuat=true;gambarPilah();toast(P.tanpaPdf?'Excel SPESIAL-SATUAN-'+nm+' per kurir dibuat ✓':'Folder SPESIAL-SATUAN-'+nm+' dan SISA-SATUAN-'+nm+' per kurir dibuat ✓')}};
   const u=el.querySelector('#pUlang');if(u)u.onclick=()=>{pilahReset();gambarPilah()};
   const ce=el.querySelector('#pCetak');if(ce)ce.onclick=bukaDiCetak;
 }
@@ -1038,10 +1052,10 @@ function gambarPilah(){
    sudah ada di sebuah sesi; hasil ke folder baru N-PEMULIHAN. TIDAK membuat picklist baru.
    (prototype: data contoh; backend = main.py --pulihkan-sesi [--picklist ..] [--jalankan], belum disambung ke server)
    ========================================================= */
-const PLNAMA=[['SPESIAL','T01-PTAA-67'],['SPESIAL','TRC4'],['SPESIAL','GL-FNA-3'],['SPESIAL','BM-AKS28-7'],['SPESIAL','MX1010-1'],['SPESIAL','C223-ANT78-1'],
-  ['SATUAN','1QTY-REGULER-2A'],['SATUAN','1QTY-REGULER-3A'],['SATUAN','1QTY-REGULER-1B'],['SATUAN','1QTY-REGULER-2B'],['SATUAN','1QTY-REGULER-3B'],
-  ['KOMBINASI','KOMBINASI-REGULER-LANTAI1'],['KOMBINASI','KOMBINASI-REGULER-LANTAI2'],['KOMBINASI','KOMBINASI-REGULER-LANTAI3'],['KOMBINASI','KOMBINASI-REGULER-LAINNYA'],
-  ['SPESIAL','ZU7'],['SPESIAL','MX-5043-1'],['SPESIAL','T01-BSCT-3'],['SPESIAL','C222-AK394-13'],['SPESIAL','M2-KCM26-1'],['(sesi)','SAMPEL-TIKTOK']];
+const PLNAMA=[['JNT_SPESIAL','T01-PTAA-67'],['JNT_SPESIAL','TRC4'],['JNT_SPESIAL','GL-FNA-3'],['SPX_SPESIAL','BM-AKS28-7'],['SPX_SPESIAL','MX1010-1'],['SPX_SPESIAL','C223-ANT78-1'],
+  ['JNT_SATUAN','1QTY-REGULER-2A'],['JNT_SATUAN','1QTY-REGULER-3A'],['JNT_SATUAN','1QTY-REGULER-1B'],['SPX_SATUAN','1QTY-REGULER-2B'],['SPX_SATUAN','1QTY-REGULER-3B'],
+  ['JNT_KOMBINASI','KOMBINASI-REGULER-LANTAI1'],['JNT_KOMBINASI','KOMBINASI-REGULER-LANTAI2'],['SPX_KOMBINASI','KOMBINASI-REGULER-LANTAI3'],['SPX_KOMBINASI','KOMBINASI-REGULER-LAINNYA'],
+  ['JNT_SPESIAL','ZU7'],['JNT_SPESIAL','MX-5043-1'],['SPX_SPESIAL','T01-BSCT-3'],['SPX_SPESIAL','C222-AK394-13'],['SPX_SPESIAL','M2-KCM26-1'],['(sesi)','SAMPEL-TIKTOK']];
 const PLDATA={};
 const PLAPI={},PLNEXT={};
 function plHari(t){
@@ -1052,7 +1066,7 @@ function plHari(t){
     const pl=[];
     PLNAMA.forEach(([sub,nama])=>{
       if(r()<.25)return;
-      const total=sub==='SATUAN'?20+Math.floor(r()*40):sub==='KOMBINASI'?10+Math.floor(r()*35):2+Math.floor(r()*8),x=r();
+      const total=sub.endsWith('SATUAN')?20+Math.floor(r()*40):sub.endsWith('KOMBINASI')?10+Math.floor(r()*35):2+Math.floor(r()*8),x=r();
       let resi=total,st='ok',catatan='';
       if(x<.18){resi=Math.max(0,total-1-Math.floor(r()*Math.min(total,6)));st='kurang';catatan='Shopee SPX Hemat: "The order is not valid to ship."'}
       else if(x<.23){st='terhenti';resi=0;catatan='Gagal unduh PDF (timeout)'}
