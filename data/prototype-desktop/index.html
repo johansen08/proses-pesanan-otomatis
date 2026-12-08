@@ -754,11 +754,29 @@ $('#cetakBanyakBtn').onclick=()=>{
   $$('.bpC').forEach(c=>c.onchange=info);info();
   $('#bpYa').onclick=async()=>{const printers=pilihan();if(!printers.length)return;
     try{localStorage.setItem('printerBanyak',JSON.stringify(printers))}catch(e){}
-    let r;try{r=await postJ('/api/cetak',{files,printers,ulang:ulang>0})}catch(e){return toast('Gagal mulai: '+e.message)}
+    $('#bpYa').disabled=true;$('#bpYa').textContent='Memeriksa resi…';
+    let r;try{r=await postCetak('/api/cetak',{files,printers,ulang:ulang>0})}catch(e){tutup();return toast('Gagal mulai: '+e.message)}
+    if(!r)return toast('Cetak dibatalkan');
     tutup();pil.clear();gambarCetak();
     Object.keys(r.jobs).forEach(p=>lacak(p,r.jobs[p].file));
     toast('Mencetak di '+Object.keys(r.jobs).length+' printer')};
 };
+/* kirim permintaan cetak; kalau ada resi yang sudah pernah dicetak, server TIDAK mencetak apa pun dan operator
+   harus memilih: lewati yang dobel / cetak ulang / batal. null = dibatalkan */
+async function postCetak(url,body){
+  const r=await postJ(url,body);if(!r.perlu_konfirmasi)return r;
+  const jawab=await tanyaDobel(r.perlu_konfirmasi);if(!jawab)return null;
+  return postJ(url,{...body,dobel:jawab});
+}
+function tanyaDobel(d){return new Promise(selesai=>{
+  const baru=d.total-d.jumlah;
+  modal(`<h2 style="color:var(--bad)">&#9888; Resi sudah pernah dicetak</h2>
+   <div class="note" style="background:var(--badbg);color:var(--bad)"><b>${d.jumlah} dari ${d.total} label</b> di ${d.file} file resinya sudah dicetak atau muncul dua kali. Mencetaknya lagi bisa membuat paket dikirim dobel.</div>
+   <div style="max-height:240px;overflow:auto;margin:8px 0;font-size:12.5px">${d.daftar.map(x=>`<div style="padding:4px 0;border-bottom:1px solid var(--bg)"><b class="mono">${esc(x.resi)}</b> &middot; ${esc(x.ket)}<br><span style="color:var(--mut)">${esc(x.f)} hal. ${x.halaman}</span></div>`).join('')}${d.jumlah>d.daftar.length?`<div style="color:var(--mut);padding:6px 0">&hellip; dan ${d.jumlah-d.daftar.length} lagi (lengkap di catatan cetak)</div>`:''}</div>
+   <div class="acts"><button class="btn line" id="dbBatal">Batal</button><button class="btn line" id="dbUlang" style="color:var(--bad)">Cetak ulang semua (${d.total})</button><button class="btn" id="dbSkip">${baru?'Lewati yang dobel, cetak '+baru:'Lewati semua'}</button></div>`);
+  const jawab=v=>{tutup();selesai(v)};
+  $('#dbBatal').onclick=()=>jawab(null);$('#dbUlang').onclick=()=>jawab('cetak');$('#dbSkip').onclick=()=>jawab('skip');
+})}
 function gambarJobs(){
   $('#jobs').innerHTML=Object.keys(cjobs).map(p=>{const j=cjobs[p],run=j.status==='jalan';
     return `<button class="pill ${run?'acc':j.status==='selesai'?'ok':''}" data-p="${esc(p)}" style="cursor:pointer;${!run&&j.status!=='selesai'?'background:var(--badbg);color:var(--bad)':''}" title="Lihat catatan cetak">${run?j.maju+'/'+j.total:j.status==='selesai'?'✓':'!'} · ${esc(p.split(' — ')[0])}</button>`}).join('');
@@ -803,7 +821,8 @@ $('#cetakBtn').onclick=()=>{
    <div class="acts"><button class="btn line" onclick="tutup()">Batal</button><button class="btn" id="yaC">Cetak</button></div>`);
   $('#yaC').onclick=async()=>{tutup();const printer=$('#printer').value;
     if(API){const{files,ulang}=pilihanFile();if(!files.length)return toast('Tidak ada file yang bisa dicetak (satuan dikurasi dilewati)');
-      try{await postJ('/api/cetak',{files,printer,ulang:ulang>0})}catch(e){return toast('Gagal mulai: '+e.message)}
+      toast('Memeriksa resi…');
+      try{if(!await postCetak('/api/cetak',{files,printer,ulang:ulang>0}))return toast('Cetak dibatalkan')}catch(e){return toast('Gagal mulai: '+e.message)}
       pil.clear();gambarCetak();lacak(printer,files.length);tampilJob(printer);return}
     /* mode contoh */
     const mark=[];ss.forEach(s=>s.jenis.forEach(j=>j.files.forEach(f=>{if(pil.has(kf(s.id,j.nama,f.f)))mark.push(f)})));
@@ -825,7 +844,7 @@ $('#sbgBtn').onclick=()=>{
    <div class="acts"><button class="btn line" onclick="tutup()">Tutup</button></div>`);
   $$('.sbgGo').forEach(b=>b.onclick=async()=>{
     const d=SBG[+b.dataset.i],mulai=+document.querySelector('.sbgN[data-i="'+b.dataset.i+'"]').value,printer=$('#printer').value;
-    try{await postJ('/api/sebagian/lanjut',{item:[{rel:d.rel,mulai}],printer})}catch(e){return toast('Gagal mulai: '+e.message)}
+    try{if(!await postCetak('/api/sebagian/lanjut',{item:[{rel:d.rel,mulai}],printer}))return toast('Cetak dibatalkan')}catch(e){return toast('Gagal mulai: '+e.message)}
     tutup();lacak(printer,1);tampilJob(printer)});
 };
 async function muatData(){
@@ -921,7 +940,7 @@ let pilahT=null;
 const pilahPoll=()=>{clearInterval(pilahT);pilahT=setInterval(tickPilah,1000);tickPilah()};
 function petaHasil(h){
   const sisa=h.sisa;   // {kurir:{rak:n}}
-  return {spesial:h.spesial,sisa,batal:h.tak_cocok,sudahSpesial:h.sudah_spesial||0,bentrok:h.bentrok||{},terlompat:h.terlompat||[],resiSpesial:h.spesial.reduce((a,x)=>a+x.n,0),resiSisa:jumlahSisa(sisa),nPdf:h.n_pdf};
+  return {spesial:h.spesial,sisa,batal:h.tak_cocok,sudahSpesial:h.sudah_spesial||0,bentrok:h.bentrok||{},terlompat:h.terlompat||[],salahKurir:h.salah_kurir||[],resiSpesial:h.spesial.reduce((a,x)=>a+x.n,0),resiSisa:jumlahSisa(sisa),nPdf:h.n_pdf};
 }
 async function tickPilah(){
   try{
@@ -930,7 +949,7 @@ async function tickPilah(){
     clearInterval(pilahT);P.sibuk=false;P.prog=null;
     if(j.status==='selesai'&&j.hasil){
       if(j.mode==='analisis'){P.hasil=petaHasil(j.hasil);P.tab='spesial';toast('Analisis selesai ✓')}
-      else{P.dibuat=true;P.nBuat=j.hasil.n_pdf;toast((j.hasil.tanpa_pdf?'Excel di ':'Folder ')+j.hasil.folder.join(' dan ')+' dibuat ✓');muatData().catch(()=>{})}
+      else{P.dibuat=true;P.nBuat=j.hasil.n_pdf;if(P.hasil)P.hasil.salahKurir=j.hasil.salah_kurir||[];toast((j.hasil.tanpa_pdf?'Excel di ':'Folder ')+j.hasil.folder.join(' dan ')+' dibuat ✓');muatData().catch(()=>{})}
     }else{P.err=(j.lines||[]).slice(-3).join(' | ')||'Proses gagal';toast('Pilah gagal - lihat catatan di panel')}
     gambarPilah();
   }catch(e){clearInterval(pilahT);P.sibuk=false;P.err='Koneksi ke server terputus: '+e.message;gambarPilah()}
@@ -1006,6 +1025,7 @@ function gambarPilah(){
       </div>
       ${h&&h.sudahSpesial?`<div class="note" style="margin-top:6px">${h.sudahSpesial} label sudah jadi spesial di SPESIAL-SATUAN-${esc(P.lanjut)} &mdash; tidak ikut dihitung lagi.</div>`:''}
       ${h&&h.batal?`<div class="note" style="margin-top:6px">${h.batal} label dilewati &mdash; pesanannya sudah dibatalkan di Jubelio.</div>`:''}
+      ${h&&h.salahKurir&&h.salahKurir.length?`<div class="note" style="margin-top:6px;background:var(--badbg);color:var(--bad)"><b>${h.salahKurir.length} label dikeluarkan: kurirnya sudah berganti.</b> Tidak ada di folder hasil mana pun &mdash; jangan kirim dengan label lama, cetak ulang dari Jubelio.<ul style="margin:6px 0 0;padding-left:18px;max-height:180px;overflow:auto">${h.salahKurir.map(x=>'<li>'+esc(x)+'</li>').join('')}</ul></div>`:''}
       ${h&&bentrokAda(h)?`<div class="note" style="margin-top:6px;background:var(--badbg);color:var(--bad)">${Object.entries(h.bentrok).map(([k,n])=>n+' PDF sudah dikurasi ke SPESIAL-SATUAN-'+esc(k)+' / SISA-SATUAN-'+esc(k)).join('; ')}. Hapus folder hasil itu dulu atau pilih sesi yang persis sama &mdash; atau pakai &ldquo;Hanya Excel&rdquo;.</div>`:''}
       ${h&&h.terlompat&&h.terlompat.length?`<div class="note" style="margin-top:6px">Nomor PICK terlompat di antara picklist satuan (${h.terlompat.map(esc).join(', ')}): ada picklist gagal/terhenti, pesanannya tidak ikut terhitung.</div>`:''}
       ${P.dibuat?`<div class="step-ok" style="margin:12px 0 4px">${ic('check')}${P.tanpaPdf?'Excel dibuat &mdash; tanpa PDF':'Folder dibuat &mdash; '+nPdf+' PDF + '+nExcel+' Excel'}</div>

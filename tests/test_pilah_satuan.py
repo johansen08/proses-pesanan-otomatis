@@ -674,6 +674,29 @@ def _siapkan_ulang(tmp: Path) -> KlienCampur:
         return _siapkan_campur(Path(d))
 
 
+def uji_label_beda_kurir_dari_folder_asal_dikeluarkan():
+    with tempfile.TemporaryDirectory() as d:
+        tmp = Path(d)
+        k = _siapkan_campur(tmp)
+        # setelah label dibuat: J0 pindah ke SPX (resi baru, cocok lewat No Pesanan), S0 pindah ke J&T,
+        # S1 pindah ke kurir lain; J1 kurirnya kosong (tidak bisa dibandingkan -> tetap ikut)
+        k.data[10][0] = ("X", "J0", "BARU0", "SPX Standard")
+        k.data[10][1] = ("X", "J1", "RJ1", "")
+        k.data[11][0] = ("X", "S0", "RS0", "J&T Express")
+        k.data[11][1] = ("X", "S1", "RS1", "JNE")
+        h = ps.pilah(k, tmp, min_resi=2)
+        assert sorted(b["pesanan"] for b in h["salah_kurir"]) == ["J0", "S0", "S1"], h["salah_kurir"]
+        teks = "".join(_teks(f) for f in h["file"] if f.suffix == ".pdf")
+        assert not any(r in teks for r in ("RJ0", "RS0", "RS1")) and "RJ1" in teks
+        for f in h["file"]:
+            if f.suffix == ".pdf":
+                isi = _teks(f)
+                assert not ("RJ" in isi and "RS" in isi), f.name
+        j = ps.ringkasan_json(h)
+        assert len(j["salah_kurir"]) == 3 and "J0" in j["salah_kurir"][0] and "halaman 1" in j["salah_kurir"][0], j
+    print("  label yang kurirnya beda dengan folder asal dikeluarkan dari semua hasil & dilaporkan")
+
+
 def uji_hasil_pilah_versi_lama_gabungan_tetap_dikenali():
     with tempfile.TemporaryDirectory() as d:
         tmp = Path(d)

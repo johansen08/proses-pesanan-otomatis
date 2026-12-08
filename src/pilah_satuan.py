@@ -7,6 +7,8 @@ dihitung per kurir dan hasilnya folder sendiri-sendiri. Varian dalam satu kurir 
 TIDAK ada batas jam: sesi dari jam berapa pun boleh dipilah (batas 07.00-12.00 / 20.00-07.00 dihapus 2026-10-24
 supaya resi spesial yang terkumpul sebanyak mungkin). Resi berkurir selain J&T/SPX tidak dihitung spesial
 (masuk SISA-SATUAN-<sesi>-LAIN).
+Label di folder per kurir (JNT*_SATUAN / SPX*_SATUAN) yang kurir pesanannya di Jubelio KINI berbeda (kurir
+diganti setelah label dibuat) DIKELUARKAN dari semua hasil dan diperingatkan - label lama itu tidak boleh dipakai.
 
 Program ini READ-ONLY terhadap Jubelio (hanya GET `sales/picklists/{id}`) dan TIDAK membuat
 picklist/resi baru. Alurnya:
@@ -251,6 +253,28 @@ def kode_kurir(kurir: str) -> str:
     if teks.startswith("J&T"):
         return "JNT"
     return "SPX" if teks.startswith("SPX") else "LAIN"
+
+
+def kurir_folder_asal(pdf: Path) -> str | None:
+    """"JNT"/"SPX" dari folder satuan per kurir (JNT_SATUAN, JNTSIANG_SATUAN, SPXHEMAT_SATUAN, ...);
+    None untuk folder gabungan lama `SATUAN`."""
+    return next((k for k in ("JNT", "SPX") if pdf.parent.name.upper().startswith(k)), None)
+
+
+def pisah_salah_kurir(baris: list[dict]) -> tuple[list[dict], list[dict]]:
+    """(baris yang kurirnya cocok, baris yang kurir Jubelio-nya BEDA dengan folder asal labelnya). Kurir
+    kosong atau folder tanpa kurir tidak bisa dibandingkan -> dianggap cocok."""
+    cocok, beda = [], []
+    for b in baris:
+        asal = kurir_folder_asal(b["pdf"])
+        salah = asal and str(b.get("kurir") or "").strip() and kode_kurir(b["kurir"]) != asal
+        (beda if salah else cocok).append(b)
+    return cocok, beda
+
+
+def teks_salah_kurir(b: dict) -> str:
+    return (f"{b['pesanan']} (resi {b['resi'] or '-'}): label di {b['pdf'].parent.name}, kurir sekarang "
+            f"{b['kurir']} - {b['pdf'].name} halaman {b['halaman'] + 1}")
 
 
 def pisah_kurir(baris: list[dict]) -> dict[str, list[dict]]:
@@ -577,6 +601,7 @@ def pilah(k, folder_tanggal: Path, min_resi: int = MIN_RESI, buat_pdf: bool = Tr
         sebelumnya = resi_spesial_sebelumnya(folder_tanggal, lanjutan_dari)
         sisa_baris = [b for b in semua if b["resi"] not in sebelumnya and b["pesanan"] not in sebelumnya]
         dikecualikan, semua = len(semua) - len(sisa_baris), sisa_baris
+    semua, salah_kurir = pisah_salah_kurir(semua)
     layak: dict[str, dict[str, list[dict]]] = {}
     sisa_halaman: dict[str, dict[str, list[dict]]] = {}
     sisa_sku = 0
@@ -592,7 +617,7 @@ def pilah(k, folder_tanggal: Path, min_resi: int = MIN_RESI, buat_pdf: bool = Tr
              "kurir_lain": sum(1 for b in semua if not kurir_diizinkan(b.get("kurir"))),
              "layak": layak, "sisa_sku": sisa_sku, "file": [], "sesi": label_sesi,
              "lanjutan_dari": lanjutan_dari, "sudah_spesial": dikecualikan,
-             "sisa": sisa_halaman, "folder": [], "folder_sisa": []}
+             "sisa": sisa_halaman, "salah_kurir": salah_kurir, "folder": [], "folder_sisa": []}
     hasil["terlompat"] = nomor_terlompat_satuan(pdfs)
     hasil["bentrok"] = kurasi_satuan.bentrok(pdfs, label_sesi)
     if lanjutan_dari:   # PDF sesi lama memang bertanda dikurasi ke hasil putaran sebelumnya: itu disengaja
@@ -664,6 +689,7 @@ def ringkasan_json(h: dict) -> dict:
             "bentrok": {s: len(n) for s, n in h["bentrok"].items()},
             "tanpa_pdf": not any(f.suffix == ".pdf" for f in h["file"]) and bool(h["file"]),
             "spesial": spesial,
+            "salah_kurir": [teks_salah_kurir(b) for b in h.get("salah_kurir", [])],
             "sisa": {kurir: {_kode_kelompok(k): len(b) for k, b in per.items()} for kurir, per in h["sisa"].items()},
             "folder": [f.name for f in (*h.get("folder", []), *h.get("folder_sisa", []))],
             "file": len(h["file"]), "n_pdf": sum(f.suffix == ".pdf" for f in h["file"])}
@@ -724,6 +750,11 @@ def main() -> int:
             print(f"  [{kurir}] {sku}: {len(baris)} resi")
     if h["kurir_lain"]:
         print(f"{h['kurir_lain']} resi berkurir selain J&T/SPX tidak dihitung spesial")
+    if h["salah_kurir"]:
+        print(f"PERINGATAN: {len(h['salah_kurir'])} label DIKELUARKAN karena kurirnya sudah berganti (tidak ada di "
+              "folder hasil mana pun; jangan kirim dengan label lama, cetak ulang label dari Jubelio):")
+        for b in h["salah_kurir"]:
+            print("  -", teks_salah_kurir(b))
     if h["terlompat"]:
         print("PERINGATAN: nomor PICK terlompat di antara picklist satuan (picklist gagal/terhenti? pesanannya "
               "tidak ikut terhitung): " + ", ".join(f"PICK-{n:09d}" for n in h["terlompat"]))

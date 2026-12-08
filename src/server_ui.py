@@ -16,6 +16,8 @@ API (JSON):
   GET  /api/printer  nama printer yang terhubung
   POST /api/cetak    {"files": ["2026-10-07/1/SPESIAL/PICK-....pdf", ...], "printer": "...",
                       "ulang": false} -> {"job": id}; satu job sekaligus (409 kalau masih jalan)
+                      Resi yang sudah dicetak / dobel di pilihan -> 200 {"perlu_konfirmasi": {...}} dan TIDAK ada
+                      yang dicetak; kirim ulang dengan "dobel": "skip" | "cetak" (juga untuk /api/sebagian/lanjut)
   GET  /api/job?printer=NAMA   status & baris log job printer itu (tanpa parameter: job terakhir)
   GET  /api/jobs               ringkasan job semua printer
   (printer BERBEDA boleh mencetak bersamaan; printer yang sama antre -> 409)
@@ -73,6 +75,7 @@ from urllib.parse import parse_qs, urlparse
 
 import jalankan_harian as jh
 import kurasi_satuan
+import resi_tercetak
 import metrik
 import nama_sesi
 import operator_aktif as oa
@@ -214,6 +217,44 @@ def _hangatkan_printer() -> None:
         pass
 
 
+class PerluKonfirmasi(Exception):
+    """Pilihan cetak memuat resi yang sudah / sedang dicetak dan UI belum menjawab lewati atau cetak ulang."""
+
+    def __init__(self, ringkasan: dict):
+        super().__init__("resi sudah pernah dicetak")
+        self.ringkasan = ringkasan
+
+
+BARIS_DOBEL_MAKS = 200
+
+
+def _periksa_resi(files: list[Path], rentang: dict | None, dobel: str | None) -> dict:
+    """Temuan resi dobel pilihan UI (terhadap catatan + job yang sedang jalan + sesama pilihan). Tanpa jawaban
+    (`dobel` None) dan ada temuan -> PerluKonfirmasi."""
+    if dobel not in (None, "skip", "cetak"):
+        raise ps.CetakError("dobel harus 'skip' atau 'cetak'")
+    with _kunci:
+        berjalan = {k: p for p, j in _jobs.items() if j["status"] == "jalan" for k in j.get("resi", ())}
+    temuan = ps.periksa_dobel(files, rentang, berjalan)
+    if temuan and dobel is None:
+        baris = [{"f": f.name, "halaman": no, "resi": resi_tercetak.tampil(i["kunci"]),
+                  "ket": resi_tercetak.jelaskan(i)} for f, h in temuan.items() for no, i in sorted(h.items())]
+        kunci = resi_tercetak.kunci_banyak(files, ps.FOLDER_LOG)
+        total = sum(len(range(a, b + 1)) for f in files
+                    for a, b in [(rentang or {}).get(f, (1, len(kunci[f])))])
+        raise PerluKonfirmasi({"jumlah": len(baris), "total": total, "file": len(temuan),
+                               "daftar": baris[:BARIS_DOBEL_MAKS]})
+    return temuan
+
+
+def _hangatkan_resi() -> None:
+    """Susulkan catatan resi file yang sudah tercetak di latar, supaya klik Cetak pertama tidak menunggunya."""
+    try:
+        ps.periksa_dobel([])
+    except Exception:   # diulang (dengan pesan) saat mencetak
+        pass
+
+
 def info_sebagian() -> list[dict]:
     """File yang terputus di tengah cetak (logs/cetak_sebagian.json) dan masih ada di disk."""
     hasil = []
@@ -229,7 +270,7 @@ def info_sebagian() -> list[dict]:
     return hasil
 
 
-def mulai_lanjut_sebagian(item: list[dict], printer: str) -> str:
+def mulai_lanjut_sebagian(item: list[dict], printer: str, dobel: str | None = None) -> str:
     """Lanjutkan file terputus dari halaman pilihan UI: [{"rel": ..., "mulai": N}, ...]."""
     tercatat = {x["rel"]: x for x in info_sebagian()}
     mulai_dari = {}
@@ -242,18 +283,38 @@ def mulai_lanjut_sebagian(item: list[dict], printer: str) -> str:
         mulai_dari[rel] = mulai
     if not mulai_dari:
         raise ps.CetakError("Tidak ada file yang dipilih")
-    return mulai_cetak(list(mulai_dari), printer, mulai_dari=mulai_dari)
+    return mulai_cetak(list(mulai_dari), printer, mulai_dari=mulai_dari, dobel=dobel)
 
 
 def mulai_cetak(files: list[str], printer: str, ulang: bool = False,
-                mulai_dari: dict[str, int] | None = None) -> str:
+                mulai_dari: dict[str, int] | None = None, dobel: str | None = None,
+                temuan: dict | None = None) -> str:
     """Validasi pilihan lalu jalankan print_spesial.py --file-dari di proses terpisah.
     Melempar ps.CetakError (pilihan tidak valid) atau RuntimeError (printer itu masih mencetak /
     file yang sama sedang dicetak printer lain). Printer BERBEDA boleh jalan bersamaan."""
     global _terakhir
-    ps.pilih_file_spesifik(files)            # tolak lebih awal: di luar folder, bukan PDF, hilang
+    dipilih = ps.pilih_file_spesifik(files)  # tolak lebih awal: di luar folder, bukan PDF, hilang
     if not printer:
         raise ps.CetakError("Printer belum dipilih")
+    with _kunci:
+        if (_jobs.get(printer) or {}).get("status") == "jalan":
+            raise RuntimeError(f'Printer "{printer}" masih mencetak')
+        for lain, jl in _jobs.items():
+            if jl["status"] == "jalan" and {str(f) for f in dipilih} & jl["files"]:
+                raise RuntimeError(f'Ada file pilihan yang sedang dicetak printer "{lain}"')
+    # file yang akan benar-benar dicetak (yang bertanda tercetak/dikurasi dilewati proses cetaknya)
+    akan, rentang = dipilih, None
+    if mulai_dari:
+        total = ps.baca_sebagian()
+        rentang = {f: (hal, int(total[str(f)]["total"])) for rel, hal in mulai_dari.items()
+                   for f in ps.pilih_file_spesifik([rel]) if str(f) in total}
+    elif not ulang:
+        sudah = ps.sudah_atau_dikurasi()
+        akan = [f for f in dipilih if str(f) not in sudah]
+    if temuan is None:
+        temuan = _periksa_resi(akan, rentang, dobel)
+    kunci_resi = {k for f, daftar in resi_tercetak.kunci_banyak(akan, ps.FOLDER_LOG).items()
+                  for no, k in enumerate(daftar, 1) if k and not (dobel == "skip" and no in temuan.get(f, {}))}
     with _kunci:
         j = _jobs.get(printer)
         if j and j["status"] == "jalan":
@@ -274,20 +335,27 @@ def mulai_cetak(files: list[str], printer: str, ulang: bool = False,
                         "--lanjut-sebagian", "--printer", printer, "--tanpa-konfirmasi"]
             for rel, hal in mulai_dari.items():
                 perintah += ["--mulai-dari", f"{ps.FOLDER_LABEL.resolve() / rel}={hal}"]
+        perintah += ["--dobel", dobel or "skip"]   # tanpa temuan: kalau muncul sesudah diperiksa, lewati
+        titipan = {str(f): temuan[f] for f in dipilih if f in temuan}
+        if dobel == "skip" and titipan:
+            file_titipan = ps.FOLDER_LOG / f"pilihan_ui_dobel_{uuid.uuid4().hex[:8]}.txt"
+            file_titipan.write_text(json.dumps(titipan, ensure_ascii=False), encoding="utf-8")
+            perintah += ["--dobel-dari", str(file_titipan)]
         env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
         proses = subprocess.Popen(
             perintah, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, encoding="utf-8", errors="replace", env=env, cwd=str(ROOT),
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         job = {"id": uuid.uuid4().hex[:8], "printer": printer, "status": "jalan", "kode": None,
-               "lines": [], "total": len(files), "files": baru}
+               "lines": [], "total": len(files), "files": baru, "resi": kunci_resi}
         _jobs[printer] = job
         _terakhir = printer
         threading.Thread(target=_baca_keluaran, args=(proses, job), daemon=True).start()
         return job["id"]
 
 
-def mulai_cetak_banyak(files: list[str], printers: list[str], ulang: bool = False) -> dict[str, dict]:
+def mulai_cetak_banyak(files: list[str], printers: list[str], ulang: bool = False,
+                       dobel: str | None = None) -> dict[str, dict]:
     """Cetak pilihan di BEBERAPA printer sekaligus: file dibagi jadi blok berurutan yang seimbang
     menurut jumlah halaman (ps.bagi_ke_printer), tiap printer = satu job biasa (mulai_cetak) di
     proses terpisah. Semua printer harus bebas SEBELUM satu pun dimulai (tidak ada pembagian
@@ -302,12 +370,16 @@ def mulai_cetak_banyak(files: list[str], printers: list[str], ulang: bool = Fals
         sibuk = [p for p in printers if (_jobs.get(p) or {}).get("status") == "jalan"]
     if sibuk:
         raise RuntimeError("Printer masih mencetak: " + ", ".join(sibuk))
+    # diperiksa atas SELURUH pilihan sebelum dibagi: resi yang sama di dua printer harus ikut ketahuan
+    sudah = set() if ulang else ps.sudah_atau_dikurasi()
+    temuan = _periksa_resi([f for f in daftar if str(f) not in sudah], None, dobel)
     bobot = {f: (_jumlah_halaman(f) or max(1, f.stat().st_size // 5000)) for f in daftar}
     blok = ps.bagi_ke_printer(daftar, len(printers), bobot)
     hasil: dict[str, dict] = {}
     try:
         for printer, bagian in zip(printers, blok):
-            job = mulai_cetak([_rel(f) for f in bagian], printer, ulang)
+            job = mulai_cetak([_rel(f) for f in bagian], printer, ulang, dobel=dobel,
+                              temuan={f: temuan[f] for f in bagian if f in temuan})
             hasil[printer] = {"job": job, "file": len(bagian)}
     except (ps.CetakError, RuntimeError):
         if not hasil:
@@ -701,7 +773,7 @@ def _publik(job: dict | None) -> dict:
     """Job tanpa daftar path internal (untuk JSON)."""
     if not job:
         return {"status": "kosong", "lines": []}
-    return {k: v for k, v in job.items() if k != "files"}
+    return {k: v for k, v in job.items() if k not in ("files", "resi")}
 
 
 def _baca_keluaran(proses: subprocess.Popen, job: dict) -> None:
@@ -838,7 +910,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(item, list) or not all(isinstance(x, dict) for x in item) \
                         or not isinstance(printer, str):
                     return self._kirim(400, {"error": "item (daftar) dan printer wajib diisi"})
-                return self._kirim(200, {"job": mulai_lanjut_sebagian(item, printer)})
+                return self._kirim(200, {"job": mulai_lanjut_sebagian(item, printer, data.get("dobel"))})
             files, printer = data.get("files"), data.get("printer")
             if not isinstance(files, list) or not all(isinstance(x, str) for x in files):
                 return self._kirim(400, {"error": "files harus daftar path"})
@@ -846,10 +918,13 @@ class Handler(BaseHTTPRequestHandler):
                 printers = data["printers"]
                 if not isinstance(printers, list) or not all(isinstance(x, str) for x in printers):
                     return self._kirim(400, {"error": "printers harus daftar nama printer"})
-                return self._kirim(200, {"jobs": mulai_cetak_banyak(files, printers, bool(data.get("ulang")))})
+                return self._kirim(200, {"jobs": mulai_cetak_banyak(files, printers, bool(data.get("ulang")),
+                                                                    data.get("dobel"))})
             if not isinstance(printer, str):
                 return self._kirim(400, {"error": "printer wajib diisi"})
-            job = mulai_cetak(files, printer, bool(data.get("ulang")))
+            job = mulai_cetak(files, printer, bool(data.get("ulang")), dobel=data.get("dobel"))
+        except PerluKonfirmasi as e:
+            return self._kirim(200, {"perlu_konfirmasi": e.ringkasan})
         except ps.CetakError as e:
             return self._kirim(400, {"error": str(e)})
         except RuntimeError as e:
@@ -880,6 +955,7 @@ def main() -> int:
             webbrowser.open(url)
         return 0
     threading.Thread(target=_hangatkan_printer, daemon=True).start()   # tab pertama tidak menunggu Get-Printer
+    threading.Thread(target=_hangatkan_resi, daemon=True).start()
     print(f"UI berjalan di {url}  (Ctrl+C atau tutup jendela ini untuk berhenti)")
     if args.buka:
         webbrowser.open(url)
