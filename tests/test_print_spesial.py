@@ -21,6 +21,7 @@ import print_spesial as ps  # noqa: E402
 _LOG_TES = Path(tempfile.mkdtemp(prefix="uji-print-log-"))
 ps.FILE_SEBAGIAN = _LOG_TES / "cetak_sebagian.json"
 ps.FILE_SUDAH_DICETAK = _LOG_TES / "sudah_dicetak.txt"
+ps.FOLDER_LOG = _LOG_TES   # catatan per resi
 
 
 def _buat(folder: Path, *nama: str) -> None:

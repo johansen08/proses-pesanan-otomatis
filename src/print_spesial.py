@@ -104,6 +104,11 @@ langsung tanpa melapor balik) mungkin TIDAK melaporkan status ini sama sekali - 
 begitu program tidak akan tahu kertas habis sampai dicek fisik sendiri. Daftar
 berhasil/gagal (lihat di bawah) tetap berguna sebagai jaring pengaman untuk kasus itu.
 
+CETAK PER RESI (anti dobel, lihat resi_tercetak.py): tiap halaman yang tercetak dicatat nomor resinya. Sebelum
+mencetak (semua jalur: jenis/paket, --file, --ulang, coba ulang, lanjut sebagian), halaman yang resinya sudah
+dicetak / muncul dua kali dilaporkan dan DITANYA: [L] lewati halaman itu (bawaan) / [C] cetak ulang / [B] batal.
+Tanpa konsol: dilewati. --dobel skip|cetak menjawab di muka (dipakai UI, yang bertanya lewat pop up sendiri).
+
 Setiap file yang diproses (berhasil maupun gagal/dilewati) dicatat jelas ke log
 (logs/cetak_YYYY-MM.log, sama seperti run_YYYY-MM.log main.py) DAN ke layar. Setelah
 semua file selesai diproses, kalau ada yang gagal: daftar nama filenya disimpan ke
@@ -129,6 +134,7 @@ from pathlib import Path
 
 import kurasi_satuan
 import nama_sesi
+import resi_tercetak
 import serah_terima
 import util_umum
 from proses_label import (KURIR_KODE_FILE_SEMUA, KURIR_LABEL_FILE, KURIR_LABEL_FILE_EVENT,
@@ -316,6 +322,7 @@ PERCOBAAN_ULANG_CETAK = 2      # percobaan tambahan per file yang gagal (timeout
 JEDA_ULANG_CETAK_S = 5
 FILE_SEBAGIAN = FOLDER_LOG / "cetak_sebagian.json"   # file yang terputus di tengah jalan
 LANJUT_SEBAGIAN = ["lanjut-sebagian"]                # sentinel hasil menu_pilih_jenis()
+HARI_SUSUL_RESI = 3            # file bertanda tercetak tapi belum ada di catatan per resi disusulkan (umur maks)
 
 # Status job (Get-PrintJob -> JobStatus, dari PrintManagement module) yang dianggap
 # "printer butuh perhatian user" - job tidak akan maju sendiri sampai masalahnya
@@ -517,6 +524,102 @@ def saring_belum_dicetak(file_pdf: list[Path],
     for f in file_pdf:
         (lewat if str(f.resolve()) in sudah else belum).append(f)
     return belum, lewat
+
+
+# ============================================================== catatan per resi (anti cetak dobel)
+def catat_resi(file: Path, halaman: range | list[int], printer: str) -> None:
+    """Catat resi di `halaman` (mulai 1) `file` sebagai sudah tercetak. Gagal mencatat tidak menggagalkan cetak."""
+    try:
+        daftar = resi_tercetak.kunci_banyak([file], FOLDER_LOG)[file]
+        kunci = list(dict.fromkeys(daftar[n - 1] for n in halaman if 0 < n <= len(daftar) and daftar[n - 1]))
+        FOLDER_LOG.mkdir(parents=True, exist_ok=True)
+        with _kunci_catatan(FOLDER_LOG / "resi-tercetak"):
+            resi_tercetak.tulis(FOLDER_LOG, file, kunci, printer)
+    except OSError as e:
+        log.warning("Catatan resi %s tidak tersimpan: %s", file.name, e)
+
+
+_kunci_susul = threading.Lock()   # server UI: permintaan cetak menunggu penyusulan di latar, tidak mengulangnya
+
+
+def susulkan_catatan_resi() -> None:
+    """File yang sudah bertanda tercetak tetapi belum punya catatan per resi (tercetak sebelum fitur ini, atau
+    ditandai tanpa lewat cetak()) dicatatkan sekali, supaya resinya ikut terjaga."""
+    batas = time.time() - HARI_SUSUL_RESI * 86400
+    tercatat = {e["file"] for e in resi_tercetak.baca(FOLDER_LOG)}
+    belum = []
+    for p in baca_sudah_dicetak() - tercatat:
+        with contextlib.suppress(OSError):
+            if Path(p).stat().st_mtime >= batas:
+                belum.append(Path(p))
+    if not belum:
+        return
+    log.info("Menyusulkan catatan resi dari %d file yang sudah tercetak (sekali saja) ...", len(belum))
+    FOLDER_LOG.mkdir(parents=True, exist_ok=True)
+    for f, daftar in resi_tercetak.kunci_banyak(sorted(belum), FOLDER_LOG).items():
+        with _kunci_catatan(FOLDER_LOG / "resi-tercetak"):
+            resi_tercetak.tulis(FOLDER_LOG, f, list(dict.fromkeys(k for k in daftar if k)), "(catatan lama)")
+
+
+def periksa_dobel(files: list[Path], rentang: dict[Path, tuple[int, int]] | None = None,
+                  berjalan: dict[str, str] | None = None) -> dict[Path, dict[int, dict]]:
+    """resi_tercetak.periksa() dengan catatan folder log program (lihat di sana)."""
+    with _kunci_susul:
+        susulkan_catatan_resi()
+    return resi_tercetak.periksa(files, FOLDER_LOG, rentang, berjalan)
+
+
+def putuskan_dobel(files: list[Path], kebijakan: str | None = None, titipan: dict | None = None,
+                   rentang: dict | None = None, baca=None, tulis=print) -> dict[Path, dict[int, dict]] | None:
+    """Halaman yang harus DILEWATI ({file: {halaman: info}}; kosong = cetak semua), atau None = batal.
+    `kebijakan` "skip"/"cetak" menjawab tanpa bertanya; None = tanya di konsol (tanpa konsol: lewati).
+    `titipan`: temuan dari pemanggil (server UI memeriksa SELURUH pilihan lintas printer)."""
+    temuan = periksa_dobel(files, rentang)
+    for f in files:
+        for no, info in (titipan or {}).get(str(f.resolve()), {}).items():
+            temuan.setdefault(f, {}).setdefault(int(no), info)
+    if not temuan:
+        return {}
+    jumlah = sum(len(h) for h in temuan.values())
+    log.warning("PERINGATAN RESI DOBEL: %d halaman di %d file sudah pernah dicetak / muncul dua kali", jumlah,
+                len(temuan))
+    for f, halaman in temuan.items():
+        for no, info in sorted(halaman.items()):
+            log.warning("  %s halaman %d: %s - %s", f.name, no, resi_tercetak.tampil(info["kunci"]),
+                        resi_tercetak.jelaskan(info))
+    if kebijakan is None:
+        tulis("")
+        tulis(f"!!! PERINGATAN: {jumlah} label RESI-nya SUDAH pernah dicetak (daftar di atas).")
+        tulis("    L = lewati yang dobel, cetak sisanya (Enter)")
+        tulis("    C = cetak ULANG semuanya")
+        tulis("    B = batal, tidak ada yang dicetak")
+        if not os.environ.get("CETAK_TANPA_PERINGATAN"):
+            tulis("\a")
+        while kebijakan is None:
+            try:
+                jawab = (baca or input)("Pilih (L/C/B): ").strip().lower()
+            except EOFError:
+                jawab = "l"
+            if jawab in ("", "l"):
+                kebijakan = "skip"
+            elif jawab == "c":
+                kebijakan = "cetak"
+            elif jawab == "b":
+                log.info("Dibatalkan oleh user (resi dobel).")
+                return None
+    log.info("Resi dobel: %s", "DILEWATI" if kebijakan == "skip" else "DICETAK ULANG")
+    return temuan if kebijakan == "skip" else {}
+
+
+def _deret(nomor: list[int]) -> list[tuple[int, int]]:
+    """[1,2,3,5,7,8] -> [(1,3),(5,5),(7,8)]."""
+    hasil: list[tuple[int, int]] = []
+    for n in nomor:
+        if hasil and hasil[-1][1] == n - 1:
+            hasil[-1] = (hasil[-1][0], n)
+        else:
+            hasil.append((n, n))
+    return hasil
 
 
 def bagi_ke_printer(file_pdf: list[Path], jumlah_printer: int,
@@ -991,8 +1094,19 @@ def _geser_catatan_sebagian(file: Path, geser: int, total: int) -> None:
             _simpan_sebagian(data)
 
 
+def _kirim_dan_catat(sumatra: Path, printer: str, kirim: Path, file: Path, pengaturan: str, pantau: bool,
+                     awal: int, akhir: int) -> bool:
+    """_kirim_satu_job + catat resi halaman awal..akhir yang benar-benar keluar (semua kalau berhasil,
+    sebanyak yang dilaporkan printer kalau terputus)."""
+    _putus_terakhir.pop(str(file.resolve()), None)
+    ok = _kirim_satu_job(sumatra, printer, kirim, file.name, file, pengaturan, pantau)
+    keluar = akhir - awal + 1 if ok else _putus_terakhir.get(str(file.resolve()), 0)
+    catat_resi(file, range(awal, awal + keluar), printer)
+    return ok
+
+
 def cetak(sumatra: Path, printer: str, file: Path, pantau: bool,
-          halaman: str | None = None) -> bool:
+          halaman: str | None = None, lewati: set[int] | None = None) -> bool:
     """Kirim 1 file ke printer lewat SumatraPDF. True = berhasil, False = tidak selesai
     (dilewati manual user karena printer bermasalah berkelanjutan, lihat _tunggu_job_bersih,
     atau potongan gagal terus). Melempar CetakError kalau SumatraPDF sendiri gagal (mis. file
@@ -1001,15 +1115,21 @@ def cetak(sumatra: Path, printer: str, file: Path, pantau: bool,
     Dokumen > POTONG_HALAMAN halaman dikirim sebagai beberapa job berurutan (potongan),
     supaya satu job panjang tidak kena timeout/korup di spooler (insiden: cetak berhenti
     ~halaman 103); tiap potongan diulang sendiri sehingga potongan yang sudah tercetak
-    tidak dicetak dobel."""
+    tidak dicetak dobel. `lewati`: nomor halaman (mulai 1) yang tidak dicetak (resi sudah dicetak)."""
     with _file_kirim(file) as (kirim, opsi):
         total = _jumlah_halaman(kirim)
         awal, akhir = _rentang_job(halaman, total) if total else (1, 0)
-        if not total or akhir - awal + 1 <= POTONG_HALAMAN:
+        dibuang = {n for n in (lewati or ()) if awal <= n <= akhir}
+        if dibuang and not total:
+            raise CetakError(f"{file.name} tidak terbaca, halaman dobel tidak bisa dilewati")
+        if not total or (not dibuang and akhir - awal + 1 <= POTONG_HALAMAN):
             pengaturan = ",".join(([halaman] if halaman else []) + opsi)
-            return _kirim_satu_job(sumatra, printer, kirim, file.name, file, pengaturan, pantau)
+            return _kirim_dan_catat(sumatra, printer, kirim, file, pengaturan, pantau, awal, akhir)
         panjang = akhir - awal + 1
-        bagian = _potongan(awal, akhir)
+        if dibuang:
+            log.info("%s: %d halaman dilewati (resi sudah dicetak)", file.name, len(dibuang))
+        bagian = [p for d in _deret([n for n in range(awal, akhir + 1) if n not in dibuang])
+                  for p in _potongan(*d)]
         for n, (a, b) in enumerate(bagian, 1):
             geser = a - awal   # halaman rentang yang sudah tercetak sebelum potongan ini
             log.info("%s: potongan %d/%d (halaman %d-%d dari %d)", file.name, n, len(bagian), a, b, total)
@@ -1021,7 +1141,7 @@ def cetak(sumatra: Path, printer: str, file: Path, pantau: bool,
                                 file.name, percobaan + 1, 1 + PERCOBAAN_ULANG_CETAK)
                     time.sleep(JEDA_ULANG_CETAK_S)
                 try:
-                    ok, error = _kirim_satu_job(sumatra, printer, kirim, file.name, file, pengaturan, pantau), None
+                    ok, error = _kirim_dan_catat(sumatra, printer, kirim, file, pengaturan, pantau, a, b), None
                     break
                 except CetakError as e:
                     error = e
@@ -1038,13 +1158,20 @@ def cetak(sumatra: Path, printer: str, file: Path, pantau: bool,
         return True
 
 
-def cetak_semua(sumatra: Path, printer: str, file_pdf: list[Path],
-                pantau: bool) -> tuple[list[Path], list[Path]]:
+def cetak_semua(sumatra: Path, printer: str, file_pdf: list[Path], pantau: bool,
+                lewati: dict[Path, dict[int, dict]] | None = None) -> tuple[list[Path], list[Path]]:
     """Cetak `file_pdf` berurut. Setiap hasil (berhasil/gagal) dicatat jelas ke log.
-    Return (berhasil, gagal) - urutan tetap dipertahankan."""
+    `lewati` (hasil putuskan_dobel): halaman yang tidak dicetak; file yang SEMUA halamannya dilewati tidak
+    dikirim dan tidak masuk berhasil/gagal. Return (berhasil, gagal) - urutan tetap dipertahankan."""
     berhasil, gagal = [], []
     for i, f in enumerate(file_pdf, 1):
         print(f"[{i}/{len(file_pdf)}] Mencetak {f.name} ...")
+        dibuang = (lewati or {}).get(f, {})
+        if dibuang and len(dibuang) >= (_jumlah_halaman(f) or 0):
+            log.info("DILEWATI %s: semua %d resi sudah dicetak / ada di file lain", f.name, len(dibuang))
+            if all(info["alasan"] == "tercetak" for info in dibuang.values()):
+                catat_sudah_dicetak(f)   # tidak ada lagi yang perlu dicetak dari file ini
+            continue
         mulai = time.monotonic()
         ok, error = None, None
         for percobaan in range(1 + PERCOBAAN_ULANG_CETAK):
@@ -1053,7 +1180,8 @@ def cetak_semua(sumatra: Path, printer: str, file_pdf: list[Path],
                             f.name, percobaan + 1, 1 + PERCOBAAN_ULANG_CETAK)
                 time.sleep(JEDA_ULANG_CETAK_S)
             try:
-                ok = cetak(sumatra, printer, f, pantau)
+                ok = cetak(sumatra, printer, f, pantau, lewati=set(dibuang)) if dibuang else cetak(
+                    sumatra, printer, f, pantau)
                 error = None
                 break
             except CetakError as e:
@@ -1091,6 +1219,9 @@ def _simpan_sebagian(data: dict, file_catatan: Path | None = None) -> None:
     util_umum.tulis_json_atomik(file_catatan or FILE_SEBAGIAN, data)
 
 
+_putus_terakhir: dict[str, int] = {}   # halaman (relatif job) yang sempat keluar pada job terputus terakhir
+
+
 def catat_sebagian(file: Path, printer: str, job_id: str, dicetak: int, total: int,
                    file_catatan: Path | None = None) -> None:
     # baca-ubah-tulis dikunci: beberapa printer mencetak bersamaan (proses terpisah) dan bisa
@@ -1100,6 +1231,7 @@ def catat_sebagian(file: Path, printer: str, job_id: str, dicetak: int, total: i
         data[str(file.resolve())] = {"halaman_tercetak": dicetak, "total": total, "printer": printer,
                                      "job_id": str(job_id), "waktu": f"{datetime.now():%Y-%m-%d %H:%M:%S}"}
         _simpan_sebagian(data, file_catatan)
+    _putus_terakhir[str(file.resolve())] = dicetak
     log.warning("TERPUTUS %s: %d dari %d halaman tercetak - bisa dilanjutkan dari menu "
                 '"Lanjutkan cetak yang terputus"', file.name, dicetak, total)
 
@@ -1126,7 +1258,8 @@ def rentang_lanjut(mulai: int, total: int) -> str:
 
 
 def lanjutkan_sebagian(sumatra: Path, printer: str, pantau: bool, interaktif: bool = True,
-                       baca=input, tulis=print, mulai_dari: dict[str, int] | None = None) -> int:
+                       baca=input, tulis=print, mulai_dari: dict[str, int] | None = None,
+                       dobel: str | None = None, titipan: dict | None = None) -> int:
     """Lanjutkan file yang terputus, hanya halaman yang belum tercetak (print-settings
     "N-total" di SumatraPDF). Default mulai = halaman tercetak + 1; user boleh menggantinya
     (mis. kalau halaman terakhir macet di printer). `mulai_dari` {path_pdf: halaman} (dari UI):
@@ -1163,11 +1296,22 @@ def lanjutkan_sebagian(sumatra: Path, printer: str, pantau: bool, interaktif: bo
             hapus_sebagian(f)
             catat_sudah_dicetak(f)
             continue
+        temuan = putuskan_dobel([f], dobel, titipan, {f: (mulai, total)}, baca, tulis)
+        if temuan is None:
+            sisa += 1
+            continue
+        dibuang = set(temuan.get(f, {}))
         _buang_job_sisa(d["printer"], d["job_id"])
+        if dibuang >= set(range(mulai, total + 1)):
+            log.info("DILEWATI %s: semua resi halaman %d-%d sudah dicetak", f.name, mulai, total)
+            hapus_sebagian(f)
+            catat_sudah_dicetak(f)
+            continue
         halaman = rentang_lanjut(mulai, total)
         tulis(f"Melanjutkan {f.name} halaman {halaman} ...")
         try:
-            ok = cetak(sumatra, printer, f, pantau, halaman)
+            ok = cetak(sumatra, printer, f, pantau, halaman, lewati=dibuang) if dibuang else cetak(
+                sumatra, printer, f, pantau, halaman)
         except CetakError as e:
             log.error("GAGAL melanjutkan %s: %s", f.name, e)
             sisa += 1
@@ -1373,6 +1517,11 @@ def main() -> int:
     ap.add_argument("--printer", metavar="NAMA",
                     help="Nama printer persis seperti di Windows (lihat daftar saat pilih printer); "
                          "melewati tanya pilih printer. Dipakai UI desktop (server_ui.py)")
+    ap.add_argument("--dobel", choices=["skip", "cetak"],
+                    help="Jawaban untuk halaman yang resinya sudah dicetak: skip = lewati, cetak = cetak "
+                         "ulang (tanpa opsi ini ditanya; tanpa konsol: lewati)")
+    ap.add_argument("--dobel-dari", type=Path, metavar="TEMUAN.json",
+                    help="Temuan resi dobel dari pemanggil (server UI, cetak banyak printer)")
     ap.add_argument("--lanjut-sebagian", action="store_true",
                     help="Lanjutkan file yang terputus di tengah cetak, hanya dari halaman yang "
                          "belum tercetak (logs/cetak_sebagian.json). Tidak bisa digabung opsi pilih file")
@@ -1412,6 +1561,16 @@ def main() -> int:
         serah_terima.lepas()
 
 
+def _baca_titipan(file: Path | None) -> dict:
+    if not file:
+        return {}
+    import json
+    try:
+        return json.loads(file.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise CetakError(f"Daftar resi dobel tidak terbaca: {e}") from None
+
+
 def _lanjut_sebagian(args) -> int:
     if not baca_sebagian():
         print("Tidak ada file terputus yang perlu dilanjutkan.")
@@ -1431,7 +1590,8 @@ def _lanjut_sebagian(args) -> int:
             mulai_dari[path] = int(hal)
     sisa = lanjutkan_sebagian(sumatra, printer, dukungan_pemantauan_job(),
                               interaktif=not args.tanpa_konfirmasi and mulai_dari is None,
-                              mulai_dari=mulai_dari)
+                              mulai_dari=mulai_dari, dobel=args.dobel,
+                              titipan=_baca_titipan(args.dobel_dari))
     return 1 if sisa else 0
 
 
@@ -1544,13 +1704,17 @@ def _cetak(args, per_file: bool) -> int:
             log.warning("Get-PrintJob tidak tersedia di komputer ini - deteksi otomatis "
                        "kertas habis/printer bermasalah DIMATIKAN untuk sesi ini.")
 
+        lewati = putuskan_dobel(file_pdf, args.dobel, _baca_titipan(args.dobel_dari))
+        if lewati is None:
+            return 0
+
         if not args.tanpa_konfirmasi:
             yakin = input(f'Cetak {len(file_pdf)} label ke "{printer}"? (Y/N): ').strip().lower()
             if yakin != "y":
                 log.info("Dibatalkan oleh user.")
                 return 0
 
-        berhasil, gagal = cetak_semua(sumatra, printer, file_pdf, pantau)
+        berhasil, gagal = cetak_semua(sumatra, printer, file_pdf, pantau, lewati)
         log.info("Selesai: %d berhasil, %d gagal dari %d total.",
                  len(berhasil), len(gagal), len(file_pdf))
 
@@ -1578,7 +1742,11 @@ def _cetak(args, per_file: bool) -> int:
         sisa = gagal
         while sisa:
             log.info("Mencoba ulang %d file yang gagal ...", len(sisa))
-            berhasil_ulang, sisa = cetak_semua(sumatra, printer, sisa, pantau)
+            # halaman yang sempat keluar dari file terputus sudah tercatat: diperiksa lagi sebelum diulang
+            lewati = putuskan_dobel(sisa, args.dobel)
+            if lewati is None:
+                return 1
+            berhasil_ulang, sisa = cetak_semua(sumatra, printer, sisa, pantau, lewati)
             if not sisa:
                 break
             file_daftar_gagal = simpan_daftar_gagal(sisa)

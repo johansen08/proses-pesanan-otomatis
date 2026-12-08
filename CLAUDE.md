@@ -31,6 +31,7 @@ bat\jalankan.bat --label --sku <SKU> --jalankan
 # Uji tanpa akses internet (server Jubelio / requests ditiru di dalam test)
 .venv\Scripts\python tests\test_proses_label.py
 .venv\Scripts\python tests\test_print_spesial.py
+.venv\Scripts\python tests\test_resi_tercetak.py # catatan cetak per resi + peringatan cetak dobel
 .venv\Scripts\python tests\test_sku_spesial.py
 .venv\Scripts\python tests\test_jubelio.py
 .venv\Scripts\python tests\test_main.py
@@ -143,12 +144,21 @@ project secara umum, root tidak boleh berisi file `.py`):
   100x150) + `-print-settings noscale` untuk SEMUA file `PICK-..._LAZADA_...` (jenis `lazada`, `--file` dari UI
   kelompok "Urgent Lazada · skala 68%", `--ulang`, lanjut sebagian). Jumlah halaman sama; `sudah_dicetak` tetap
   path asli. SumatraPDF tidak punya opsi skala persen - jangan diganti `-print-settings fit/shrink`.
+  **Cetak per resi / anti dobel** (2026-12-08, `src/resi_tercetak.py`): tiap halaman yang keluar dicatat resinya di
+  `logs/resi-tercetak-YYYY-MM.jsonl` (dibaca 3 bulan; tidak pernah dihapus program). Kunci = "No Resi", label Lazada = nomor di bawah
+  "Diantar oleh", cadangan no pesanan lalu sidik teks. SEMUA jalur cetak lewat `putuskan_dobel()` (jenis/paket, `--file`, `--ulang`, coba ulang,
+  lanjut sebagian): resi sudah dicetak / dua kali di pilihan -> ditanya lewati (bawaan) / cetak ulang / batal, juga dengan `--tanpa-konfirmasi`
+  dan `--cetak-ulang-semua`; tanpa konsol = lewati; `--dobel skip|cetak` menjawab di muka. "Lewati" per HALAMAN. UI: server menjawab
+  `{"perlu_konfirmasi"}` tanpa mencetak (pop up), memeriksa juga resi di job printer lain & seluruh pilihan "Banyak printer" (`--dobel-dari`).
+  File bertanda tercetak berumur <= 3 hari disusulkan ke catatan sekali. PDF yang dicetak manual di luar program tidak tercatat.
+  Jalur cetak baru WAJIB lewat `putuskan_dobel()` + `cetak()`. Tes: `tests/test_resi_tercetak.py`.
 - `src/pilah_satuan.py` — pilah ulang label SATUAN yang sudah dicetak (`python src/pilah_satuan.py --tanggal YYYY-MM-DD`):
   READ-ONLY ke Jubelio (GET `sales/picklists/{id}`), SEMUA jenis satuan (2026-10-23: gabungan `SATUAN` + per kurir `JNT_/SPX_/SPXHEMAT_/SPXHEMATPAGI_/JNTNDD_SATUAN`, `pdf_satuan_sesi()`) dikumpulkan lintas sesi; **J&T dan SPX dipilah TERPISAH** (2026-12-07: `kode_kurir()` = JNT/SPX/LAIN, ambang `MIN_RESI` dihitung per kurir, tidak pernah satu PDF berisi dua kurir); TANPA batas jam (2026-10-24: syarat 07.00-12.00 / 20.00-07.00 dihapus, sesi jam berapa pun boleh; `periksa_sesi()` hanya menolak sesi tanpa label satuan atau yang PDF-nya baru diubah); resi kurir selain J&T/SPX tidak dihitung; memetakan tiap halaman PDF SATUAN semua sesi ke SKU lewat "No Resi"
   di teks label, lalu SKU dengan >= `MIN_RESI` resi (lintas sesi, per kurir) dibuatkan PDF per SKU
   di `label-pengiriman/<tanggal>/`. Tidak membuat picklist/resi baru. Halaman tak cocok = umumnya pesanan batal
   setelah dicetak. Hasil: `SPESIAL-SATUAN-<sesi>-<JNT|SPX|LAIN>/` (PDF per SKU + `detail-resi-spesial-satuan-<sesi>-<K>.xlsx`) dan
-  `SISA-SATUAN-<sesi>-<K>/` (sisa per kelompok rak 2A/3A/1B/2B/3B/LAINNYA). Folder versi lama tanpa akhiran kurir tetap dikenali
+  `SISA-SATUAN-<sesi>-<K>/` (sisa per kelompok rak 2A/3A/1B/2B/3B/LAINNYA). Label di `JNT*_SATUAN`/`SPX*_SATUAN` yang kurir Jubelio-nya kini beda dengan folder asal (kurir diganti setelah label dibuat; `pisah_salah_kurir()`)
+  dikeluarkan dari semua hasil & diperingatkan (CLI + UI, `salah_kurir`). Folder versi lama tanpa akhiran kurir tetap dikenali
   (`kurasi_satuan.folder_hasil_ada()`/`label_folder()`), dan yang sudah (sebagian) tercetak tidak boleh dibuat ulang per kurir (`KurasiBentrok`); `--sesi 1-2-3`, `--analisis-saja`, `--cache`, `--json`.
   Syarat spesial SAMA dengan spesial biasa (15-10-2026): awalan `C225-UB` dikecualikan, bundle (`bundle_item_id`; BD dst,
   PTAA ikut ditolak), pesanan multi-item & qty bukan 1 ditolak (`item_picklist()` -> `boleh_spesial`, `kelompokkan()`); cache lama tanpa kunci itu diabaikan.
