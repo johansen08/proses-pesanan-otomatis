@@ -767,8 +767,8 @@ def _main() -> int:
                      ringkasan["resi_1_baris_qty1"], ringkasan["resi_lolos_kurir"],
                      ringkasan["resi_nilai_0"], ringkasan["resi_lolos_nilai"])
             if ringkasan["resi_tanpa_nilai"]:
-                log.warning("%d resi kandidat tidak ditemukan nilainya di API "
-                            "(dikeluarkan dari hitungan spesial)", ringkasan["resi_tanpa_nilai"])
+                log.warning("%d resi kandidat tidak ada di Siap Proses (misalnya Stok Kosong) "
+                            "- dikeluarkan dari hitungan spesial", ringkasan["resi_tanpa_nilai"])
             log.info("[%s] Kandidat (rencana): %d SKU spesial, %d resi spesial", kurir,
                      ringkasan["total_sku_spesial"], ringkasan["total_resi_spesial"])
             lama_daftar = time.monotonic() - mulai
