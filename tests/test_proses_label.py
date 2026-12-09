@@ -1083,13 +1083,16 @@ def uji_pisah_per_blok():
     assert list(hasil) == pl.BLOK_RAK + [pl.LABEL_RAK_LAINNYA], hasil
     assert {b: [o["salesorder_no"] for o in v] for b, v in hasil.items()} == {
         "A": ["SO-1"], "B": [], "C": [], "D": ["SO-2"], "LAINNYA": ["SO-3"]}, hasil
+    # "LAINNYA" dari Excel = terbukti campur blok -> mengalahkan kecocokan live
+    campur = pl.pisah_per_blok([{"salesorder_id": 1, "salesorder_no": "SO-1"}], {"C": {1}}, {"SO-1": "LAINNYA"})
+    assert [o["salesorder_no"] for o in campur["LAINNYA"]] == ["SO-1"] and not campur["C"], campur
     print("  pisah_per_blok: live API prioritas, Excel fallback, sisa LAINNYA, urutan A-D + LAINNYA")
 
 
 class JubelioPalsuBundleLive:
     """Server tiruan variations/v2/ (cari item, field "rack_no" = rak master statis) &
     v2/inventory/items/{id} (bundles_variants[].compositions[] = komponen asli bundle) -
-    dipakai uji blok_bundle_live() (lihat sniff 03-10-2026)."""
+    dipakai uji rak_bundle_live() (lihat sniff 03-10-2026)."""
 
     def __init__(self, items: dict[str, dict], komposisi: dict[int, list[dict]]):
         self.items = items            # item_code -> {"item_id", "item_code", "is_bundle", "rack_no"}
@@ -1133,53 +1136,42 @@ def uji_komposisi_bundle_dari_bundles_variants():
     print("  _komposisi_bundle: compositions diambil dari bundles_variants[]")
 
 
-def uji_blok_bundle_abaikan_komponen_tl():
+def uji_rak_bundle_abaikan_komponen_tl():
     # T01-PTAA-77 -> komponen T01-PTAA-47 (blok A) + TL003 (blok C, diabaikan)
     items = {"T01-PTAA-77": _ITEM_PTAA77, "T01-PTAA-47": _ITEM_PTAA47, "TL003": _ITEM_TL003}
     j = JubelioPalsuBundleLive(items, {1: _KOMPOSISI_PTAA77})
     k = pl.Klien("TKN", sesi=j, tidur=lambda s: None)
-    assert pl._blok_bundle(k, "T01-PTAA-77") == "A"
-    print("  _blok_bundle: SKU bundle -> blok dari komponen non-TL (rak TL diabaikan)")
+    assert pl.rak_bundle_live(k, ["T01-PTAA-77"]) == {"T01-PTAA-77": ["A2-4-2 /1"]}
+    print("  rak_bundle_live: SKU bundle -> rak komponen non-TL (rak TL diabaikan)")
 
 
-def uji_blok_bundle_bukan_bundle_jadi_none():
+def uji_rak_bundle_bukan_bundle_dilewati():
     items = {"X": {"item_id": 9, "item_code": "X", "is_bundle": False, "rack_no": "B1-1-1 /1"}}
     k = pl.Klien("TKN", sesi=JubelioPalsuBundleLive(items, {}), tidur=lambda s: None)
-    assert pl._blok_bundle(k, "X") is None
-    print("  _blok_bundle: SKU bukan bundle -> None (biar fallback lain)")
+    assert pl.rak_bundle_live(k, ["X"]) == {}
+    print("  rak_bundle_live: SKU bukan bundle -> tidak ada di hasil (biar fallback lain)")
 
 
-def uji_blok_bundle_komponen_tersebar_beda_blok_jadi_none():
-    komponen_a = {"item_id": 2, "item_code": "KOMP-A", "is_bundle": False, "rack_no": "A1-1-1 /1"}
-    komponen_b = {"item_id": 3, "item_code": "KOMP-B", "is_bundle": False, "rack_no": "B1-1-1 /1"}
-    bundle = {"item_id": 1, "item_code": "BUNDLE-X", "is_bundle": True, "rack_no": None}
-    items = {"BUNDLE-X": bundle, "KOMP-A": komponen_a, "KOMP-B": komponen_b}
-    komposisi = {1: [{"item_id": 2, "item_code": "KOMP-A"}, {"item_id": 3, "item_code": "KOMP-B"}]}
-    k = pl.Klien("TKN", sesi=JubelioPalsuBundleLive(items, komposisi), tidur=lambda s: None)
-    assert pl._blok_bundle(k, "BUNDLE-X") is None
-    print("  _blok_bundle: komponen tersebar >1 blok -> None (ambigu)")
-
-
-def uji_blok_bundle_gagal_api_tidak_melempar():
+def uji_rak_bundle_gagal_api_tidak_melempar():
     class JubelioPalsuError:
         def get(self, url, params=None, headers=None, timeout=None, cookies=None):
             raise ConnectionError("putus")
     k = pl.Klien("TKN", sesi=JubelioPalsuError(), tidur=lambda s: None)
-    assert pl._blok_bundle(k, "APA-SAJA") is None
-    print("  _blok_bundle: API gagal -> None, tidak menggagalkan proses reguler")
+    assert pl.rak_bundle_live(k, ["APA-SAJA"]) == {}
+    print("  rak_bundle_live: API gagal -> dilewati, tidak menggagalkan proses reguler")
 
 
-def uji_blok_bundle_live_cache_per_sku():
+def uji_rak_bundle_live_cache_per_sku():
     items = {"T01-PTAA-77": _ITEM_PTAA77, "T01-PTAA-47": _ITEM_PTAA47, "TL003": _ITEM_TL003}
     j = JubelioPalsuBundleLive(items, {1: _KOMPOSISI_PTAA77})
     k = pl.Klien("TKN", sesi=j, tidur=lambda s: None)
-    sku_per_pesanan = {"SO-1": "T01-PTAA-77", "SO-2": "T01-PTAA-77"}   # 2 pesanan, SKU sama
-    assert pl.blok_bundle_live(k, sku_per_pesanan) == {"SO-1": "A", "SO-2": "A"}
+    skus = ["T01-PTAA-77", "T01-PTAA-77"]
+    assert pl.rak_bundle_live(k, skus) == {"T01-PTAA-77": ["A2-4-2 /1"]}
     assert len([p for p in j.log if p[0].endswith("v2/inventory/items/1")]) == 1
     sesudah = len(j.log)
-    assert pl.blok_bundle_live(k, sku_per_pesanan) == {"SO-1": "A", "SO-2": "A"}
+    assert pl.rak_bundle_live(k, skus) == {"T01-PTAA-77": ["A2-4-2 /1"]}
     assert len(j.log) == sesudah, "panggilan kedua memakai cache, tanpa GET baru"
-    print("  blok_bundle_live: 1 pencarian per SKU (cache), hasil per pesanan")
+    print("  rak_bundle_live: 1 pencarian per SKU (cache)")
 
 
 def uji_reguler_maksimal_200_per_picklist():
@@ -2807,18 +2799,17 @@ def uji_bundle_live_banyak_sku_paralel_hasil_benar_dan_cache_file():
         komposisi[100 + n] = _KOMPOSISI_PTAA77
     j = JubelioPalsuBundleLive(items, komposisi)
     k = pl.Klien("TKN", sesi=j, tidur=lambda s: None)
-    sku_per_pesanan = {f"SO-{n}": kode for kode, n in sku.items()}
     asli = pl.FILE_CACHE_RAK_BUNDLE
     with tempfile.TemporaryDirectory() as d:
         pl.FILE_CACHE_RAK_BUNDLE = Path(d) / "cache.json"
         try:
-            hasil = pl.blok_bundle_live(k, sku_per_pesanan)
-            assert hasil == {f"SO-{n}": "A" for n in sku.values()}, hasil
+            hasil = pl.rak_bundle_live(k, list(sku))
+            assert hasil == {kode: ["A2-4-2 /1"] for kode in sku}, hasil
             assert pl.FILE_CACHE_RAK_BUNDLE.is_file()
             # proses baru (Klien baru) membaca cache file -> tanpa GET sama sekali
             j2 = JubelioPalsuBundleLive(items, komposisi)
             k2 = pl.Klien("TKN", sesi=j2, tidur=lambda s: None)
-            assert pl.blok_bundle_live(k2, sku_per_pesanan) == hasil
+            assert pl.rak_bundle_live(k2, list(sku)) == hasil
             assert j2.log == [], j2.log
         finally:
             pl.FILE_CACHE_RAK_BUNDLE = asli

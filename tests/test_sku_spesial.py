@@ -135,8 +135,30 @@ def uji_blok_per_pesanan_satu_blok_atau_diabaikan():
         ("D", "Z", 1, "SPX Hemat", "4C-X-1"),            # bukan format blok
         ("E", "W", 1, "SPX Hemat", None),
     ])
-    assert ss.blok_per_pesanan(df) == {"A": "A", "B": "B"}, ss.blok_per_pesanan(df)
-    print("  blok_per_pesanan: 1 blok terdeteksi; campur blok, tak dikenal, rak kosong -> diabaikan")
+    assert ss.blok_per_pesanan(df) == {"A": "A", "B": "B", "C": "LAINNYA", "D": "LAINNYA"}, ss.blok_per_pesanan(df)
+    print("  blok_per_pesanan: 1 blok terdeteksi; campur blok/tak dikenal -> LAINNYA; rak kosong -> tanpa jawaban")
+
+
+def uji_blok_per_pesanan_semua_barang_ikut_menentukan():
+    # insiden 2026-12-09: barang di A/D + bundle (rak kosong) di C sempat masuk BLOKC
+    df = _df([
+        ("1", "GL-FNE-7", 1, "SPX Hemat", "A2-4-4 /1"),
+        ("1", "BUNDLE-C", 1, "SPX Hemat", None),
+        ("2", "GL-FNE-7", 1, "SPX Hemat", "C2-4-4 /1"),
+        ("2", "BUNDLE-C", 1, "SPX Hemat", None),            # satu blok -> BLOKC
+        ("3", "GL-FNE-7", 1, "SPX Hemat", "A2-4-4 /1"),
+        ("3", "TAK-DIKETAHUI", 1, "SPX Hemat", None),       # satu barang tanpa rak -> jangan ditebak
+        ("4", "BUNDLE-C", 1, "SPX Hemat", None),
+        ("4", "BUNDLE-B", 1, "SPX Hemat", None),            # dua bundle beda blok
+        ("5", "BUNDLE-AB", 1, "SPX Hemat", None),           # komponen bundle sendiri beda blok
+        ("6", "BUNDLE-SEPARUH", 1, "SPX Hemat", None),      # satu komponen tanpa rak
+    ])
+    rak_bundle = {"BUNDLE-C": ["C1-1-1 /1"], "BUNDLE-B": ["B1-1-1 /1"],
+                  "BUNDLE-AB": ["A1-1-1 /1", "B1-1-1 /1"], "BUNDLE-SEPARUH": ["A1-1-1 /1", None]}
+    hasil = ss.blok_per_pesanan(df, rak_bundle)
+    assert hasil == {"1": "LAINNYA", "2": "C", "4": "LAINNYA", "5": "LAINNYA"}, hasil
+    assert ss.sku_tanpa_rak(df) == ["BUNDLE-AB", "BUNDLE-B", "BUNDLE-C", "BUNDLE-SEPARUH", "TAK-DIKETAHUI"]
+    print("  blok_per_pesanan: barang biasa + bundle beda blok -> LAINNYA; satu barang tanpa rak -> tidak ditebak")
 
 
 def uji_blok_per_pesanan_abaikan_komponen_tl():
@@ -157,19 +179,6 @@ def uji_blok_per_pesanan_fallback_sku_dasar_bundle_bd():
     ])
     assert ss.blok_per_pesanan(df) == {"H": "D", "I": "D"}, ss.blok_per_pesanan(df)
     print("  blok_per_pesanan: bundle \"BD-\" tanpa rak -> blok rak dominan SKU dasarnya")
-
-
-def uji_sku_bundle_per_pesanan_hanya_rak_kosong_dan_tidak_ambigu():
-    df = _df([
-        ("A", "T01-PTAA-66", 1, "SPX Hemat", None),       # bundle, Rak kosong -> kandidat
-        ("B", "X", 1, "SPX Hemat", "A1-1-1 /1"),          # Rak terisi -> bukan kandidat
-        ("C", "SKU1", 1, "SPX Hemat", None),
-        ("C", "SKU2", 1, "SPX Hemat", None),               # 2 SKU beda, Rak sama2 kosong -> ambigu
-    ])
-    hasil = ss.sku_bundle_per_pesanan(df)
-    assert hasil == {"A": "T01-PTAA-66"}, hasil
-    print("  sku_bundle_per_pesanan: hanya pesanan Rak kosong & 1 SKU yang diambil "
-          "(bukan terisi, bukan ambigu >1 SKU)")
 
 
 def uji_sku_dikecualikan_tidak_pernah_spesial():

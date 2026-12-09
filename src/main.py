@@ -130,7 +130,7 @@ import util_umum
 import wajib_cek
 from proses_label import durasi
 from sku_spesial import (baca_excel, blok_per_pesanan, buat_pdf, hitung_sku_spesial, resi_kandidat,
-                         sku_bundle_per_pesanan)
+                         sku_tanpa_rak)
 
 ROOT = Path(__file__).resolve().parent.parent   # root project, bukan folder src/ ini
 FOLDER_DATA = ROOT / "data"       # laporan hasil unduh & riwayat picklist (tidak dikomit); template/ & prototype-desktop/ di dalamnya dikomit
@@ -794,23 +794,20 @@ def _main() -> int:
         return 1
 
 
-def _lengkapi_fallback_bundle(k, df, blok_dari_excel: dict) -> dict:
-    """Lengkapi fallback Excel (blok_per_pesanan(), selalu gagal utk SKU bundling - lihat catatan di
-    situ) dengan fallback live API (proses_label.blok_bundle_live(), lewat master data Jubelio - lihat
-    sku_spesial.sku_bundle_per_pesanan()). Live LEBIH DIUTAMAKAN (menang kalau ada hasil), Excel tetap
-    jadi fallback terakhir utk kasus lain yang bukan bundling."""
+def _lengkapi_fallback_bundle(k, df) -> dict:
+    """sku_spesial.blok_per_pesanan() dengan rak komponen SKU bundle dari master data Jubelio
+    (proses_label.rak_bundle_live()) untuk baris Excel yang Rak-nya kosong."""
     import proses_label
 
-    sku_bundle = sku_bundle_per_pesanan(df)
-    if not sku_bundle:
-        return blok_dari_excel
+    skus = sku_tanpa_rak(df)
+    if not skus:
+        return blok_per_pesanan(df)
     proses_label.FILE_CACHE_RAK_BUNDLE = ROOT / "data" / "cache-rak-bundle.json"
     mulai = time.monotonic()
-    blok_live = proses_label.blok_bundle_live(k, sku_bundle)
-    logging.getLogger("sku-spesial").info("Fallback rak SKU bundle: %d SKU, %d pesanan dalam %s",
-                                   len(set(sku_bundle.values())), len(sku_bundle),
-                                   durasi(time.monotonic() - mulai))
-    return {**blok_dari_excel, **blok_live}
+    rak_bundle = proses_label.rak_bundle_live(k, skus)
+    logging.getLogger("sku-spesial").info("Fallback rak SKU bundle: %d SKU dalam %s",
+                                   len(skus), durasi(time.monotonic() - mulai))
+    return blok_per_pesanan(df, rak_bundle)
 
 
 def proses_label_sku(log: logging.Logger, token: str, df, tabel, ringkasan: dict, args,
@@ -831,9 +828,8 @@ def proses_label_sku(log: logging.Logger, token: str, df, tabel, ringkasan: dict
     # Fallback khusus SKU bundling utk picklist 1qty reguler (lihat proses_reguler()):
     # live API Jubelio selalu melaporkan location_id -1/virtual utk item bundle, padahal kolom
     # Rak di Excel ini tetap berisi rak fisik asli komponennya (ditemukan 03-10-2026).
-    blok_dari_excel = blok_per_pesanan(df)
     mulai_bundle = time.monotonic()
-    blok_dari_excel = _lengkapi_fallback_bundle(k, df, blok_dari_excel)
+    blok_dari_excel = _lengkapi_fallback_bundle(k, df)
     lama_daftar += time.monotonic() - mulai_bundle      # dulu tidak terhitung di "Total waktu"
     if not args.jalankan:
         if not resi_per_sku:
@@ -1042,11 +1038,10 @@ def reguler_picklist(log: logging.Logger, args) -> int:
     # Fallback khusus SKU bundling utk picklist 1qty reguler (lihat proses_reguler()):
     # live API Jubelio selalu melaporkan location_id -1/virtual utk item bundle, padahal kolom
     # Rak di Excel ini tetap berisi rak fisik asli komponennya (ditemukan 03-10-2026).
-    blok_dari_excel = blok_per_pesanan(df)
 
     k = proses_label.Klien(token)
     batas = proses_label.batas_untuk_kurir(args.kurir)      # None kecuali spx-hemat-pagi
-    blok_dari_excel = _lengkapi_fallback_bundle(k, df, blok_dari_excel)
+    blok_dari_excel = _lengkapi_fallback_bundle(k, df)
     if not args.jalankan:
         log.info("MODE UJI - tidak ada perubahan di Jubelio. Tambahkan --jalankan untuk memproses.")
         proses_label.rencana_reguler(k, resi_spesial_semua, args.bagian, args.kurir,
