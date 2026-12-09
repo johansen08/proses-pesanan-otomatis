@@ -169,6 +169,7 @@ def _rak_dominan_per_sku(df: pd.DataFrame) -> dict[str, str]:
 # tidak dipakai). Urutan BLOK_RAK = urutan pembuatan picklist.
 BLOK_RAK = ["A", "B", "C", "D"]
 POLA_BLOK = re.compile(r"^\s*([A-Z])\d", re.IGNORECASE)
+LABEL_RAK_LAINNYA = "LAINNYA"       # rak kosong/tak dikenal, atau tersebar di >1 blok
 
 
 def blok_rak(rak) -> str | None:
@@ -187,14 +188,26 @@ def kunci_rak(rak) -> list:
     return [int(b) if i % 2 else b for i, b in enumerate(bagian)]
 
 
-def blok_per_pesanan(df: pd.DataFrame) -> dict[str, str]:
-    """"No pesanan" -> blok (lihat blok_rak()) dari kolom Rak Excel. Dipakai proses_label.py sebagai
-    fallback khusus SKU bundling: API live Jubelio selalu melaporkan location_id -1 (lokasi virtual,
-    bukan rak fisik) untuk item bundle, padahal kolom Rak di Excel ini tetap berisi rak fisik asli tiap
-    komponennya (ditemukan 03-10-2026). Komponen berawalan AWALAN_KOMPONEN_DIABAIKAN (TL) diabaikan
-    kalau ada komponen lain. Baris yang dipakai kompak 1 blok -> pakai blok itu; tidak ada blok sama
-    sekali -> coba rak dominan SKU dasarnya (buang AWALAN_BUNDLE_SKU_DASAR); ambigu (>1 blok) atau
-    tidak ketemu -> pesanan TIDAK dimasukkan (pemanggil pakai fallback lain / LAINNYA)."""
+def _rak_kosong(rak) -> bool:
+    return rak is None or pd.isna(rak) or str(rak).strip() in ("", "-")
+
+
+def sku_tanpa_rak(df: pd.DataFrame) -> list[str]:
+    """SKU yang punya baris Excel tanpa Rak - ciri khas SKU bundle (Excel cuma punya 1 baris SKU bundle itu
+    sendiri, tidak pernah meledak jadi baris komponen). Kandidat untuk proses_label.rak_bundle_live()."""
+    return sorted(set(df.loc[df["Rak"].map(_rak_kosong).astype(bool), "SKU"].dropna().astype(str)))
+
+
+def blok_per_pesanan(df: pd.DataFrame, rak_bundle: dict[str, list] | None = None) -> dict[str, str]:
+    """"No pesanan" -> blok (lihat blok_rak()) atau LABEL_RAK_LAINNYA, dari SEMUA barang pesanan itu.
+    Dipakai proses_label.pisah_per_blok(): blok = cadangan kalau API live tidak mencocokkan pesanan (SKU
+    bundling selalu location_id -1/virtual di sana); LABEL_RAK_LAINNYA = terbukti campur blok/rak di luar
+    A-D, mengalahkan API live.
+    Rak tiap baris: kolom Rak; kalau kosong, rak komponen bundle dari `rak_bundle` (SKU -> rack_no, lihat
+    proses_label.rak_bundle_live()); kalau tetap tidak ada, rak dominan SKU dasarnya (buang
+    AWALAN_BUNDLE_SKU_DASAR). Baris berawalan AWALAN_KOMPONEN_DIABAIKAN (TL) diabaikan kalau ada baris lain.
+    Pesanan yang bloknya baru diketahui sebagian (ada barang tanpa rak) TIDAK dimasukkan - jangan ditebak."""
+    rak_bundle = rak_bundle or {}
     rak_dominan_sku = _rak_dominan_per_sku(df)
     hasil = {}
     for no, grup_df in df.groupby("No pesanan"):
@@ -202,37 +215,28 @@ def blok_per_pesanan(df: pd.DataFrame) -> dict[str, str]:
                                   .str.startswith(AWALAN_KOMPONEN_DIABAIKAN)]
         baris = tanpa_diabaikan if not tanpa_diabaikan.empty else grup_df
 
-        blok = {b for b in (blok_rak(r) for r in baris["Rak"]) if b}
-        if not blok:
-            for sku in baris["SKU"].astype(str):
+        blok, di_luar, belum_tahu = set(), False, False
+        for sku, rak in zip(baris["SKU"].astype(str), baris["Rak"]):
+            if not _rak_kosong(rak):
+                daftar = [rak]
+            elif rak_bundle.get(sku):
+                daftar = rak_bundle[sku]
+            else:
                 awalan = next((a for a in AWALAN_BUNDLE_SKU_DASAR if sku.upper().startswith(a)), "")
-                if dasar := blok_rak(rak_dominan_sku.get(sku[len(awalan):])):
-                    blok.add(dasar)
-        if len(blok) == 1:
+                daftar = [rak_dominan_sku.get(sku[len(awalan):])]
+            for r in daftar:
+                if _rak_kosong(r):
+                    belum_tahu = True
+                    continue
+                for segmen in str(r).split(" - "):      # satu sel bisa gabungan multi-rak
+                    if b := blok_rak(segmen):
+                        blok.add(b)
+                    else:
+                        di_luar = True
+        if di_luar or len(blok) > 1:
+            hasil[str(no)] = LABEL_RAK_LAINNYA
+        elif blok and not belum_tahu:
             hasil[str(no)] = next(iter(blok))
-    return hasil
-
-
-def sku_bundle_per_pesanan(df: pd.DataFrame) -> dict[str, str]:
-    """"No pesanan" -> SKU, utk pesanan yang kolom Rak-nya KOSONG di Excel (ciri khas SKU
-    bundle - lihat blok_per_pesanan(): Excel cuma punya 1 baris SKU bundle itu sendiri,
-    tidak pernah meledak jadi baris komponen seperti di picklist fisik, jadi kolom Rak-nya
-    tidak pernah terisi lewat jalur manapun - fallback _rak_dominan_per_sku()/AWALAN_BUNDLE_
-    SKU_DASAR di blok_per_pesanan() pun ikut gagal kalau SKU bundle itu TIDAK berawalan
-    salah satu AWALAN_BUNDLE_SKU_DASAR, mis. "T01-PTAA-66"/"T01-PTAA-77", ditemukan 03-10-2026).
-
-    Dipakai proses_label.blok_bundle_live() sebagai daftar kandidat
-    SKU yang perlu dicoba diresolusi lewat API live Jubelio (variations/v2/,
-    v2/inventory/items/) - fallback yang LEBIH DIUTAMAKAN daripada Excel utk SKU bundling,
-    karena menemukan rak fisik komponen langsung dari master data, bukan menebak dari baris
-    Excel yang memang tidak ada. Pesanan dengan >1 SKU beda di baris Rak kosongnya dilewati
-    (ambigu, bukan kasus 1-SKU-bundle biasa)."""
-    kosong = df[df["Rak"].isna() | df["Rak"].astype(str).isin(("", "-"))]
-    hasil = {}
-    for no, grup_df in kosong.groupby("No pesanan"):
-        skus = set(grup_df["SKU"].astype(str))
-        if len(skus) == 1:
-            hasil[str(no)] = next(iter(skus))
     return hasil
 
 

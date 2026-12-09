@@ -28,8 +28,12 @@ Satu-satunya sumber aturan: `BLOK_RAK` + `blok_rak()` di `src/sku_spesial.py`.
 2. `kelompokkan_kombinasi_per_blok()` — kombinasi masuk blok kalau semua segmennya satu blok.
 3. `ambil_id_per_blok()` — `ready-to-process?combination[]=...` per blok (maks 40 nilai per
    request), dibatasi channel/kurir skenarionya.
-4. `pisah_per_blok()` — partisi pesanan; SKU bundling (lokasi virtual di API) memakai fallback
-   `blok_bundle_live()` (rak master komponen) lalu `blok_per_pesanan()` (kolom Rak Excel), keduanya
-   mengabaikan komponen `TL`.
+4. `pisah_per_blok()` — partisi pesanan; SKU bundling (lokasi virtual di API) memakai cadangan
+   `blok_per_pesanan()` (kolom Rak Excel; baris tanpa rak memakai rak master komponen dari
+   `rak_bundle_live()`), keduanya mengabaikan komponen `TL`.
+
+Semua barang dalam satu pesanan ikut menentukan (sejak 2026-12-09; dulu barang biasa + bundle beda blok
+bisa masuk blok bundle-nya). Terbukti campur blok atau ada rak di luar A-D → `LAINNYA`, mengalahkan hasil
+API live. Ada barang yang raknya tidak diketahui → tidak ditebak: ikut API live, kalau tidak cocok `LAINNYA`.
 
 Kalau data rak gagal diambil, semua pesanan masuk `LAINNYA`/fallback Excel; proses tetap jalan.

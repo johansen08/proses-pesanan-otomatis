@@ -715,7 +715,7 @@ def _jalankan_reguler(args):
     log = logging.getLogger("uji-main")
     with mock.patch.object(m, "login", return_value="TOK"), \
             mock.patch.object(m, "baca_excel", return_value=_df_event()), \
-            mock.patch.object(m, "_lengkapi_fallback_bundle", side_effect=lambda k, df, b: b), \
+            mock.patch.object(m, "_lengkapi_fallback_bundle", side_effect=lambda k, df: {}), \
             mock.patch.object(proses_label, "Klien"), \
             mock.patch.object(proses_label, "proses_reguler", return_value=[]) as proses, \
             mock.patch.object(proses_label, "rencana_reguler") as rencana, \
@@ -963,8 +963,7 @@ def uji_reguler_mengembalikan_pesanan_yang_dilepas_dari_spesial():
             mock.patch.object(m, "_klien_pracek", lambda t: None),
             mock.patch.object(m, "muat_data_excel", lambda log, a, t: (None, None)),
             mock.patch.object(m, "hitung_sku_spesial", lambda df, nilai, kh: (None, ringkasan)),
-            mock.patch.object(m, "blok_per_pesanan", lambda df: {}),
-            mock.patch.object(m, "_lengkapi_fallback_bundle", lambda k, df, b: b),
+            mock.patch.object(m, "_lengkapi_fallback_bundle", lambda k, df: {}),
             mock.patch("proses_label.Klien", lambda token: object()),
             mock.patch("proses_label.rencana_reguler",
                        lambda k, resi, *a, **kw: tertangkap.__setitem__("resi", set(resi))),

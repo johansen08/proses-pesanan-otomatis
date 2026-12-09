@@ -103,7 +103,7 @@ import peringatan_picklist
 import peringatan_resi
 import rekap_master_excel
 from sku_spesial import (AWALAN_JNT_NDD, AWALAN_KOMPONEN_DIABAIKAN, BLOK_RAK, KURIR_DIIZINKAN,
-                         MIN_RESI, blok_rak, kunci_rak, sku_dikecualikan_spesial)
+                         LABEL_RAK_LAINNYA, MIN_RESI, blok_rak, kunci_rak, sku_dikecualikan_spesial)
 
 # Host server report (Telerik) Jubelio, urut dari yang dicoba PERTAMA. report.jubelio.com lebih
 # stabil; report-prod.jubelio.com (host bawaan URL dari API Jubelio) sering bermasalah (410/504/
@@ -244,7 +244,6 @@ LABEL_REGULER_KOMBINASI = "KOMBINASI-REGULER"   # sisanya (multi-baris/qty>1), t
 # Picklist lintas SKU (1qty & kombinasi reguler, urgent GTL-SiCepat, Shopee Pagi, J&T Siang, SPX
 # Standard) dipecah per BLOK rak gudang (BLOK_RAK di sku_spesial.py, urutan A-D = urutan pembuatan),
 # label "BLOKA".."BLOKD" - lihat docs/desain-pecah-per-blok-rak.md.
-LABEL_RAK_LAINNYA = "LAINNYA"            # rak kosong/tak dikenal, atau tersebar di >1 blok
 MAKS_KOMBINASI_PER_PANGGILAN = 40        # batasi panjang query combination[] per request
 
 # Picklist "Shopee Pagi" (lintas SKU): dijalankan MANUAL, 1x sehari jam 13:00 - bukan bagian
@@ -1334,7 +1333,7 @@ def _item_variasi(k: Klien, kode: str) -> dict | None:
     ready-to-process yang selalu -1/virtual untuk item bundle. Inilah yang dicetak Jubelio di
     laporan "Picklist Gudang" sebagai "<item_code>-<rack_no>" (ditemukan lewat sniff
     03-10-2026 - lihat memori project_1qty_per_rak_grup). None kalau tidak ketemu (SKU sudah
-    dihapus dsb). Dipakai _blok_bundle()."""
+    dihapus dsb). Dipakai _rak_komponen_bundle()."""
     j = k.get("variations/v2/", {"page": 1, "q": kode, "page_size": 25, "sort_direction": "NONE"})
     for row in j.get("data") or []:
         if str(row.get("item_code", "")).upper() == kode.upper():
@@ -1420,43 +1419,36 @@ def _rak_komponen_bundle(k: Klien, sku: str) -> list | None:
     return rak
 
 
-def _blok_bundle(k: Klien, sku: str) -> str | None:
-    """Resolusi 1 SKU bundle -> blok lewat master data Jubelio (_rak_komponen_bundle()). None kalau SKU
-    itu bukan bundle, item/komponennya tidak ketemu, komponen tersebar >1 blok (ambigu), atau panggilan
-    API gagal - ini fallback TAMBAHAN, tidak boleh menghentikan proses reguler kalau API bermasalah."""
-    try:
-        rak = _rak_komponen_bundle(k, sku)
-        if rak is None:
+def rak_bundle_live(k: Klien, skus: list[str]) -> dict[str, list]:
+    """SKU bundle -> rack_no komponennya, lewat master data Jubelio (_rak_komponen_bundle()), BUKAN lewat
+    kolom Rak Excel yang memang tidak pernah terisi untuk SKU bundle. SKU yang bukan bundle, tidak ketemu,
+    atau gagal diambil tidak ada di hasil - ini fallback TAMBAHAN, tidak boleh menghentikan proses reguler
+    kalau API bermasalah. Blok pesanan ditentukan sku_spesial.blok_per_pesanan()."""
+    def _satu(sku: str) -> list | None:
+        try:
+            return _rak_komponen_bundle(k, sku)
+        except Exception as e:      # noqa: BLE001 - fallback tambahan, jangan gagalkan proses reguler
+            log.warning("  Gagal resolusi rak bundle live utk SKU %s: %s", sku, e)
             return None
-        blok = {b for b in (blok_rak(r) for r in rak) if b}
-        return next(iter(blok)) if len(blok) == 1 else None
-    except Exception as e:      # noqa: BLE001 - fallback tambahan, jangan gagalkan proses reguler
-        log.warning("  Gagal resolusi rak bundle live utk SKU %s: %s", sku, e)
-        return None
 
-
-def blok_bundle_live(k: Klien, sku_per_pesanan: dict[str, str]) -> dict[str, str]:
-    """"No pesanan" -> blok untuk SKU bundling, diresolusi lewat master data Jubelio (variations/v2/,
-    v2/inventory/items/ - lihat _blok_bundle()), BUKAN lewat kolom Rak Excel yang memang tidak pernah
-    terisi untuk SKU bundle (lihat sku_spesial.sku_bundle_per_pesanan()). LEBIH DIUTAMAKAN daripada
-    sku_spesial.blok_per_pesanan()/Excel - main.py menggabungkannya ke blok_dari_excel (live menang).
-    Diresolusi per SKU unik (bukan per pesanan)."""
-    skus = list(dict.fromkeys(sku_per_pesanan.values()))
+    skus = list(dict.fromkeys(skus))
     _muat_cache_bundle_file(k)
-    # SKU unik diresolusi BERSAMAAN (tiap SKU 3+ GET berurutan); gagal = None, tidak melempar
+    # SKU unik diresolusi BERSAMAAN (tiap SKU 3+ GET berurutan)
     if len(skus) > 1:
         with ThreadPoolExecutor(max_workers=min(MAKS_WORKER_PARALEL, len(skus))) as ex:
-            cache = dict(zip(skus, ex.map(lambda s: _blok_bundle(k, s), skus)))
+            rak = dict(zip(skus, ex.map(_satu, skus)))
     else:
-        cache = {s: _blok_bundle(k, s) for s in skus}
+        rak = {s: _satu(s) for s in skus}
     _simpan_cache_bundle_file(k)
-    return {no: cache[sku] for no, sku in sku_per_pesanan.items() if cache[sku]}
+    return {sku: r for sku, r in rak.items() if r}
 
 
 def pisah_per_blok(pesanan: list[dict], id_per_blok: dict[str, set[int]],
                    blok_dari_excel: dict[str, str] | None = None) -> dict[str, list[dict]]:
-    """Partisi pesanan ke blok (BLOK_RAK, urutan itu) + LABEL_RAK_LAINNYA. Blok ditentukan dulu lewat
-    id_per_blok (salesorder_id, dari live API - lihat ambil_id_per_blok()); kalau tidak cocok, coba
+    """Partisi pesanan ke blok (BLOK_RAK, urutan itu) + LABEL_RAK_LAINNYA. Pesanan yang di
+    `blok_dari_excel` sudah LABEL_RAK_LAINNYA (terbukti campur blok) langsung masuk situ. Selain itu blok
+    ditentukan dulu lewat id_per_blok
+    (salesorder_id, dari live API - lihat ambil_id_per_blok()); kalau tidak cocok, coba
     `blok_dari_excel` (salesorder_no -> blok, dari sku_spesial.blok_per_pesanan() - fallback KHUSUS SKU
     bundling: API live Jubelio selalu melaporkan location_id -1/virtual untuk item bundle, padahal
     kolom Rak di Excel tetap berisi rak fisik asli komponennya). Sisanya masuk LABEL_RAK_LAINNYA
@@ -1465,10 +1457,10 @@ def pisah_per_blok(pesanan: list[dict], id_per_blok: dict[str, set[int]],
     hasil = {blok: [] for blok in BLOK_RAK}
     hasil[LABEL_RAK_LAINNYA] = []
     for o in pesanan:
-        cocok = next((blok for blok in BLOK_RAK
-                      if o["salesorder_id"] in id_per_blok.get(blok, ())), None)
-        if cocok is None:
-            cocok = blok_dari_excel.get(o["salesorder_no"])
+        excel = blok_dari_excel.get(o["salesorder_no"])
+        live = next((blok for blok in BLOK_RAK
+                     if o["salesorder_id"] in id_per_blok.get(blok, ())), None)
+        cocok = excel if excel == LABEL_RAK_LAINNYA else live or excel
         hasil[cocok or LABEL_RAK_LAINNYA].append(o)
     return hasil
 
