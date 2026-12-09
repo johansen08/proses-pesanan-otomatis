@@ -106,6 +106,46 @@ def uji_dobel_dalam_satu_pilihan_dan_label_dua_halaman():
     print("  resi dobel di antara file satu pilihan tercetak sekali; label 2 halaman tidak dianggap dobel")
 
 
+def uji_halaman_lanjutan_tanpa_resi_ikut_label_sebelumnya():
+    awal = "Penerima Budi No Resi: R1 No Pesanan : A-1"
+    assert rt.kunci_halaman([awal, "Kaos Hitam 2 Hal: 2 of 5", "No Pesanan : A-1 Kaos Putih"]) == ["R:R1"] * 3
+    # awal label lain yang resinya tak terbaca / pesanan lain TIDAK boleh menumpang label sebelumnya
+    lain = rt.kunci_halaman([awal, "Penerima Sari tanpa nomor"])
+    assert lain[1].startswith("S:"), lain
+    assert rt.kunci_halaman([awal, "No Pesanan : B-2"])[1] == "O:B-2"
+    assert rt.kunci_halaman([awal, "  "])[1] is None
+    print("  halaman lanjutan tanpa nomor resi memakai resi label sebelumnya")
+
+
+def uji_terputus_di_tengah_label_dua_halaman():
+    with _lingkungan() as (label, log_dir, _):
+        f = _pdf(label, "t/1/A.pdf", ["R1", "R2", "R2", "R3"])
+
+        def putus(sumatra, printer, berkas, nama, file, pengaturan, pantau):
+            ps.catat_sebagian(file, printer, "7", 2, 4)         # berhenti sesudah halaman pertama label R2
+            return False
+
+        with mock.patch.object(ps, "_kirim_satu_job", putus):
+            _cetak([f])
+        assert {e["kunci"] for e in rt.baca(log_dir)} == {"R:R1"}   # R2 belum lengkap
+        panggil = []
+        with mock.patch.object(ps, "_kirim_satu_job", lambda *a: panggil.append(a[5]) or True):
+            ps.lanjutkan_sebagian(Path("s.exe"), "PRN", False, interaktif=False, tulis=lambda *a: None)
+        assert panggil == ["3-4"], panggil                      # halaman kedua R2 tidak dilewati
+        assert {e["kunci"] for e in rt.baca(log_dir)} == {"R:R1", "R:R2", "R:R3"}
+    # label terbelah batas potongan job: potongan kedua gagal -> belum tercatat, bisa dilanjutkan
+    with _lingkungan() as (label, log_dir, _):
+        f = _pdf(label, "t/1/B.pdf", ["R1", "R2", "R2", "R3"])
+        potongan = ps._potongan
+        with mock.patch.object(ps, "POTONG_HALAMAN", 2), mock.patch.object(ps, "PERCOBAAN_ULANG_CETAK", 0), \
+                mock.patch.object(ps, "_potongan", lambda a, b: potongan(a, b, 2)):
+            with mock.patch.object(ps, "_kirim_satu_job", lambda *a: a[5] == "1-2"):
+                _cetak([f])
+            assert {e["kunci"] for e in rt.baca(log_dir)} == {"R:R1"}
+            assert not ps.periksa_dobel([f], {f: (3, 4)})
+    print("  terputus di tengah label 2 halaman: sisanya tetap dicetak, tidak dianggap dobel")
+
+
 def uji_file_tercetak_sebelum_fitur_disusulkan():
     with _lingkungan() as (label, log_dir, kirim):
         lama = _pdf(label, "t/1/LAMA.pdf", ["R9"])

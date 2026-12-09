@@ -529,10 +529,13 @@ def saring_belum_dicetak(file_pdf: list[Path],
 
 # ============================================================== catatan per resi (anti cetak dobel)
 def catat_resi(file: Path, halaman: range | list[int], printer: str) -> None:
-    """Catat resi di `halaman` (mulai 1) `file` sebagai sudah tercetak. Gagal mencatat tidak menggagalkan cetak."""
+    """Catat resi di `halaman` (mulai 1) `file` sebagai sudah tercetak. Gagal mencatat tidak menggagalkan cetak.
+    Label lebih dari satu halaman baru dicatat kalau halaman TERAKHIRNYA ikut keluar: kalau terputus di tengah
+    label, sisa halamannya tidak boleh dianggap dobel (dan dilewati) saat dilanjutkan."""
     try:
         daftar = resi_tercetak.kunci_banyak([file], FOLDER_LOG)[file]
-        kunci = list(dict.fromkeys(daftar[n - 1] for n in halaman if 0 < n <= len(daftar) and daftar[n - 1]))
+        kunci = list(dict.fromkeys(daftar[n - 1] for n in halaman
+                                   if 0 < n <= len(daftar) and daftar[n - 1] and daftar[n:n + 1] != [daftar[n - 1]]))
         FOLDER_LOG.mkdir(parents=True, exist_ok=True)
         with _kunci_catatan(FOLDER_LOG / "resi-tercetak"):
             resi_tercetak.tulis(FOLDER_LOG, file, kunci, printer)

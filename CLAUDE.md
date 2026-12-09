@@ -160,6 +160,8 @@ project secara umum, root tidak boleh berisi file `.py`):
   dan `--cetak-ulang-semua`; tanpa konsol = lewati; `--dobel skip|cetak` menjawab di muka. "Lewati" per HALAMAN. UI: server menjawab
   `{"perlu_konfirmasi"}` tanpa mencetak (pop up), memeriksa juga resi di job printer lain & seluruh pilihan "Banyak printer" (`--dobel-dari`).
   File bertanda tercetak berumur <= 3 hari disusulkan ke catatan sekali. PDF yang dicetak manual di luar program tidak tercatat.
+  Label > 1 halaman: halaman lanjutan (tanpa resi & tanpa blok "Penerima"/"Diantar oleh") memakai kunci label sebelumnya (`kunci_halaman()`),
+  dan resinya baru dicatat setelah halaman TERAKHIR label keluar (cetak terputus di tengah label tidak membuat sisanya dilewati).
   Jalur cetak baru WAJIB lewat `putuskan_dobel()` + `cetak()`. Tes: `tests/test_resi_tercetak.py`.
   **Daftar resi yang bisa dicek (2026-12-09)**: konsol menampilkan semua nomor resi + `logs/resi-dobel_*.txt` + pop up Windows, pilihan `O`
   membuka daftar & PDF-nya; pop up UI memuat SEMUA baris (tidak dipotong), "Salin semua", tautan buka PDF yang akan dicetak & PDF asal di halamannya

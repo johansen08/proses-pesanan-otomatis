@@ -7,8 +7,9 @@ mencocokkan halaman yang akan dicetak dan MEMINTA KEPUTUSAN (lewati / cetak ulan
 oleh program (kertasnya sudah keluar), dan yang dibaca BULAN_DIBACA bulan terakhir.
 
 Kunci per halaman: resi ("No Resi:", atau label Lazada: nomor di bawah "Diantar oleh"), cadangan nomor pesanan,
-lalu sidik teks halaman. Halaman tanpa teks sama sekali tidak bisa dilacak (None). Hanya label yang dicetak LEWAT
-PROGRAM yang tercatat - PDF yang dibuka & dicetak manual tidak terlihat.
+lalu sidik teks halaman. Halaman tanpa teks sama sekali tidak bisa dilacak (None). Label lebih dari satu halaman:
+semua halamannya berkunci sama (kunci_halaman()) dan baru dicatat tercetak setelah halaman TERAKHIRNYA keluar.
+Hanya label yang dicetak LEWAT PROGRAM yang tercatat - PDF yang dibuka & dicetak manual tidak terlihat.
 """
 from __future__ import annotations
 
@@ -27,7 +28,9 @@ POLA_RESI_LAZADA = re.compile(r"Diantar oleh[ \t]*\n\s*([A-Z0-9\-]*\d{8,}[A-Z0-9
 POLA_PESANAN = re.compile(r"No Pesanan\s*:\s*([A-Za-z0-9\-]+)")
 # bagian teks yang berubah tiap kali label yang SAMA diunduh ulang (tidak boleh ikut sidik)
 POLA_BERUBAH = re.compile(r"Tgl Cetak\s*:?\s*[\d\-/: ]*|\d{2}-\d{2}-\d{4} \d{2}:\d{2}(:\d{2})?|Hal\s*:\s*\d+\s*of\s*\d+")
+POLA_AWAL_LABEL = re.compile(r"Penerima|Diantar oleh")
 BULAN_DIBACA = 3
+VERSI_CACHE = 2     # naikkan kalau cara menentukan kunci berubah
 NAMA_CACHE = "resi_halaman_cache.json"
 MAKS_CACHE = 3000   # file
 
@@ -75,9 +78,29 @@ def lokasi(path: str | Path, folder_label: Path | None) -> Path | None:
     return None
 
 
+def kunci_halaman(teks_halaman: list[str]) -> list[str | None]:
+    """kunci_teks() tiap halaman, dengan halaman LANJUTAN (label lebih dari satu halaman) memakai kunci halaman
+    sebelumnya: halaman tanpa resi yang bukan awal label (tanpa blok penerima), atau yang hanya memuat nomor
+    pesanan yang sama."""
+    hasil: list[str | None] = []
+    pesanan = None                              # no pesanan halaman awal label yang sedang berjalan
+    for teks in teks_halaman:
+        kunci = kunci_teks(teks)
+        m = POLA_PESANAN.search(teks)
+        no = m.group(1).upper() if m else None
+        sebelum = hasil[-1] if hasil else None
+        if sebelum and kunci and sebelum[0] != "S" and (
+                (kunci[0] == "S" and not POLA_AWAL_LABEL.search(teks)) or (kunci[0] == "O" and no == pesanan)):
+            kunci = sebelum
+        else:
+            pesanan = no
+        hasil.append(kunci)
+    return hasil
+
+
 def _baca_pdf(pdf: Path) -> list[str | None]:
     from pypdf import PdfReader
-    return [kunci_teks(h.extract_text() or "") for h in PdfReader(str(pdf)).pages]
+    return kunci_halaman([h.extract_text() or "" for h in PdfReader(str(pdf)).pages])
 
 
 def kunci_banyak(files: list[Path], folder_log: Path) -> dict[Path, list[str | None]]:
@@ -96,7 +119,7 @@ def kunci_banyak(files: list[Path], folder_log: Path) -> dict[Path, list[str | N
         except OSError:
             hasil[f] = []
             continue
-        nama, cap = str(f.resolve()), [st.st_mtime_ns, st.st_size]
+        nama, cap = str(f.resolve()), [VERSI_CACHE, st.st_mtime_ns, st.st_size]
         lama = cache.get(nama)
         if lama and lama.get("cap") == cap:
             hasil[f] = lama["kunci"]
