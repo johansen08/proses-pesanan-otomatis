@@ -376,8 +376,8 @@ const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const ic=n=>`<svg><use href="#${n}"/></svg>`;
 const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let _tt;function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(_tt);_tt=setTimeout(()=>e.classList.remove('on'),2400)}
-function modal(h){$('#modal').innerHTML=h;$('#ov').classList.add('on')}
-function tutup(){$('#ov').classList.remove('on')}
+function modal(h){if($('#ov').dataset.wajib&&!h.includes('id="dbSkip"'))return;$('#modal').innerHTML=h;$('#ov').classList.add('on')}
+function tutup(){if(!$('#ov').dataset.wajib)$('#ov').classList.remove('on')}   // pop up wajib dijawab tetap terbuka
 $('#ov').onclick=e=>{if(e.target.id==='ov')tutup()};
 document.addEventListener('keydown',e=>{if(e.key==='Escape')tutup()});
 const TERSAMBUNG=location.protocol.startsWith('http');   // dibuka lewat server_ui.py = data & proses sungguhan
@@ -768,14 +768,25 @@ async function postCetak(url,body){
   const jawab=await tanyaDobel(r.perlu_konfirmasi);if(!jawab)return null;
   return postJ(url,{...body,dobel:jawab});
 }
+/* daftar SEMUA resi dobel (dikelompokkan per file yang akan dicetak) + tautan buka PDF untuk dicek sendiri.
+   Tidak bisa ditutup lewat Esc / klik latar: harus dijawab. */
+const tautPdf=(rel,hal,teks)=>rel?`<a href="/api/pdf?rel=${encodeURIComponent(rel)}${hal?'#page='+hal:''}" target="_blank" rel="noopener">${teks}</a>`:'';
 function tanyaDobel(d){return new Promise(selesai=>{
-  const baru=d.total-d.jumlah;
+  const baru=d.total-d.jumlah,nomor=[...new Set(d.daftar.map(x=>x.no).filter(Boolean))],grup=new Map();
+  d.daftar.forEach(x=>{const k=x.rel||x.f;if(!grup.has(k))grup.set(k,[]);grup.get(k).push(x)});
   modal(`<h2 style="color:var(--bad)">&#9888; Resi sudah pernah dicetak</h2>
-   <div class="note" style="background:var(--badbg);color:var(--bad)"><b>${d.jumlah} dari ${d.total} label</b> di ${d.file} file resinya sudah dicetak atau muncul dua kali. Mencetaknya lagi bisa membuat paket dikirim dobel.</div>
-   <div style="max-height:240px;overflow:auto;margin:8px 0;font-size:12.5px">${d.daftar.map(x=>`<div style="padding:4px 0;border-bottom:1px solid var(--bg)"><b class="mono">${esc(x.resi)}</b> &middot; ${esc(x.ket)}<br><span style="color:var(--mut)">${esc(x.f)} hal. ${x.halaman}</span></div>`).join('')}${d.jumlah>d.daftar.length?`<div style="color:var(--mut);padding:6px 0">&hellip; dan ${d.jumlah-d.daftar.length} lagi (lengkap di catatan cetak)</div>`:''}</div>
-   <div class="acts"><button class="btn line" id="dbBatal">Batal</button><button class="btn line" id="dbUlang" style="color:var(--bad)">Cetak ulang semua (${d.total})</button><button class="btn" id="dbSkip">${baru?'Lewati yang dobel, cetak '+baru:'Lewati semua'}</button></div>`);
-  const jawab=v=>{tutup();selesai(v)};
+   <div class="note" style="background:var(--badbg);color:var(--bad)"><b>${d.resi} resi</b> (${d.jumlah} dari ${d.total} label, di ${d.file} file) sudah dicetak atau muncul dua kali. Mencetaknya lagi bisa membuat paket dikirim dobel.</div>
+   ${nomor.length?`<div style="display:flex;gap:8px;align-items:center;margin-top:12px"><b style="flex:1">Daftar nomor resi (${nomor.length})</b><button class="btn line auto sm" id="dbSalin">Salin semua</button></div>
+   <textarea id="dbNomor" class="mono" readonly rows="${Math.min(5,nomor.length)}" style="width:100%;margin-top:6px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);resize:vertical">${esc(nomor.join('\n'))}</textarea>`:''}
+   <div style="max-height:34vh;overflow:auto;margin:8px 0;font-size:12.5px">${[...grup].map(([k,v])=>`<div style="margin-top:8px"><b style="word-break:break-all">${esc(k)}</b> &middot; ${tautPdf(v[0].rel,v[0].halaman,'Buka PDF')}</div>${v.map(x=>`<div style="padding:4px 0 4px 10px;border-bottom:1px solid var(--bg)">hal. ${x.halaman} &middot; <b class="mono" style="user-select:all">${esc(x.no||x.resi)}</b><br><span style="color:var(--mut);word-break:break-all">${esc(x.ket)}</span> ${tautPdf(x.asal_rel,x.asal_halaman,'Buka PDF asal')}</div>`).join('')}`).join('')}</div>
+   <div style="font-size:12px;color:var(--mut)">Di PDF tekan Ctrl+F lalu tempel nomor resi. Jangan mencetak dari tampilan PDF itu &mdash; cetakannya tidak tercatat.</div>
+   <div class="acts" style="flex-wrap:wrap"><button class="btn line" id="dbBatal">Batal</button><button class="btn line" id="dbUlang" style="color:var(--bad)">Cetak ulang semua (${d.total})</button><button class="btn" id="dbSkip">${baru?'Lewati yang dobel, cetak '+baru:'Lewati semua'}</button></div>`);
+  $('#modal').style.width='min(680px,94vw)';$('#ov').dataset.wajib='1';
+  const jawab=v=>{delete $('#ov').dataset.wajib;$('#modal').style.width='';tutup();selesai(v)};
   $('#dbBatal').onclick=()=>jawab(null);$('#dbUlang').onclick=()=>jawab('cetak');$('#dbSkip').onclick=()=>jawab('skip');
+  if(nomor.length)$('#dbSalin').onclick=async()=>{
+    try{await navigator.clipboard.writeText(nomor.join('\n'))}catch(e){$('#dbNomor').select();document.execCommand('copy')}
+    toast(nomor.length+' nomor resi disalin')};
 })}
 function gambarJobs(){
   $('#jobs').innerHTML=Object.keys(cjobs).map(p=>{const j=cjobs[p],run=j.status==='jalan';

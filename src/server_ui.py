@@ -225,7 +225,11 @@ class PerluKonfirmasi(Exception):
         self.ringkasan = ringkasan
 
 
-BARIS_DOBEL_MAKS = 200
+def _rel_atau_none(f) -> str | None:
+    try:
+        return _rel(Path(f)) if f else None
+    except (ValueError, OSError):
+        return None
 
 
 def _periksa_resi(files: list[Path], rentang: dict | None, dobel: str | None) -> dict:
@@ -234,16 +238,19 @@ def _periksa_resi(files: list[Path], rentang: dict | None, dobel: str | None) ->
     if dobel not in (None, "skip", "cetak"):
         raise ps.CetakError("dobel harus 'skip' atau 'cetak'")
     with _kunci:
-        berjalan = {k: p for p, j in _jobs.items() if j["status"] == "jalan" for k in j.get("resi", ())}
+        berjalan = {k: v for j in _jobs.values() if j["status"] == "jalan" for k, v in j.get("resi", {}).items()}
     temuan = ps.periksa_dobel(files, rentang, berjalan)
     if temuan and dobel is None:
-        baris = [{"f": f.name, "halaman": no, "resi": resi_tercetak.tampil(i["kunci"]),
-                  "ket": resi_tercetak.jelaskan(i)} for f, h in temuan.items() for no, i in sorted(h.items())]
+        # SEMUA baris dikirim: operator harus bisa memeriksa setiap resi sebelum memutuskan
+        baris = [{"f": b["file"].name, "rel": _rel_atau_none(b["file"]), "halaman": b["halaman"], "no": b["no"],
+                  "resi": resi_tercetak.tampil(b["info"]["kunci"]), "ket": resi_tercetak.jelaskan(b["info"]),
+                  "asal_rel": _rel_atau_none(b["info"].get("asal_file")),
+                  "asal_halaman": b["info"].get("asal_halaman")} for b in ps.baris_dobel(temuan)]
         kunci = resi_tercetak.kunci_banyak(files, ps.FOLDER_LOG)
         total = sum(len(range(a, b + 1)) for f in files
                     for a, b in [(rentang or {}).get(f, (1, len(kunci[f])))])
-        raise PerluKonfirmasi({"jumlah": len(baris), "total": total, "file": len(temuan),
-                               "daftar": baris[:BARIS_DOBEL_MAKS]})
+        raise PerluKonfirmasi({"jumlah": len(baris), "total": total, "file": len(temuan), "daftar": baris,
+                               "resi": len({i["kunci"] for h in temuan.values() for i in h.values()})})
     return temuan
 
 
@@ -313,8 +320,12 @@ def mulai_cetak(files: list[str], printer: str, ulang: bool = False,
         akan = [f for f in dipilih if str(f) not in sudah]
     if temuan is None:
         temuan = _periksa_resi(akan, rentang, dobel)
-    kunci_resi = {k for f, daftar in resi_tercetak.kunci_banyak(akan, ps.FOLDER_LOG).items()
-                  for no, k in enumerate(daftar, 1) if k and not (dobel == "skip" and no in temuan.get(f, {}))}
+    kunci_resi = {}
+    for f, daftar in resi_tercetak.kunci_banyak(akan, ps.FOLDER_LOG).items():
+        awal, akhir = (rentang or {}).get(f, (1, len(daftar)))
+        for no, k in enumerate(daftar, 1):
+            if k and awal <= no <= akhir and not (dobel == "skip" and no in temuan.get(f, {})):
+                kunci_resi[k] = {"printer": printer, "file": str(f), "halaman": no}
     with _kunci:
         j = _jobs.get(printer)
         if j and j["status"] == "jalan":
@@ -323,6 +334,10 @@ def mulai_cetak(files: list[str], printer: str, ulang: bool = False,
         for lain, jl in _jobs.items():
             if jl["status"] == "jalan" and baru & jl["files"]:
                 raise RuntimeError(f'Ada file pilihan yang sedang dicetak printer "{lain}"')
+            # permintaan lain bisa mulai SESUDAH resi diperiksa (dua tab diklik bersamaan)
+            if jl["status"] == "jalan" and dobel != "cetak" and kunci_resi.keys() & jl.get("resi", {}).keys():
+                raise RuntimeError(f'Resi yang sama baru saja mulai dicetak di "{lain}" - klik Cetak lagi '
+                                   "untuk melihat daftarnya")
         ps.FOLDER_LOG.mkdir(exist_ok=True)
         daftar = ps.FOLDER_LOG / f"pilihan_ui_{datetime.now():%Y-%m-%d_%H%M%S}_{uuid.uuid4().hex[:6]}.txt"
         daftar.write_text("\n".join(files) + "\n", encoding="utf-8")
@@ -847,6 +862,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._kirim(200, info_operator())
             if url.path == "/api/sebagian":
                 return self._kirim(200, {"daftar": info_sebagian()})
+            if url.path == "/api/pdf":      # lihat label (mis. memeriksa resi dobel); hanya PDF di label-pengiriman
+                try:
+                    f = ps.pilih_file_spesifik([parse_qs(url.query).get("rel", [""])[0]])[0]
+                except ps.CetakError as e:
+                    return self._kirim(404, {"error": str(e)})
+                return self._kirim(200, f.read_bytes(), "application/pdf")
             if url.path == "/api/terhenti":
                 return self._kirim(200, info_terhenti())
             if url.path == "/api/harian/info":

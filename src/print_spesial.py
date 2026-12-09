@@ -106,7 +106,8 @@ berhasil/gagal (lihat di bawah) tetap berguna sebagai jaring pengaman untuk kasu
 
 CETAK PER RESI (anti dobel, lihat resi_tercetak.py): tiap halaman yang tercetak dicatat nomor resinya. Sebelum
 mencetak (semua jalur: jenis/paket, --file, --ulang, coba ulang, lanjut sebagian), halaman yang resinya sudah
-dicetak / muncul dua kali dilaporkan dan DITANYA: [L] lewati halaman itu (bawaan) / [C] cetak ulang / [B] batal.
+dicetak / muncul dua kali / sedang dikirim jendela cetak lain dilaporkan (daftar nomor resi + logs/resi-dobel_*.txt,
+pop up Windows) dan DITANYA: [L] lewati halaman itu (bawaan) / [C] cetak ulang / [B] batal / [O] buka PDF-nya dulu.
 Tanpa konsol: dilewati. --dobel skip|cetak menjawab di muka (dipakai UI, yang bertanya lewat pop up sendiri).
 
 Setiap file yang diproses (berhasil maupun gagal/dilewati) dicatat jelas ke log
@@ -562,53 +563,149 @@ def susulkan_catatan_resi() -> None:
 
 
 def periksa_dobel(files: list[Path], rentang: dict[Path, tuple[int, int]] | None = None,
-                  berjalan: dict[str, str] | None = None) -> dict[Path, dict[int, dict]]:
-    """resi_tercetak.periksa() dengan catatan folder log program (lihat di sana)."""
+                  berjalan: dict[str, dict] | None = None) -> dict[Path, dict[int, dict]]:
+    """resi_tercetak.periksa() dengan catatan folder log program + resi yang sedang dikirim proses cetak lain."""
     with _kunci_susul:
         susulkan_catatan_resi()
-    return resi_tercetak.periksa(files, FOLDER_LOG, rentang, berjalan)
+    lain = resi_tercetak.sedang_dicetak(FOLDER_LOG, serah_terima.nama_perangkat())
+    return resi_tercetak.periksa(files, FOLDER_LOG, rentang, {**lain, **(berjalan or {})}, FOLDER_LABEL)
+
+
+def _antre_resi(files: list[Path], printer: str, rentang: dict | None, temuan: dict, dobel_juga: bool) -> None:
+    """Daftarkan resi yang akan dikirim proses ini (yang dobel hanya kalau memang dicetak ulang)."""
+    resi = {}
+    for f, daftar in resi_tercetak.kunci_banyak(files, FOLDER_LOG).items():
+        awal, akhir = (rentang or {}).get(f, (1, len(daftar)))
+        for no in range(max(1, awal), min(akhir, len(daftar)) + 1):
+            if daftar[no - 1] and (no in temuan.get(f, {})) == dobel_juga:
+                resi.setdefault(daftar[no - 1], {"printer": printer, "file": str(f.resolve()), "halaman": no})
+    resi_tercetak.antre(FOLDER_LOG, serah_terima.nama_perangkat(), resi)
+
+
+def lepas_antre_resi() -> None:
+    if not (FOLDER_LOG / resi_tercetak.NAMA_ANTRE).exists():
+        return
+    try:
+        with _kunci_catatan(FOLDER_LOG / "resi-antre"):
+            resi_tercetak.lepas_antre(FOLDER_LOG, serah_terima.nama_perangkat())
+    except OSError as e:
+        log.warning("Antrean resi tidak bisa dibersihkan: %s", e)
+
+
+def baris_dobel(temuan: dict[Path, dict[int, dict]]) -> list[dict]:
+    """Temuan sebagai daftar rata (urut file lalu halaman), untuk konsol, file daftar, dan UI."""
+    return [{"file": f, "halaman": no, "info": i, "no": resi_tercetak.nomor(i["kunci"])}
+            for f, h in temuan.items() for no, i in sorted(h.items())]
+
+
+def simpan_daftar_dobel(temuan: dict) -> Path:
+    """Daftar resi dobel sebagai file teks: nomornya (untuk Ctrl+F di PDF) lalu rinciannya."""
+    baris = baris_dobel(temuan)
+    nomor = list(dict.fromkeys(b["no"] for b in baris if b["no"]))
+    isi = [f"RESI DOBEL - {datetime.now():%Y-%m-%d %H:%M:%S}", "",
+           f"Daftar nomor resi ({len(nomor)}) - cari di PDF dengan Ctrl+F:", *nomor, "", "Rincian:"]
+    for b in baris:
+        isi += [f"- {resi_tercetak.tampil(b['info']['kunci'])}",
+                f"    akan dicetak : {b['file']} halaman {b['halaman']}",
+                f"    keterangan   : {resi_tercetak.jelaskan(b['info'])}"]
+        if b["info"].get("asal_file"):
+            isi.append(f"    file asal    : {b['info']['asal_file']}")
+    FOLDER_LOG.mkdir(parents=True, exist_ok=True)
+    tujuan = FOLDER_LOG / f"resi-dobel_{datetime.now():%Y-%m-%d_%H%M%S}_p{os.getpid()}.txt"
+    tujuan.write_text("\n".join(isi) + "\n", encoding="utf-8")
+    return tujuan
+
+
+MAKS_PDF_DIBUKA = 6
+
+
+def _buka(path: Path) -> None:
+    try:
+        os.startfile(path)   # noqa: S606 - hanya daftar resi & PDF label milik program
+    except (OSError, AttributeError) as e:
+        log.warning("Tidak bisa membuka %s: %s", path, e)
+
+
+def buka_pemeriksaan(daftar: Path, temuan: dict, tulis=print) -> None:
+    """Buka daftar resi + PDF yang terlibat (yang akan dicetak dan asalnya) untuk dicek manual."""
+    pdf = []
+    for f, halaman in temuan.items():
+        pdf += [f] + [Path(i["asal_file"]) for i in halaman.values() if i.get("asal_file")]
+    pdf = list(dict.fromkeys(p.resolve() for p in pdf))
+    for p in [daftar] + pdf[:MAKS_PDF_DIBUKA]:
+        _buka(p)
+    if len(pdf) > MAKS_PDF_DIBUKA:
+        tulis(f"    Baru {MAKS_PDF_DIBUKA} dari {len(pdf)} PDF yang dibuka; sisanya ada di daftar.")
+    tulis("    JANGAN mencetak dari penampil PDF itu - cetakannya tidak tercatat.")
 
 
 def putuskan_dobel(files: list[Path], kebijakan: str | None = None, titipan: dict | None = None,
-                   rentang: dict | None = None, baca=None, tulis=print) -> dict[Path, dict[int, dict]] | None:
+                   rentang: dict | None = None, baca=None, tulis=print, printer: str = ""
+                   ) -> dict[Path, dict[int, dict]] | None:
     """Halaman yang harus DILEWATI ({file: {halaman: info}}; kosong = cetak semua), atau None = batal.
-    `kebijakan` "skip"/"cetak" menjawab tanpa bertanya; None = tanya di konsol (tanpa konsol: lewati).
-    `titipan`: temuan dari pemanggil (server UI memeriksa SELURUH pilihan lintas printer)."""
-    temuan = periksa_dobel(files, rentang)
-    for f in files:
-        for no, info in (titipan or {}).get(str(f.resolve()), {}).items():
-            temuan.setdefault(f, {}).setdefault(int(no), info)
+    `kebijakan` "skip"/"cetak" menjawab tanpa bertanya; None = tanya di konsol + pop up (tanpa konsol: lewati).
+    `titipan`: temuan dari pemanggil (server UI memeriksa SELURUH pilihan lintas printer).
+    Resi yang jadi dicetak didaftarkan sebagai "sedang dicetak" sampai lepas_antre_resi()."""
+    resi_tercetak.kunci_banyak(files, FOLDER_LOG)   # baca PDF (lambat) di luar kunci
+    FOLDER_LOG.mkdir(parents=True, exist_ok=True)
+    # periksa + daftar dalam satu kunci: dua jendela cetak yang mulai bersamaan tidak sama-sama lolos
+    with _kunci_catatan(FOLDER_LOG / "resi-antre", tunggu_s=60):
+        temuan = periksa_dobel(files, rentang)
+        for f in files:
+            for no, info in (titipan or {}).get(str(f.resolve()), {}).items():
+                temuan.setdefault(f, {}).setdefault(int(no), info)
+        _antre_resi(files, printer, rentang, temuan, dobel_juga=False)
     if not temuan:
         return {}
-    jumlah = sum(len(h) for h in temuan.values())
-    log.warning("PERINGATAN RESI DOBEL: %d halaman di %d file sudah pernah dicetak / muncul dua kali", jumlah,
-                len(temuan))
-    for f, halaman in temuan.items():
-        for no, info in sorted(halaman.items()):
-            log.warning("  %s halaman %d: %s - %s", f.name, no, resi_tercetak.tampil(info["kunci"]),
-                        resi_tercetak.jelaskan(info))
+    baris = baris_dobel(temuan)
+    nomor = list(dict.fromkeys(b["no"] for b in baris if b["no"]))
+    jumlah_resi = len({b["info"]["kunci"] for b in baris})
+    log.warning("PERINGATAN RESI DOBEL: %d resi (%d halaman) di %d file sudah pernah dicetak / muncul dua kali",
+                jumlah_resi, len(baris), len(temuan))
+    for b in baris:
+        log.warning("  %s | %s halaman %d - %s", resi_tercetak.tampil(b["info"]["kunci"]),
+                    resi_tercetak.ringkas(b["file"]), b["halaman"], resi_tercetak.jelaskan(b["info"]))
     if kebijakan is None:
+        daftar = simpan_daftar_dobel(temuan)
         tulis("")
-        tulis(f"!!! PERINGATAN: {jumlah} label RESI-nya SUDAH pernah dicetak (daftar di atas).")
+        tulis(f"!!! PERINGATAN: {jumlah_resi} RESI SUDAH pernah dicetak / dobel (rincian di atas).")
+        if nomor:
+            tulis(f"    Nomor resi untuk dicari di PDF (Ctrl+F): {', '.join(nomor)}")
+        tulis(f"    Daftar lengkap: {daftar}")
         tulis("    L = lewati yang dobel, cetak sisanya (Enter)")
         tulis("    C = cetak ULANG semuanya")
         tulis("    B = batal, tidak ada yang dicetak")
-        if not os.environ.get("CETAK_TANPA_PERINGATAN"):
-            tulis("\a")
-        while kebijakan is None:
-            try:
-                jawab = (baca or input)("Pilih (L/C/B): ").strip().lower()
-            except EOFError:
-                jawab = "l"
-            if jawab in ("", "l"):
-                kebijakan = "skip"
-            elif jawab == "c":
-                kebijakan = "cetak"
-            elif jawab == "b":
-                log.info("Dibatalkan oleh user (resi dobel).")
-                return None
+        tulis("    O = buka daftar & PDF-nya untuk dicek dulu")
+        popup = Peringatan(bunyi_maks_s=BUNYI_SEKALI_MAKS_S)
+        contoh = "\n".join(nomor[:15]) + (f"\n... dan {len(nomor) - 15} lagi" if len(nomor) > 15 else "")
+        popup.nyalakan(f"{jumlah_resi} RESI SUDAH PERNAH DICETAK / DOBEL\n\n{contoh}\n\nDaftar lengkap:\n{daftar}"
+                       "\n\nPilih di jendela cetak: lewati / cetak ulang / batal.",
+                       judul="RESI DOBEL", catatan="PERINGATAN RESI DOBEL")
+        try:
+            while kebijakan is None:
+                try:
+                    jawab = (baca or input)("Pilih (L/C/B/O): ").strip().lower()
+                except EOFError:
+                    jawab = "l"
+                if jawab in ("", "l"):
+                    kebijakan = "skip"
+                elif jawab == "c":
+                    kebijakan = "cetak"
+                elif jawab == "o":
+                    popup.padamkan()
+                    buka_pemeriksaan(daftar, temuan, tulis)
+                elif jawab == "b":
+                    log.info("Dibatalkan oleh user (resi dobel).")
+                    lepas_antre_resi()
+                    return None
+        finally:
+            popup.padamkan()
     log.info("Resi dobel: %s", "DILEWATI" if kebijakan == "skip" else "DICETAK ULANG")
-    return temuan if kebijakan == "skip" else {}
+    if kebijakan == "skip":
+        return temuan
+    with _kunci_catatan(FOLDER_LOG / "resi-antre"):
+        _antre_resi(files, printer, rentang, temuan, dobel_juga=True)
+    return {}
 
 
 def _deret(nomor: list[int]) -> list[tuple[int, int]]:
@@ -781,17 +878,18 @@ class Peringatan:
     def _nonaktif() -> bool:
         return sys.platform != "win32" or bool(os.environ.get("CETAK_TANPA_PERINGATAN"))
 
-    def nyalakan(self, teks: str) -> None:
+    def nyalakan(self, teks: str, judul: str = "PERINGATAN CETAK TERHENTI",
+                 catatan: str = "PERINGATAN CETAK TERHENTI") -> None:
         """Tampilkan pop up + bunyikan suara. Panggilan ulang saat masih aktif diabaikan."""
         if self.aktif:
             return
         self.aktif = True
-        log.warning("PERINGATAN CETAK TERHENTI: %s", teks.replace("\n", " | "))
+        log.warning("%s: %s", catatan, teks.replace("\n", " | "))
         if self._nonaktif():
             return
         with Peringatan._kunci:
             Peringatan._nomor += 1
-            self._judul = f"PERINGATAN CETAK TERHENTI #{os.getpid()}-{Peringatan._nomor}"
+            self._judul = f"{judul} #{os.getpid()}-{Peringatan._nomor}"
         self._berhenti.clear()
         threading.Thread(target=self._popup, args=(teks,), daemon=True).start()
         threading.Thread(target=self._bunyi, daemon=True).start()
@@ -1296,7 +1394,7 @@ def lanjutkan_sebagian(sumatra: Path, printer: str, pantau: bool, interaktif: bo
             hapus_sebagian(f)
             catat_sudah_dicetak(f)
             continue
-        temuan = putuskan_dobel([f], dobel, titipan, {f: (mulai, total)}, baca, tulis)
+        temuan = putuskan_dobel([f], dobel, titipan, {f: (mulai, total)}, baca, tulis, printer)
         if temuan is None:
             sisa += 1
             continue
@@ -1558,6 +1656,7 @@ def main() -> int:
     try:
         return _cetak(args, per_file)
     finally:
+        lepas_antre_resi()
         serah_terima.lepas()
 
 
@@ -1704,7 +1803,7 @@ def _cetak(args, per_file: bool) -> int:
             log.warning("Get-PrintJob tidak tersedia di komputer ini - deteksi otomatis "
                        "kertas habis/printer bermasalah DIMATIKAN untuk sesi ini.")
 
-        lewati = putuskan_dobel(file_pdf, args.dobel, _baca_titipan(args.dobel_dari))
+        lewati = putuskan_dobel(file_pdf, args.dobel, _baca_titipan(args.dobel_dari), printer=printer)
         if lewati is None:
             return 0
 
@@ -1743,7 +1842,7 @@ def _cetak(args, per_file: bool) -> int:
         while sisa:
             log.info("Mencoba ulang %d file yang gagal ...", len(sisa))
             # halaman yang sempat keluar dari file terputus sudah tercatat: diperiksa lagi sebelum diulang
-            lewati = putuskan_dobel(sisa, args.dobel)
+            lewati = putuskan_dobel(sisa, args.dobel, printer=printer)
             if lewati is None:
                 return 1
             berhasil_ulang, sisa = cetak_semua(sumatra, printer, sisa, pantau, lewati)
