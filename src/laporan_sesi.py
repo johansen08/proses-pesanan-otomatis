@@ -8,6 +8,10 @@ Isi file:
                          pesanan tak tersentuh, hasil WAJIB CEK, koneksi putus yang tidak pulih).
 Baris pertama SELALU `PERLU TINDAKAN:` (mudah dibaca orang maupun program). Metadata sesi ada di bawah.
 
+Gaya tulisan: dibaca operasional non-teknis & siap ditempel ke WhatsApp -> bahasa awam (tanpa nama berkas/perintah),
+tiap baris maks ~`LEBAR` karakter, peringatan sejenis digabung jadi SATU butir (nomor dipotong "dan N lainnya").
+Bentuk butir: judul (maks 2-3 baris) + rincian + `Tindakan:`; baris lanjutan diawali 3 spasi (dibaca `baca_laporan()`).
+
 Sumber = jurnal peringatan yang SUDAH ada (`logs/*.jsonl`) sejak TIPE mulai, jadi laporan tidak
 mengukur apa pun sendiri. Mode uji tidak menulis file. Kegagalan menulis laporan tidak boleh menggagalkan TIPE.
 """
@@ -15,6 +19,7 @@ from __future__ import annotations
 
 import os
 import re
+import textwrap
 from datetime import datetime
 from pathlib import Path
 
@@ -38,7 +43,7 @@ ENV_UJI = "LAPORAN_SESI_UJI"            # "1" = mode uji: laporan tidak ditulis
 AWALAN_BUTIR_GDRIVE = ("Zip sesi TIDAK terunggah ke Google Drive", "Google Drive: ")
 KALIMAT_LANCAR = "PERLU TINDAKAN: Proses berjalan lancar."
 KALIMAT_MASALAH = "PERLU TINDAKAN:"
-MAKS_PER_JENIS = 15                     # sisanya diringkas "dan N lainnya" (lengkap ada di logs/)
+MAKS_PER_JENIS = 15                     # batas butir gangguan jaringan (lengkap ada di logs/)
 
 
 def nama_file(sesi: str) -> str:
@@ -46,14 +51,114 @@ def nama_file(sesi: str) -> str:
     return f"laporan-sesi-{Path(sesi.replace(chr(92), '/')).name}.txt"
 
 
-def _potong(daftar: list[str]) -> list[str]:
-    if len(daftar) <= MAKS_PER_JENIS:
-        return daftar
-    return daftar[:MAKS_PER_JENIS] + [f"... dan {len(daftar) - MAKS_PER_JENIS} lainnya (lengkapnya di folder logs/)."]
+LEBAR = 46                              # lebar teks per baris (tanpa awalan "1. ")
+MAKS_NOMOR = 10                         # nomor/pesanan yang disebut per butir
+INDENT = "   "
 
 
-def _butir(masalah: str, tindakan: str) -> str:
-    return f"{masalah}\n   Yang perlu dilakukan: {tindakan}"
+def _pendek(teks: str, maks: int = 110) -> str:
+    teks = " ".join(str(teks).split())
+    return teks if len(teks) <= maks else teks[:maks - 1].rstrip() + "…"
+
+
+def _bungkus(teks: str, awal: str = "", lanjut: str = INDENT) -> list[str]:
+    return textwrap.wrap(teks, LEBAR, initial_indent=awal, subsequent_indent=lanjut,
+                         break_long_words=False, break_on_hyphens=False) or [awal.rstrip()]
+
+
+def _bullets(item: list[str], maks: int = MAKS_NOMOR) -> list[str]:
+    """Daftar menurun, satu nomor per baris: '   - nomor' (sisanya '   - dan N lainnya')."""
+    uniq = list(dict.fromkeys(item))
+    baris = [f"{INDENT}- {x}" for x in uniq[:maks]]
+    if len(uniq) > maks:
+        baris.append(f"{INDENT}- dan {len(uniq) - maks} lainnya")
+    return baris
+
+
+def _butir(judul: str, rincian: str | list[str] | None, tindakan: str, daftar: list[str] | None = None) -> str:
+    """Satu butir: judul, rincian (opsional, satu paragraf per elemen), lalu 'Tindakan:'. Baris pertama tanpa indent
+    (diberi nomor oleh susun_teks), sisanya diawali INDENT."""
+    baris = _bungkus(judul, "", INDENT)
+    baris += _bullets(daftar or [])
+    for r in ([rincian] if isinstance(rincian, str) else rincian or []):
+        baris += _bungkus(r, INDENT, INDENT)
+    baris += _bungkus("Tindakan: " + tindakan, INDENT, INDENT + "  ")
+    return "\n".join(baris)
+
+
+def _jam(waktu) -> str:
+    """'2026-12-03T10:05:00' -> '10.05'; format lain dikembalikan apa adanya."""
+    m = re.search(r"(\d{2}):(\d{2})", str(waktu or ""))
+    return f"{m.group(1)}.{m.group(2)}" if m else str(waktu or "-")
+
+
+def _butir_picklist_gagal(pesan_list: list[str]) -> list[str]:
+    """Pesan jurnal '[waktu] PICK-xxx: alasan' -> SATU butir (alasan dari yang pertama)."""
+    nomor, alasan = [], ""
+    for p in pesan_list:
+        m = re.search(r"(PICK-\d+)\s*:?\s*(.*)", p)
+        if m:
+            nomor.append(m.group(1))
+            alasan = alasan or m.group(2)
+        else:
+            nomor.append(_pendek(p, 60))
+    ket = [f"Penyebab: {_pendek(alasan, 100)}"] if alasan else []
+    return [_butir(f"{len(set(nomor))} picklist belum selesai diproses:", ket,
+                   "klik Download ulang / Pulih di aplikasi. Kalau tetap gagal, cek picklist itu di Jubelio.",
+                   daftar=nomor)]
+
+
+def _butir_picklist_hilang(pesan_list: list[str]) -> list[str]:
+    nomor = []
+    for p in pesan_list:
+        ada = re.findall(r"PICK-\d+", p)
+        nomor += ada[2:] if "langsung" in p else ada
+    if not nomor:
+        return [_butir("Ada nomor picklist yang terlompat.", _pendek(pesan_list[0]),
+                       "cek di Jubelio dan kabari tim resi.")]
+    return [_butir(f"{len(set(nomor))} nomor picklist hilang (tidak terbentuk atau dibatalkan):", None,
+                   "cek nomor itu di Jubelio, lalu kabari tim resi.", daftar=nomor)]
+
+
+def _butir_tanpa_resi(pesan_list: list[str]) -> list[str]:
+    nomor, total, gagal_baca = [], 0, []
+    for p in pesan_list:
+        m = re.search(r"(\d+) pesanan picklist .*?belum dapat resi: (.*?)(?:\. Kemungkinan|$)", p)
+        if m:
+            total += int(m.group(1))
+            nomor += [x.strip() for x in m.group(2).split(",") if x.strip()]
+        else:
+            gagal_baca.append(_pendek(p))
+    hasil = []
+    if total or nomor:
+        hasil.append(_butir(f"{total or len(nomor)} pesanan belum dapat resi (kemungkinan ada request cancel):",
+                            None, "kabari tim admin/CS. Kalau resi sudah keluar, jalankan resi susulan.",
+                            daftar=nomor))
+    if gagal_baca:
+        hasil.append(_butir(f"{len(gagal_baca)} peringatan pesanan belum dapat resi:", None,
+                            "kabari tim admin/CS.", daftar=gagal_baca))
+    return hasil
+
+
+def _butir_tak_tersentuh(pesan_list: list[str]) -> list[str]:
+    hasil = []
+    for p in pesan_list:
+        m = re.search(r"(\d+) pesanan Siap Proses dipesan SEBELUM hari ini tapi belum masuk picklist - "
+                      r"(.*?): (.*?)(?:\.\s+Proses manual|$)", p)
+        if not m:
+            hasil.append(_butir("Ada pesanan yang tidak ikut proses mana pun.", _pendek(p),
+                                "cek di Jubelio dan proses manual."))
+            continue
+        nomor = re.findall(r"([A-Za-z]{2,}-[\w-]+) \(", m.group(3))
+        sisa = re.search(r"\+(\d+) lainnya", m.group(3))
+        n = int(m.group(1))
+        dalam = re.search(r"\((.*)\)", m.group(2))
+        sebab = "Kemungkinan " + _pendek(re.sub(r"^cek ", "", dalam.group(1)), 90) if dalam else f"Alasan: {_pendek(m.group(2), 90)}"
+        hasil.append(_butir(f"{n} pesanan lama belum masuk picklist:",
+                            [f"{sebab}."],
+                            "cek di Jubelio, proses manual sebelum batas kirim.",
+                            daftar=nomor + [f"dan {n - len(nomor)} lainnya"] * (n > len(nomor))))
+    return hasil
 
 
 def kumpulkan(awal: float, langkah_gagal: list[str] | None = None, wajib: dict | None = None,
@@ -63,30 +168,22 @@ def kumpulkan(awal: float, langkah_gagal: list[str] | None = None, wajib: dict |
     butir: list[str] = []
 
     for nama in langkah_gagal or []:
-        butir.append(_butir(
-            f"Langkah \"{nama}\" berhenti dengan error.",
-            "buka log di layar/konsol untuk sebabnya, perbaiki, lalu jalankan ulang langkah itu "
-            "(pesanan yang belum diproses akan tetap di Siap Proses)."))
+        butir.append(_butir(f"Langkah \"{nama}\" berhenti karena error.", None,
+                            "jalankan ulang langkah ini (pesanan yang belum diproses tetap aman di Siap Proses). "
+                            "Kalau berulang, hubungi tim IT."))
 
-    for pesan in _potong(peringatan_gagal.baca_belum_pulih(awal)):
-        butir.append(_butir(f"Picklist terhenti/gagal: {pesan}",
-                            "lanjutkan lewat UI (tombol Terputus / Download ulang, atau tab Pulih); "
-                            "kalau tetap gagal, cek picklist itu di Jubelio."))
-
-    for pesan in _potong(peringatan_picklist.baca_sejak(awal)):
-        butir.append(_butir(f"Nomor picklist terlompat/batal: {pesan}",
-                            "cek di Jubelio apakah picklist itu memang dibatalkan; catat sebagai "
-                            "PICKLIST CANCEL kalau benar, atau pulihkan kalau pesanannya masih ada."))
-
-    for pesan in _potong(peringatan_resi.baca_sejak(awal)):
-        butir.append(_butir(f"Pesanan belum dapat resi: {pesan}",
-                            "informasikan nomor pesanan ke tim admin/CS (kemungkinan request cancel); "
-                            "kalau resi sudah keluar jalankan resi susulan "
-                            "(bat\\jalankan.bat --resi-susulan --jalankan)."))
-
-    for pesan in _potong(peringatan_sisa.baca_sejak(awal)):
-        butir.append(_butir(f"Pesanan tidak tersentuh proses mana pun: {pesan}",
-                            "periksa di Jubelio dan proses manual (kurir/channel di luar alur otomatis)."))
+    gagal = peringatan_gagal.baca_belum_pulih(awal)
+    if gagal:
+        butir += _butir_picklist_gagal(gagal)
+    hilang = peringatan_picklist.baca_sejak(awal)
+    if hilang:
+        butir += _butir_picklist_hilang(hilang)
+    tanpa_resi = peringatan_resi.baca_sejak(awal)
+    if tanpa_resi:
+        butir += _butir_tanpa_resi(tanpa_resi)
+    tak_tersentuh = peringatan_sisa.baca_sejak(awal)
+    if tak_tersentuh:
+        butir += _butir_tak_tersentuh(tak_tersentuh)
 
     butir += _butir_jaringan(jaringan_gangguan if jaringan_gangguan is not None
                              else jaringan.baca_sejak(awal))
@@ -100,17 +197,17 @@ def _butir_jaringan(gangguan: list[dict]) -> list[str]:
     for g in gangguan:
         if g.get("hasil") == "menyerah":
             hasil.append(_butir(
-                f"Koneksi ke {g.get('nama')} putus dan tidak pulih dalam {g.get('lama_s')} detik "
-                f"({g.get('waktu')}).",
-                "periksa internet/wifi, lalu cek apakah langkah yang berjalan saat itu gagal "
-                "(lihat butir lain) dan jalankan ulang bila perlu."))
+                f"Internet ke {g.get('nama')} putus jam {_jam(g.get('waktu'))} dan tidak pulih "
+                f"(menunggu {round(float(g.get('lama_s') or 0))} detik).", None,
+                "cek internet/wifi, lalu pastikan langkah saat itu tidak gagal (lihat butir lain); "
+                "jalankan ulang bila perlu."))
         elif g.get("hasil") == "tidak-pasti":
             hasil.append(_butir(
-                f"Koneksi ke {g.get('nama')} putus tepat saat mengirim data ({g.get('waktu')}); hasilnya "
-                "tidak pasti dan tidak diulang otomatis.",
+                f"Internet ke {g.get('nama')} putus jam {_jam(g.get('waktu'))} saat mengirim data; "
+                "hasilnya tidak pasti.", None,
                 "cek di Jubelio apakah picklist/perubahan itu sudah terbentuk sebelum menjalankan ulang "
-                "(agar tidak ganda)."))
-    return _potong(hasil)
+                "(supaya tidak ganda)."))
+    return hasil[:MAKS_PER_JENIS]
 
 
 def _butir_wajib_cek(wajib: dict | None) -> list[str]:
@@ -119,12 +216,11 @@ def _butir_wajib_cek(wajib: dict | None) -> list[str]:
         return []
     if wajib.get("level") == "aman":
         return []
-    angka = [f"{k.get('label')} ({k.get('tanggal')}): {'?' if k.get('angka') is None else k.get('angka')}"
-             for k in wajib.get("kartu", [])]
-    rincian = "; ".join(angka)
-    teks = f"WAJIB CEK: {wajib.get('pesan')}" + (f" [{rincian}]" if rincian else "")
-    return [_butir(teks, "buka Jubelio, periksa dan proses pesanan yang belum diproses "
-                         "(detail lengkap ada di pop up WAJIB CEK).")]
+    rincian = [f"{str(k.get('label') or '').capitalize()} ({k.get('tanggal')}): "
+               f"{'?' if k.get('angka') is None else k.get('angka')} pesanan"
+               for k in wajib.get("kartu", [])]
+    return [_butir(f"WAJIB CEK: {wajib.get('pesan')}", rincian,
+                   "buka Jubelio, periksa dan proses pesanan yang belum diproses.")]
 
 
 def butir_gdrive(hasil: dict | None, sesi: str) -> list[str]:
@@ -133,11 +229,12 @@ def butir_gdrive(hasil: dict | None, sesi: str) -> list[str]:
     if not hasil:
         return []
     if hasil.get("status") == "gagal":
-        return [_butir(f"Zip sesi TIDAK terunggah ke Google Drive: {hasil.get('pesan')}",
-                       "perbaiki penyebabnya (pastikan Drive for Desktop terpasang, login, dan berjalan), "
-                       f"lalu jalankan: .venv\\Scripts\\python src\\unggah_gdrive.py --sesi {sesi}")]
-    return [_butir(f"Google Drive: {p}", "buka Drive for Desktop, pastikan login & tidak ada pesan error; "
-                   "zip akan tersinkron sendiri setelah aplikasi berjalan.")
+        return [_butir("Zip sesi TIDAK terunggah ke Google Drive.", f"Penyebab: {_pendek(hasil.get('pesan'), 100)}",
+                       "pastikan Google Drive for Desktop terpasang, login, dan menyala, lalu minta tim IT "
+                       f"mengunggah ulang sesi {sesi}.")]
+    return [_butir(f"Google Drive: {_pendek(p, 100)}", None,
+                   "buka Google Drive for Desktop, pastikan login & tidak ada error; zip tersinkron sendiri "
+                   "setelah aplikasi menyala.")
             for p in hasil.get("peringatan") or []]
 
 

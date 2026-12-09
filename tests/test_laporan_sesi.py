@@ -69,11 +69,11 @@ def uji_ada_masalah_daftar_bernomor_dengan_langkah_yang_harus_dilakukan():
     nomor = [b for b in baris if b[:2] in {f"{i}." for i in range(1, 10)}]
     assert len(nomor) == 8, (len(nomor), teks)          # gagal langkah, 4 peringatan, 2 jaringan, 1 WAJIB CEK
     assert "Proses berjalan lancar" not in teks
-    for kata in ("URGENT LAZADA", "PICK-0001", "PICK-0002", "SO1, SO2", "TP-1", "tidak pulih dalam 120.0",
-                 "tidak pasti", "WAJIB CEK", "Yang perlu dilakukan"):
-        assert kata in teks, kata
+    for kata in ("URGENT LAZADA", "PICK-0001", "PICK-0002", "- SO1", "- SO2", "TP-1", "tidak pulih",
+                 "tidak pasti", "WAJIB CEK", "Tindakan:"):
+        assert kata in " ".join(teks.split()), kata
     assert "pulih dalam 4" not in teks      # gangguan yang pulih sendiri tidak perlu tindakan
-    print("  ada masalah -> 'PERLU TINDAKAN:' + 8 butir bernomor, tiap butir ada 'Yang perlu dilakukan'")
+    print("  ada masalah -> 'PERLU TINDAKAN:' + 8 butir bernomor, tiap butir ada 'Tindakan:'")
 
 
 def uji_wajib_cek_aman_dan_gangguan_pulih_tidak_membuat_butir():
@@ -86,10 +86,11 @@ def uji_wajib_cek_aman_dan_gangguan_pulih_tidak_membuat_butir():
 
 
 def uji_butir_berlebih_dipotong():
-    sumber = _sumber(tanpa_resi=[f"pesanan SO{i}" for i in range(40)])
+    sumber = _sumber(tanpa_resi=[f"1 pesanan picklist PICK-{i} (SKU A) belum dapat resi: SO{i}. Kemungkinan cancel" for i in range(40)])
     with tempfile.TemporaryDirectory() as tmp:
         teks = _tulis(tmp, sumber=sumber).read_text("utf-8")
-    assert "dan 25 lainnya" in teks and "SO14" in teks and "SO15" not in teks, teks
+    rata = " ".join(teks.split())
+    assert "40 pesanan belum dapat resi" in rata and "dan 30 lainnya" in rata and "- SO9" in rata and "- SO10" not in rata, teks
     print("  >15 butir sejenis -> diringkas '... dan N lainnya'")
 
 
@@ -207,7 +208,7 @@ def uji_rekap_waktu_unggah_gagal_menulis_ulang_laporan_dengan_butir_gdrive():
     assert panggilan == ["2026-12-03/4"], panggilan
     assert salin == ["2026-12-03/4"], "laporan yang ditulis ulang harus disalin lagi ke Drive"
     assert teks.startswith("PERLU TINDAKAN:\n1. Zip sesi TIDAK terunggah ke Google Drive"), teks
-    assert "unggah_gdrive.py --sesi 2026-12-03/4" in teks, teks
+    assert "mengunggah ulang sesi 2026-12-03/4" in " ".join(teks.split()), teks
     print("  upload Drive gagal -> laporan ditulis ulang dengan butir + perintah unggah ulang")
 
 
@@ -234,7 +235,7 @@ def uji_butir_gdrive_gagal_peringatan_dan_ok():
     assert ls.butir_gdrive({"status": "nonaktif", "peringatan": []}, "x/1") == []
     assert ls.butir_gdrive(None, "x/1") == []
     w = ls.butir_gdrive({"status": "ok", "peringatan": ["Drive for Desktop tidak berjalan"]}, "x/1")
-    assert len(w) == 1 and "Drive for Desktop tidak berjalan" in w[0] and "Yang perlu dilakukan" in w[0]
+    assert len(w) == 1 and "Drive for Desktop tidak berjalan" in w[0] and "Tindakan:" in w[0]
     print("  butir_gdrive: ok/nonaktif = kosong; peringatan & gagal = butir tindakan")
 
 
