@@ -46,7 +46,7 @@ from pypdf import PdfReader, PdfWriter
 import kurasi_satuan
 import nama_sesi as pola_sesi
 import proses_label
-from sku_spesial import KURIR_DIIZINKAN, MIN_RESI, sku_dikecualikan_spesial
+from sku_spesial import KURIR_DIIZINKAN, MIN_RESI, kunci_rak, sku_dikecualikan_spesial
 
 ROOT = Path(__file__).resolve().parent.parent
 FOLDER_LABEL = ROOT / "label-pengiriman"
@@ -353,9 +353,9 @@ def rak_dominan(baris: list[dict]) -> str:
 
 
 def urutan_spesial(layak: dict[str, list[dict]]) -> list[tuple[str, list[dict]]]:
-    """SKU spesial urut cetak: kelompok rak dulu (BLOKA, BLOKB, BLOKC, BLOKD, LAINNYA), lalu SKU -
+    """SKU spesial urut cetak: kelompok rak dulu (BLOKA1, BLOKA2, ..., BLOKD1, LAINNYA), lalu SKU -
     seperti spesial biasa yang mengikuti urutan fisik rak, bukan abjad SKU saja."""
-    return sorted(layak.items(), key=lambda kv: (rak_dominan(kv[1]), kv[0]))
+    return sorted(layak.items(), key=lambda kv: (kunci_rak(rak_dominan(kv[1])), kv[0]))
 
 
 def nama_sesi(pdfs: list[Path]) -> str:
@@ -655,7 +655,7 @@ def pilah(k, folder_tanggal: Path, min_resi: int = MIN_RESI, buat_pdf: bool = Tr
             folder = kurasi_satuan.folder_hasil(folder_tanggal, NAMA_FOLDER_SISA, label_sesi, kurir)
             folder.mkdir(parents=True, exist_ok=True)
             hasil["folder_sisa"].append(folder)
-            for kelompok, baris in sorted(per_kelompok.items()):
+            for kelompok, baris in sorted(per_kelompok.items(), key=lambda kv: kunci_rak(kv[0])):
                 hasil["file"].append(tulis_pdf(folder, kelompok, baris, f"{NAMA_FOLDER_SISA}_{kurir}"))
     for f in folder_lama:   # folder yang kini kosong (tidak ada yang ditulis) dibuang
         if f.is_dir() and not any(f.iterdir()):

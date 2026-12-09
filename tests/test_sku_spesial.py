@@ -125,6 +125,14 @@ def uji_blok_rak_dari_format_baru():
     print("  blok_rak: huruf pertama (diikuti angka) = blok A-D; format lama/kosong -> None")
 
 
+def uji_sub_blok_rak_dan_label():
+    assert [ss.sub_blok_rak(r) for r in ("A1-12-4 /1&2", "a2-1-1", "C10-1-1", "2A-B1-1", "E1-1", None)] == \
+        ["A1", "A2", "C10", None, None, None]
+    assert [ss.label_sub_blok(s) for s in ({"A1"}, {"A1", "A2"}, {"A1", "B2"})] == ["A1", "A", "AB"]
+    assert [ss.blok_induk(x) for x in ("A10", "A", "AB", "LAINNYA")] == ["A", "A", "AB", "LAINNYA"]
+    print("  sub_blok_rak: huruf + angka pertama; beberapa sub-blok satu blok -> blok; lintas blok -> gabungan")
+
+
 def uji_blok_per_pesanan_satu_blok_atau_diabaikan():
     df = _df([
         ("A", "PTAA-47", 1, "SPX Hemat", "A1-4-2 /1"),
@@ -135,7 +143,8 @@ def uji_blok_per_pesanan_satu_blok_atau_diabaikan():
         ("D", "Z", 1, "SPX Hemat", "4C-X-1"),            # bukan format blok
         ("E", "W", 1, "SPX Hemat", None),
     ])
-    assert ss.blok_per_pesanan(df) == {"A": "A", "B": "B", "C": "AB", "D": "LAINNYA"}, ss.blok_per_pesanan(df)
+    # A: A1 + A2 -> blok "A"; B: satu sub-blok -> "B2"
+    assert ss.blok_per_pesanan(df) == {"A": "A", "B": "B2", "C": "AB", "D": "LAINNYA"}, ss.blok_per_pesanan(df)
     print("  blok_per_pesanan: 1 blok terdeteksi; campur blok -> gabungan; tak dikenal -> LAINNYA; rak kosong -> tanpa jawaban")
 
 
@@ -168,7 +177,7 @@ def uji_blok_per_pesanan_abaikan_komponen_tl():
         ("F", "PTAA-22", 1, "SPX Hemat", "B2-6-3 /1"),
         ("G", "TL005", 1, "SPX Hemat", "C1-1-1 /1"),
     ])
-    assert ss.blok_per_pesanan(df) == {"F": "B", "G": "C"}, ss.blok_per_pesanan(df)
+    assert ss.blok_per_pesanan(df) == {"F": "B2", "G": "C1"}, ss.blok_per_pesanan(df)
     print("  blok_per_pesanan: komponen TL diabaikan kecuali sendirian")
 
 
@@ -177,7 +186,7 @@ def uji_blok_per_pesanan_fallback_sku_dasar_bundle_bd():
         ("H", "BD-MX-5054-2", 1, "SPX Hemat", None),                # bundle sendiri blm py rak
         ("I", "MX-5054-2", 2, "J&T Express Hemat", "D2-1-2 /1"),    # SKU dasar di pesanan lain
     ])
-    assert ss.blok_per_pesanan(df) == {"H": "D", "I": "D"}, ss.blok_per_pesanan(df)
+    assert ss.blok_per_pesanan(df) == {"H": "D2", "I": "D2"}, ss.blok_per_pesanan(df)
     print("  blok_per_pesanan: bundle \"BD-\" tanpa rak -> blok rak dominan SKU dasarnya")
 
 

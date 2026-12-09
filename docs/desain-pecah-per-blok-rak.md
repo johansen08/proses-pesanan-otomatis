@@ -16,7 +16,11 @@ Satu-satunya sumber aturan: `BLOK_RAK` + `blok_rak()` di `src/sku_spesial.py`.
 - Semua picklist lintas SKU (1 qty & kombinasi reguler, urgent GTL-SiCepat, Shopee Pagi, J&T Resi
   Siang termasuk satuannya, SPX Standard) dipecah `BLOKA`, `BLOKB`, `BLOKC`, `BLOKD`, lalu
   `LAINNYA`; urutan itu = urutan pembuatan picklist. Blok kosong dilewati.
-- Label: mis. `JNT-1QTY-REGULER-BLOKA`, `KOMBINASI-REGULER-BLOKC`, `SHOPEE-PAGI-BLOKB`.
+- Label: mis. `JNT-1QTY-REGULER-BLOKA1`, `KOMBINASI-REGULER-BLOKC`, `SHOPEE-PAGI-BLOKB`.
+- **Satuan dipecah per sub-blok** (1 Qty Reguler harian & event, satuan J&T Resi Siang): sub-blok = huruf +
+  angka pertama (`A1-12-4` -> `A1`), label `BLOKA1`, `BLOKA2`, `BLOKB1`, ... urut angka, hanya yang berisi
+  (rak baru otomatis ikut). Bundle yang barangnya di beberapa sub-blok satu blok -> `BLOKA`; lintas blok ->
+  `LAINNYA`. Alur lain tetap per blok. Sakelar: `sku_spesial.PECAH_SATUAN_PER_SUB_BLOK` (`False` = per blok).
 - **Bagian Kombinasi reguler** (J&T/SPX, harian & event): pesanan yang barangnya tersebar di >1 blok dapat
   picklist per gabungan blok, sesudah `BLOKD`: `BLOKAB`, `BLOKAC`, `BLOKAD`, `BLOKBC`, `BLOKBD`, `BLOKCD`,
   `BLOKABC`, `BLOKABD`, `BLOKACD`, `BLOKBCD`, `BLOKABCD` (`GABUNGAN_BLOK`). Gabungan kosong tidak dibuat.

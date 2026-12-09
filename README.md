@@ -343,7 +343,8 @@ di Jubelio, `channel_id=131076`) dan **Shopee** (`channel_id=64`) dengan kurir *
 yang **bukan** bagian SKU spesial hari itu digabung jadi picklist, dipecah 2 bagian:
 
 - **1 Qty Reguler**: 1 SKU, qty 1 (resi tunggal yang SKU-nya tidak mencapai syarat spesial) -
-  dipecah LAGI jadi beberapa picklist per **blok** rak gudang.
+  dipecah LAGI jadi beberapa picklist per **sub-blok** rak gudang (`BLOKA1`, `BLOKA2`, `BLOKB1`, ...;
+  sub-blok = huruf + angka pertama nomor rak; berlaku juga untuk satuan J&T Resi Siang).
 - **Kombinasi Reguler**: sisanya — pesanan qty > 1 (multi-baris/multi-SKU atau 1 SKU qty > 1),
   juga dipecah per blok, dan pesanan yang barangnya di >1 blok per **gabungan blok**.
 
@@ -382,10 +383,10 @@ bat\jalankan.bat --reguler --bagian kombinasi --kurir spx --jalankan  # kombinas
 Di semua TIPE `bat\proses-harian.bat`, langkah "J&T 1 qty reguler"/"J&T Kombinasi"/"SPX 1 qty
 reguler"/"SPX Kombinasi" = perintah di atas. `bat\proses-harian-uji.bat` = versi mode uji (tanpa
 `--jalankan`) yang sama. Kolom SKU di riwayat untuk bagian 1 Qty Reguler per kurir & blok rak
-(`J&T-1QTY-REGULER-BLOKA`, `SPX-1QTY-REGULER-BLOKB`, ... `-LAINNYA`), bagian Kombinasi Reguler per kurir
+(`J&T-1QTY-REGULER-BLOKA1`, `SPX-1QTY-REGULER-BLOKB3`, ... `-LAINNYA`), bagian Kombinasi Reguler per kurir
 & blok rak (`J&T-KOMBINASI-REGULER-BLOKA`, `SPX-KOMBINASI-REGULER-LAINNYA`, ...). Nama file PDF
 tidak boleh memuat simbol `&` (dibuang otomatis), jadi khusus nama file J&T dituliskan `JNT`, mis.
-`label-pengiriman/<tanggal>/<sesi>/JNT_SATUAN/PICK-000155301_JNT-1QTY-REGULER-BLOKA_...pdf`.
+`label-pengiriman/<tanggal>/<sesi>/JNT_SATUAN/PICK-000155301_JNT-1QTY-REGULER-BLOKA1_...pdf`.
 
 Label PDF bagian "1 Qty Reguler" disimpan di subfolder `JNT_SATUAN`/`SPX_SATUAN` folder sesi,
 bagian "Kombinasi Reguler" di `JNT_KOMBINASI`/`SPX_KOMBINASI` (lihat `SUBFOLDER_SATUAN`/

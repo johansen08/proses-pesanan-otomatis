@@ -172,17 +172,41 @@ BLOK_RAK = ["A", "B", "C", "D"]
 # Gabungan blok ("AB" .. "ABCD") untuk pesanan yang barangnya tersebar di >1 blok - hanya jadi picklist
 # tersendiri di bagian Kombinasi reguler; alur lain memasukkannya ke LABEL_RAK_LAINNYA.
 GABUNGAN_BLOK = ["".join(c) for n in range(2, len(BLOK_RAK) + 1) for c in combinations(BLOK_RAK, n)]
-POLA_BLOK = re.compile(r"^\s*([A-Z])\d", re.IGNORECASE)
+POLA_BLOK = re.compile(r"^\s*([A-Z])(\d+)", re.IGNORECASE)
+# Picklist SATUAN (1 Qty Reguler & satuan J&T Resi Siang) dipecah lebih rinci per sub-blok (A1, A2, ...);
+# False = kembali per blok. Alur lain selalu per blok. Lihat docs/desain-pecah-per-blok-rak.md.
+PECAH_SATUAN_PER_SUB_BLOK = True
 LABEL_RAK_LAINNYA = "LAINNYA"       # rak kosong/tak dikenal (dan campur blok di luar Kombinasi)
+
+
+def sub_blok_rak(rak) -> str | None:
+    """Sub-blok (huruf blok + angka pertama, "A1-12-4 /1" -> "A1") dari satu nomor rak; None kalau kosong
+    atau bukan format blok."""
+    if rak is None or pd.isna(rak):
+        return None
+    m = POLA_BLOK.match(str(rak))
+    if not m or m.group(1).upper() not in BLOK_RAK:
+        return None
+    return f"{m.group(1).upper()}{int(m.group(2))}"
+
+
+def blok_induk(label: str) -> str:
+    """"A1" -> "A"; label tanpa angka ("A", "AB", LABEL_RAK_LAINNYA) apa adanya."""
+    return label.rstrip("0123456789")
 
 
 def blok_rak(rak) -> str | None:
     """Blok (huruf di BLOK_RAK) dari satu nomor rak; None kalau kosong atau bukan format blok."""
-    if rak is None or pd.isna(rak):
-        return None
-    m = POLA_BLOK.match(str(rak))
-    blok = m.group(1).upper() if m else None
-    return blok if blok in BLOK_RAK else None
+    sub = sub_blok_rak(rak)
+    return blok_induk(sub) if sub else None
+
+
+def label_sub_blok(sub_blok: set[str]) -> str:
+    """Label PALING RINCI untuk barang-barang di `sub_blok`: satu sub-blok "A1"; beberapa sub-blok satu
+    blok "A"; lintas blok "AB"."""
+    if len(sub_blok) == 1:
+        return next(iter(sub_blok))
+    return "".join(sorted({blok_induk(s) for s in sub_blok}))
 
 
 def kunci_rak(rak) -> list:
@@ -203,8 +227,8 @@ def sku_tanpa_rak(df: pd.DataFrame) -> list[str]:
 
 
 def blok_per_pesanan(df: pd.DataFrame, rak_bundle: dict[str, list] | None = None) -> dict[str, str]:
-    """"No pesanan" -> blok (lihat blok_rak()), gabungan blok (GABUNGAN_BLOK) atau LABEL_RAK_LAINNYA, dari
-    SEMUA barang pesanan itu.
+    """"No pesanan" -> sub-blok "A1" (lihat sub_blok_rak()), blok "A" (barangnya di beberapa sub-blok satu
+    blok), gabungan blok (GABUNGAN_BLOK) atau LABEL_RAK_LAINNYA, dari SEMUA barang pesanan itu.
     Dipakai proses_label.pisah_per_blok(): blok = cadangan kalau API live tidak mencocokkan pesanan (SKU
     bundling selalu location_id -1/virtual di sana); gabungan blok / LABEL_RAK_LAINNYA = terbukti campur
     blok / rak di luar A-D, mengalahkan API live. Campur blok tapi masih ada barang tanpa rak =
@@ -235,14 +259,14 @@ def blok_per_pesanan(df: pd.DataFrame, rak_bundle: dict[str, list] | None = None
                     belum_tahu = True
                     continue
                 for segmen in str(r).split(" - "):      # satu sel bisa gabungan multi-rak
-                    if b := blok_rak(segmen):
+                    if b := sub_blok_rak(segmen):
                         blok.add(b)
                     else:
                         di_luar = True
-        if di_luar or (len(blok) > 1 and belum_tahu):
+        if di_luar or (len({blok_induk(b) for b in blok}) > 1 and belum_tahu):
             hasil[str(no)] = LABEL_RAK_LAINNYA
         elif blok and not belum_tahu:
-            hasil[str(no)] = "".join(sorted(blok))
+            hasil[str(no)] = label_sub_blok(blok)
     return hasil
 
 
