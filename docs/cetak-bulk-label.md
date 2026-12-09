@@ -27,8 +27,8 @@ perlu buka file PDF satu-satu secara manual. Ada 23 jenis; 4 jenis harian punya 
 | `spesial-jnt` / `spesial-spx` | menu: PER KURIR | `JNT_SPESIAL` / `SPX_SPESIAL` saja | `--label --kurir jnt/spx` |
 | `satuan-jnt` / `satuan-spx` | menu: PER KURIR | `JNT_SATUAN` / `SPX_SATUAN` saja | `--reguler --bagian 1qty --kurir jnt/spx` |
 | `kombinasi-jnt` / `kombinasi-spx` | menu: PER KURIR | `JNT_KOMBINASI` / `SPX_KOMBINASI` saja | `--reguler --bagian kombinasi --kurir jnt/spx` |
-| `spx-pagi` | menu: HARIAN | `SPX_PAGI` (Shopee Pagi, `SHOPEE-PAGI-LANTAI*`) — sesi lama (sebelum 2026-10-07) masih di root folder sesi, tidak ikut | `--shopee-pagi` |
-| `jnt-siang` | menu: HARIAN | `JNT_SIANG` (`JNT-SIANG-LANTAI*`) — sesi lama tidak ikut | `--jnt-siang` |
+| `spx-pagi` | menu: HARIAN | `SPX_PAGI` (Shopee Pagi, `SHOPEE-PAGI-BLOK*`) — sesi lama (sebelum 2026-10-07) masih di root folder sesi, tidak ikut | `--shopee-pagi` |
+| `jnt-siang` | menu: HARIAN | `JNT_SIANG` (`JNT-SIANG-BLOK*`) — sesi lama tidak ikut | `--jnt-siang` |
 | `lazada` | menu: SATU JENIS (& UI desktop: "Urgent Lazada · skala 68%") | `URGENT` — hanya file `PICK-..._LAZADA_...`, dicetak **skala 68%** | `--urgent` (Alur 2, Lazada) |
 | `kombinasi` | `bat\cetak-label-kombinasi.bat` | `KOMBINASI`, `JNT_KOMBINASI`, `SPX_KOMBINASI` — semua PDF | `--reguler --bagian kombinasi` (Alur 3); J&T dulu, lalu SPX |
 
@@ -42,20 +42,20 @@ perlu buka file PDF satu-satu secara manual. Ada 23 jenis; 4 jenis harian punya 
 | `spesial-jnt-ndd` / `satuan-jnt-ndd` / `kombinasi-jnt-ndd` | menu: EVENT | `JNTNDD_SPESIAL` / `JNTNDD_SATUAN` / `JNTNDD_KOMBINASI` | `--event --kurir jnt-ndd` (J&T NEXT-DAY DELIVERY) |
 | `spesial-spx-hemat` / `satuan-spx-hemat` / `kombinasi-spx-hemat` | menu: EVENT | `SPXHEMAT_SPESIAL` / `SPXHEMAT_SATUAN` / `SPXHEMAT_KOMBINASI` | `--event --kurir spx-hemat` |
 | `spesial-spx-hemat-pagi` / `satuan-spx-hemat-pagi` / `kombinasi-spx-hemat-pagi` | menu: EVENT | `SPXHEMATPAGI_SPESIAL` / `SPXHEMATPAGI_SATUAN` / `SPXHEMATPAGI_KOMBINASI` | `--event --kurir spx-hemat-pagi` (Shopee Pagi, s.d. 12:00) |
-| `spx-standard` | menu: EVENT | `SPX_STANDARD` (`SPX-STANDARD-LANTAI*`) — semua PDF | `--spx-standard` |
-| `spx-pagi` (sudah ada) | menu: EVENT | `SPX_PAGI` — di mode event juga berisi `SHOPEE-PAGI-SPX-STANDARD-LANTAI*` | `--spx-standard --pagi` |
+| `spx-standard` | menu: EVENT | `SPX_STANDARD` (`SPX-STANDARD-BLOK*`) — semua PDF | `--spx-standard` |
+| `spx-pagi` (sudah ada) | menu: EVENT | `SPX_PAGI` — di mode event juga berisi `SHOPEE-PAGI-SPX-STANDARD-BLOK*` | `--spx-standard --pagi` |
 
 `tests/test_print_spesial.py` menjaga agar setiap jenis & paket terjangkau dari menu, daftar `.bat`
 cetak tidak menumpuk lagi (hanya menu + 4 pintasan harian), dan agar nama folder yang ditulis
 `proses_label.py` selalu sama dengan yang dicari `print_spesial.py`.
 
-Untuk jenis `satuan`/`kombinasi`, nama file labelnya variatif (mis. `1QTY-REGULER-2A`,
-`KOMBINASI-REGULER-LANTAI2`) dan TIDAK punya tag unik seperti `_SPESIAL_` — karena
+Untuk jenis `satuan`/`kombinasi`, nama file labelnya variatif (mis. `1QTY-REGULER-BLOKA`,
+`KOMBINASI-REGULER-BLOKB`) dan TIDAK punya tag unik seperti `_SPESIAL_` — karena
 subfolder-nya sendiri sudah eksklusif per jenis (dibuat `proses_label.py` khusus alur itu),
 **semua PDF** di subfolder itu ikut dicetak, tanpa filter nama tambahan.
 
 Jenis `gtl-sicepat` (dulu `urgent`) memakai subfolder `URGENT` yang dipakai bersama label
-**Lazada** & JNE-LEX, jadi ada saringan nama: hanya `PICK-..._GTL-SICEPAT-...` (LANTAI1/2/3/LAINNYA)
+**Lazada** & JNE-LEX, jadi ada saringan nama: hanya `PICK-..._GTL-SICEPAT-...` (BLOKA/B/C/D/LAINNYA)
 yang dicetak. Pengecekan "nomor PICK terlompat" tetap dihitung dari SEMUA PDF di `URGENT`
 (termasuk Lazada), supaya picklist Lazada di antara nomor GTL-SiCepat tidak salah dianggap hilang.
 

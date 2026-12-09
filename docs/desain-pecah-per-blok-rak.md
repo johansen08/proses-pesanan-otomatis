@@ -1,0 +1,35 @@
+# Desain: Pecah picklist per blok rak (A, B, C, D)
+
+Berlaku sejak 2026-12-09, menggantikan pemecahan per grup rak (`2A/3A/1B/2B/3B`) dan per lantai
+(`1/2/3`) karena penomoran rak gudang sudah tidak memakai lantai.
+
+## Format nomor rak
+
+Dari data Jubelio 09-12-2026: `<Blok><n>-<n>-<n> /<n>`, mis. `A1-1-1 /1`, `A1-12-4 /1&2`,
+`C9-9-9/9`. **Huruf pertama (diikuti angka) = blok.** Pesanan multi-rak muncul sebagai gabungan
+dipisah `" - "`. Format lama (`2A-B1-1`) dan teks lain tidak dikenali sebagai blok.
+
+Satu-satunya sumber aturan: `BLOK_RAK` + `blok_rak()` di `src/sku_spesial.py`.
+
+## Aturan
+
+- Semua picklist lintas SKU (1 qty & kombinasi reguler, urgent GTL-SiCepat, Shopee Pagi, J&T Resi
+  Siang termasuk satuannya, SPX Standard) dipecah `BLOKA`, `BLOKB`, `BLOKC`, `BLOKD`, lalu
+  `LAINNYA`; urutan itu = urutan pembuatan picklist. Blok kosong dilewati.
+- Label: mis. `JNT-1QTY-REGULER-BLOKA`, `KOMBINASI-REGULER-BLOKC`, `SHOPEE-PAGI-BLOKB`.
+- `LAINNYA`: rak kosong/tak dikenal, atau item tersebar di lebih dari satu blok.
+- SKU spesial tidak dipecah; urutannya menurut nomor rak dengan angka dibandingkan sebagai angka
+  (`A1-2` sebelum `A1-10`, `kunci_rak()`).
+
+## Alur data
+
+1. `ambil_kombinasi_rak()` — paging `sales/v2/orders/zones-racks-combination` (`status=PAID`,
+   `combination_type=racks`).
+2. `kelompokkan_kombinasi_per_blok()` — kombinasi masuk blok kalau semua segmennya satu blok.
+3. `ambil_id_per_blok()` — `ready-to-process?combination[]=...` per blok (maks 40 nilai per
+   request), dibatasi channel/kurir skenarionya.
+4. `pisah_per_blok()` — partisi pesanan; SKU bundling (lokasi virtual di API) memakai fallback
+   `blok_bundle_live()` (rak master komponen) lalu `blok_per_pesanan()` (kolom Rak Excel), keduanya
+   mengabaikan komponen `TL`.
+
+Kalau data rak gagal diambil, semua pesanan masuk `LAINNYA`/fallback Excel; proses tetap jalan.

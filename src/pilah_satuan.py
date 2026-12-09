@@ -20,7 +20,7 @@ picklist/resi baru. Alurnya:
 Hasil di `<folder tanggal>/SPESIAL-SATUAN-<sesi>-<JNT|SPX>/` (mis. SPESIAL-SATUAN-1-2-3-JNT): PDF per SKU dan
 `detail-resi-spesial-satuan-<sesi>-<JNT|SPX>.xlsx` (format sama persis dengan detail-resi-spesial.xlsx: 1 sheet, 4 kolom).
 Halaman yang TIDAK terpilih jadi spesial masuk `<folder tanggal>/SISA-SATUAN-<sesi>-<JNT|SPX|LAIN>/`: PDF per kelompok rak
-asal (1QTY-REGULER-2A/3A/1B/2B/3B/LAINNYA, gabungan lintas sesi/picklist, urut nomor PICK).
+asal (1QTY-REGULER-BLOKA/B/C/D/LAINNYA, gabungan lintas sesi/picklist, urut nomor PICK).
 
 Pemakaian:
   python src/pilah_satuan.py --tanggal 2026-10-13 [--sesi 1-2-3]   (tanpa --sesi: semua sesi)
@@ -302,7 +302,7 @@ def kelompokkan(baris: list[dict], min_resi: int = MIN_RESI) -> tuple[dict[str, 
 
 def kelompok_sisa(baris: list[dict], layak: dict[str, list[dict]]) -> dict[str, list[dict]]:
     """Halaman yang TIDAK dipindah ke SPESIAL-SATUAN, dikelompokkan per kelompok rak asalnya
-    (token di nama file, mis. "1QTY-REGULER-2A"), urut nomor PICK lalu halaman. Resi dobel
+    (token di nama file, mis. "1QTY-REGULER-BLOKA"), urut nomor PICK lalu halaman. Resi dobel
     hanya diambil sekali."""
     dipakai = {b["resi"] or b["pesanan"] for bs in layak.values() for b in bs}
     per_kelompok: dict[str, list[dict]] = defaultdict(list)
@@ -316,8 +316,8 @@ def kelompok_sisa(baris: list[dict], layak: dict[str, list[dict]]) -> dict[str, 
 
 
 def nama_kelompok(pdf: Path) -> str:
-    """"PICK-000162177_1QTY-REGULER-2A_2026-...pdf" -> "1QTY-REGULER-2A". Satuan per kurir
-    ("PICK-..._JNT-1QTY-REGULER-2A_...", "SPXHEMAT-1QTY-...") dinormalkan tanpa awalan kurir supaya
+    """"PICK-000162177_1QTY-REGULER-BLOKA_2026-...pdf" -> "1QTY-REGULER-BLOKA". Satuan per kurir
+    ("PICK-..._JNT-1QTY-REGULER-BLOKA_...", "SPXHEMAT-1QTY-...") dinormalkan tanpa awalan kurir supaya
     satu kelompok rak dengan satuan gabungan."""
     bagian = pdf.stem.split("_")
     if len(bagian) < 2:
@@ -347,13 +347,13 @@ def _kode_kelompok(kelompok: str) -> str:
 
 
 def rak_dominan(baris: list[dict]) -> str:
-    """Kelompok rak (2A/3A/1B/2B/3B/LAINNYA) tempat paling banyak halaman SKU itu berasal."""
+    """Kelompok rak (BLOKA/B/C/D/LAINNYA) tempat paling banyak halaman SKU itu berasal."""
     hitung = Counter(_kode_kelompok(nama_kelompok(b["pdf"])) for b in baris)
     return sorted(hitung.items(), key=lambda kv: (-kv[1], kv[0]))[0][0]
 
 
 def urutan_spesial(layak: dict[str, list[dict]]) -> list[tuple[str, list[dict]]]:
-    """SKU spesial urut cetak: kelompok rak dulu (1B, 2A, 2B, 3A, 3B, LAINNYA = urutan lantai), lalu SKU -
+    """SKU spesial urut cetak: kelompok rak dulu (BLOKA, BLOKB, BLOKC, BLOKD, LAINNYA), lalu SKU -
     seperti spesial biasa yang mengikuti urutan fisik rak, bukan abjad SKU saja."""
     return sorted(layak.items(), key=lambda kv: (rak_dominan(kv[1]), kv[0]))
 
@@ -449,7 +449,7 @@ def _sidik(f: Path) -> str:
 
 
 def nomor_terlompat_satuan(pdfs: list[Path]) -> list[int]:
-    """Nomor PICK yang terlompat DI ANTARA picklist satuan satu sesi (kelompok 2A, 3A, 1B, ... dibuat
+    """Nomor PICK yang terlompat DI ANTARA picklist satuan satu sesi (kelompok BLOKA, BLOKB, ... dibuat
     berurutan) dan tidak ada di folder sesi itu - tanda ada picklist satuan yang gagal/terhenti, jadi
     pesanannya tidak ikut terhitung. Hanya peringatan (hasil pilah tetap sah)."""
     per_sesi: dict[Path, list[int]] = defaultdict(list)

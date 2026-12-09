@@ -121,7 +121,7 @@ def _gagal_sekali(nama_fungsi: str, pesan: str):
 
 def _proses_pertama(e: Lingkungan, j: JubelioPalsu) -> dict:
     k = pl.Klien("TKN", sesi=j, tidur=lambda s: None)
-    hasil = pl.proses(k, {SKU: getattr(j, "resi", RESI)}, e.sesi, e.riwayat, {SKU: "1B-B2-2"})
+    hasil = pl.proses(k, {SKU: getattr(j, "resi", RESI)}, e.sesi, e.riwayat, {SKU: "A1-2-2 /1"})
     assert len(hasil) == 1 and hasil[0]["No Picklist"] == NO_PICKLIST, hasil
     return hasil[0]
 

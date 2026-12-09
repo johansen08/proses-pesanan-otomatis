@@ -270,8 +270,8 @@ input[type=search]{padding:9px 12px;border:1px solid var(--line);border-radius:1
 .tbl .num{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
 .tbl td.sku{font:600 13px Consolas,monospace}
 .rk{font-size:11.5px;font-weight:700;padding:1px 8px;border-radius:99px;background:var(--bg);color:var(--mut)}
-.rk.l1{background:#e3efff;color:#1d5fbf}.rk.l2{background:#e3f5e8;color:#17803d}.rk.l3{background:#fff0dc;color:#b45309}
-:root[data-theme=dark] .rk.l1{background:#1b2a47;color:#8fb6f5}:root[data-theme=dark] .rk.l2{background:#10291a;color:#4cc77a}:root[data-theme=dark] .rk.l3{background:#33260e;color:#f0a34a}
+.rk.l1{background:#e3efff;color:#1d5fbf}.rk.l2{background:#e3f5e8;color:#17803d}.rk.l3{background:#fff0dc;color:#b45309}.rk.l4{background:#f1e6fb;color:#7a37a8}
+:root[data-theme=dark] .rk.l1{background:#1b2a47;color:#8fb6f5}:root[data-theme=dark] .rk.l2{background:#10291a;color:#4cc77a}:root[data-theme=dark] .rk.l3{background:#33260e;color:#f0a34a}:root[data-theme=dark] .rk.l4{background:#2a1a3a;color:#c99af0}
 .dtl td{background:var(--bg);color:var(--mut);font-size:12.5px}
 .bar2{height:8px;border-radius:4px;background:var(--line);overflow:hidden;min-width:120px}.bar2 i{display:block;height:100%;background:var(--acc)}
 .kpi{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:14px}
@@ -406,16 +406,16 @@ const CFG={
  },
 };
 { // Event
- const PAGI=['Spesial SPX Standard Pagi ≤ 12.00','SPX Standard Pagi ≤ 12.00 (per lantai)','SPX Hemat Pagi Spesial','SPX Hemat Pagi 1 qty reguler','SPX Hemat Pagi Kombinasi'],SIANG=['Spesial J&T ≤ 15.00 (Resi Siang)','Satuan J&T ≤ 15.00 (Resi Siang)','J&T ≤ 15.00 (Resi Siang)'];
+ const PAGI=['Spesial SPX Standard Pagi ≤ 12.00','SPX Standard Pagi ≤ 12.00 (per blok)','SPX Hemat Pagi Spesial','SPX Hemat Pagi 1 qty reguler','SPX Hemat Pagi Kombinasi'],SIANG=['Spesial J&T ≤ 15.00 (Resi Siang)','Satuan J&T ≤ 15.00 (Resi Siang)','J&T ≤ 15.00 (Resi Siang)'];
  const grup=[['Persiapan',['Recheck stok','Sampel TikTok (nilai 0)']],['Urgent',['Urgent Lazada','Spesial GTL & SiCepat','Urgent GTL & SiCepat','Urgent JNE & LEX']],['Opsional · Batas waktu',SIANG],['Shopee Pagi ≤ 12.00 (folder terpisah)',PAGI],
-  ['J&T',['J&T Spesial','J&T 1 qty reguler','J&T Kombinasi']],['J&T NDD',['J&T NDD Spesial','J&T NDD 1 qty reguler','J&T NDD Kombinasi']],['SPX Hemat',['SPX Hemat Spesial','SPX Hemat 1 qty reguler','SPX Hemat Kombinasi']],['SPX Standard',['Spesial SPX Standard','SPX Standard (per lantai)']],['Penutup',Z]];
+  ['J&T',['J&T Spesial','J&T 1 qty reguler','J&T Kombinasi']],['J&T NDD',['J&T NDD Spesial','J&T NDD 1 qty reguler','J&T NDD Kombinasi']],['SPX Hemat',['SPX Hemat Spesial','SPX Hemat 1 qty reguler','SPX Hemat Kombinasi']],['SPX Standard',['Spesial SPX Standard','SPX Standard (per blok)']],['Penutup',Z]];
  const all=grup.flatMap(g=>g[1]),biasa=all.filter(x=>!SIANG.includes(x)&&!PAGI.includes(x));
  CFG.event={grup,
   preset:[{id:1,nama:'EVENT - TIPE 1',jam:'07.00–12.00 · 16.00–17.00',dari:7,sampai:12,steps:biasa},
    {id:2,nama:'EVENT - TIPE 2',jam:'Tepat 13.00 · + Shopee Pagi',dari:12.9,sampai:13.5,steps:all.filter(x=>!SIANG.includes(x))},
    {id:3,nama:'EVENT - TIPE 3',jam:'13.00–15.00',dari:13.5,sampai:15,steps:biasa},
    {id:4,nama:'EVENT - TIPE 4',jam:'Tepat 15.00 · + J&T Resi Siang',dari:15,sampai:16,steps:all.filter(x=>!PAGI.includes(x))},
-   {id:5,nama:'EVENT - MALAM',jam:'Urgent + J&T/SPX dipisah',dari:17,sampai:31,steps:all.filter(x=>['Urgent Lazada','Spesial GTL & SiCepat','Urgent GTL & SiCepat','Urgent JNE & LEX','J&T Spesial','J&T 1 qty reguler','J&T Kombinasi','J&T NDD Spesial','J&T NDD 1 qty reguler','J&T NDD Kombinasi','SPX Hemat Spesial','SPX Hemat 1 qty reguler','SPX Hemat Kombinasi','Spesial SPX Standard','SPX Standard (per lantai)'].includes(x))}],
+   {id:5,nama:'EVENT - MALAM',jam:'Urgent + J&T/SPX dipisah',dari:17,sampai:31,steps:all.filter(x=>['Urgent Lazada','Spesial GTL & SiCepat','Urgent GTL & SiCepat','Urgent JNE & LEX','J&T Spesial','J&T 1 qty reguler','J&T Kombinasi','J&T NDD Spesial','J&T NDD 1 qty reguler','J&T NDD Kombinasi','SPX Hemat Spesial','SPX Hemat 1 qty reguler','SPX Hemat Kombinasi','Spesial SPX Standard','SPX Standard (per blok)'].includes(x))}],
   konflik:s=>PAGI.some(x=>s.has(x))?'Shopee Pagi cukup 1× sehari (EVENT - TIPE 2).':''};
 }
 const jamDesimal=()=>{const d=new Date();return d.getHours()+d.getMinutes()/60};
@@ -657,11 +657,11 @@ async function tickAPI(){
 const JENIS={
  'Spesial J&T':['JNT_SPESIAL_TRC1','JNT_SPESIAL_TRC4','JNT_SPESIAL_GL-FNA-2'],
  'Spesial SPX':['SPX_SPESIAL_T01-PTAA-5','SPX_SPESIAL_C226-GTJ-1'],
- 'Satuan J&T':['JNT_1QTY-REGULER-2A','JNT_1QTY-REGULER-3A','JNT_1QTY-REGULER-1B'],
- 'Satuan SPX':['SPX_1QTY-REGULER-2A','SPX_1QTY-REGULER-3A','SPX_1QTY-REGULER-LAINNYA'],
- 'Kombinasi J&T':['JNT_KOMBINASI-REGULER-LANTAI1','JNT_KOMBINASI-REGULER-LANTAI2'],
- 'Kombinasi SPX':['SPX_KOMBINASI-REGULER-LANTAI1','SPX_KOMBINASI-REGULER-LAINNYA'],
- 'GTL-SiCepat':['URGENT-GTL-SICEPAT-LANTAI1','URGENT-GTL-SICEPAT-LANTAI2'],
+ 'Satuan J&T':['JNT_1QTY-REGULER-BLOKA','JNT_1QTY-REGULER-BLOKB','JNT_1QTY-REGULER-BLOKC'],
+ 'Satuan SPX':['SPX_1QTY-REGULER-BLOKA','SPX_1QTY-REGULER-BLOKB','SPX_1QTY-REGULER-LAINNYA'],
+ 'Kombinasi J&T':['JNT_KOMBINASI-REGULER-BLOKA','JNT_KOMBINASI-REGULER-BLOKB'],
+ 'Kombinasi SPX':['SPX_KOMBINASI-REGULER-BLOKA','SPX_KOMBINASI-REGULER-LAINNYA'],
+ 'GTL-SiCepat':['URGENT-GTL-SICEPAT-BLOKA','URGENT-GTL-SICEPAT-BLOKB'],
  'Urgent Lazada · skala 68%':['LAZADA']};
 const BLN=['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
 let HARI0=new Date(),API=false;
@@ -884,10 +884,10 @@ async function initCetak(){
    PILAH SATUAN - cari SKU yang bisa dikelompokkan jadi spesial dari label SATUAN yang sudah dibuat
    (prototype: data contoh; backend = src/pilah_satuan.py, READ-ONLY ke Jubelio)
    ========================================================= */
-const PSKU=[['TL001','1B'],['MX-5054-4','2A'],['T01-PTAA-5','2B'],['GL-FND-1','3A'],['GL-FNE-6','3B'],['ZU12','2A'],['MX-5040-2','1B'],['M1-BWAD-1','2A'],['T01-BSCR-1','2B'],['TRO1','3A'],['ZB6','3B'],['C226-GTJ-3','2A'],
-  ['BM-AKS28-11','1B'],['T01-PTAD-4','2B'],['ZQ-8','3A'],['MX1010-2','LAINNYA'],['ZL-5','2A'],['C225-UB11-2','1B'],['T01-PTAH-3','3B'],['GL-FNA-1','2B'],['M2-KCM19-4','3A'],['ZC7','1B'],['TPJ2','2A'],['MX-5015-34','3B']];
-const PLANTAI={'1B':'l1','2A':'l2','2B':'l2','3A':'l3','3B':'l3','LAINNYA':''};
-const PKEL=['2A','3A','1B','2B','3B','LAINNYA'];
+const PSKU=[['TL001','BLOKA'],['MX-5054-4','BLOKB'],['T01-PTAA-5','BLOKC'],['GL-FND-1','BLOKD'],['GL-FNE-6','BLOKA'],['ZU12','BLOKB'],['MX-5040-2','BLOKA'],['M1-BWAD-1','BLOKB'],['T01-BSCR-1','BLOKC'],['TRO1','BLOKD'],['ZB6','BLOKA'],['C226-GTJ-3','BLOKB'],
+  ['BM-AKS28-11','BLOKA'],['T01-PTAD-4','BLOKC'],['ZQ-8','BLOKD'],['MX1010-2','LAINNYA'],['ZL-5','BLOKB'],['C225-UB11-2','BLOKA'],['T01-PTAH-3','BLOKA'],['GL-FNA-1','BLOKC'],['M2-KCM19-4','BLOKD'],['ZC7','BLOKA'],['TPJ2','BLOKB'],['MX-5015-34','BLOKA']];
+const PWARNA={BLOKA:'l1',BLOKB:'l2',BLOKC:'l3',BLOKD:'l4',LAINNYA:''};
+const PKEL=['BLOKA','BLOKB','BLOKC','BLOKD','LAINNYA'];
 const PKUR={JNT:'J&amp;T',SPX:'SPX',LAIN:'Lain'};   // J&T dan SPX selalu dipilah terpisah (folder per kurir)
 const PDATA={},PAPI={},PLANJ={};   // PLANJ[tanggal] = label hasil pilah yang SISA-nya bisa dilanjutkan (mis. ["1-2"])
 function pilahHari(t){   // mode server: dari /api/pilah/sesi; tanpa server: sesi contoh deterministik
@@ -902,7 +902,7 @@ function pilahHari(t){   // mode server: dari /api/pilah/sesi; tanpa server: ses
   }
   return PDATA[t]=out;
 }
-const rakSku=k=>(PSKU.find(x=>x[0]===k)||[k,PKEL[(k.length*7+k.charCodeAt(k.length-1))%5]])[1];
+const rakSku=k=>(PSKU.find(x=>x[0]===k)||[k,PKEL[(k.length*7+k.charCodeAt(k.length-1))%4]])[1];
 const P={tgl:iso(HARI0),sesi:null,min:3,hasil:null,tab:'spesial',cari:'',buka:new Set(),dibuat:false,sibuk:false,mode:'',prog:null,err:'',nBuat:null,tanpaPdf:false,lanjut:''};
 const sk=s=>String(s.kode||s.no);   // kunci sesi: "10" atau "11P" (= 11-PEMULIHAN)
 const urutKode=(a,b)=>parseInt(a)-parseInt(b)||(a.endsWith('P')-b.endsWith('P'));
@@ -1004,8 +1004,8 @@ function gambarPilah(){
      <div class="bar" style="margin-bottom:10px"><div class="seg"><button data-tab="spesial" class="${P.tab==='spesial'?'on':''}">Spesial baru &middot; ${h.spesial.length}</button><button data-tab="sisa" class="${P.tab==='sisa'?'on':''}">Sisa satuan &middot; ${h.resiSisa}</button></div><div class="sp"></div>
       ${P.tab==='spesial'?'<input type="search" id="pCari" placeholder="Cari SKU…" value="'+esc(P.cari)+'" style="min-width:180px">':''}</div>
      <div class="card" style="padding:6px 8px">${P.tab==='spesial'?
-      `<div class="nol" style="padding:6px 10px 2px">Urut cetak: kurir, lalu rak (1B, 2A, 2B, 3A, 3B, lainnya), lalu SKU.</div><table class="tbl"><thead><tr><th>Kurir</th><th>SKU</th><th>Rak</th><th class="num">Resi</th><th>Asal sesi</th></tr></thead><tbody>${sp.map(x=>`
-        <tr class="dt" data-sku="${esc(x.kurir+'|'+x.sku)}"><td>${PKUR[x.kurir]||esc(x.kurir)}</td><td class="sku">${esc(x.sku)}</td><td><span class="rk ${PLANTAI[x.rak]||''}">${x.rak}</span></td><td class="num">${x.n}</td><td>${Object.entries(x.sesi).filter(e=>e[1]).map(([s,n])=>'S'+s+'&times;'+n).join(' &middot; ')}</td></tr>
+      `<div class="nol" style="padding:6px 10px 2px">Urut cetak: kurir, lalu blok rak (A, B, C, D, lainnya), lalu SKU.</div><table class="tbl"><thead><tr><th>Kurir</th><th>SKU</th><th>Rak</th><th class="num">Resi</th><th>Asal sesi</th></tr></thead><tbody>${sp.map(x=>`
+        <tr class="dt" data-sku="${esc(x.kurir+'|'+x.sku)}"><td>${PKUR[x.kurir]||esc(x.kurir)}</td><td class="sku">${esc(x.sku)}</td><td><span class="rk ${PWARNA[x.rak]||''}">${x.rak}</span></td><td class="num">${x.n}</td><td>${Object.entries(x.sesi).filter(e=>e[1]).map(([s,n])=>'S'+s+'&times;'+n).join(' &middot; ')}</td></tr>
         ${P.buka.has(x.kurir+'|'+x.sku)?`<tr class="dtl"><td colspan="5">Label dikumpulkan dalam satu PDF: <b>SPESIAL-SATUAN_${esc(x.kurir)}_${esc(x.rak)}_${esc(x.sku)}_${x.n}resi.pdf</b>. Nomor pesanan &amp; resi ada di Excel detail.</td></tr>`:''}`).join('')||'<tr><td colspan="5" class="kosong">Tidak ada SKU yang cocok</td></tr>'}</tbody></table>`:
       `<table class="tbl"><thead><tr><th>Kelompok rak</th>${kurs.map(k=>`<th class="num">${PKUR[k]}</th>`).join('')}<th></th></tr></thead><tbody>${kelH(h).map(r=>`<tr><td><b>${r}</b> <span style="color:var(--faint)">&middot; 1QTY-REGULER-${r}</span></td>${kurs.map(k=>`<td class="num">${nKur(h,k,r)}</td>`).join('')}<td><div class="bar2"><i style="width:${Math.round(totRak(r)/maks*100)}%"></i></div></td></tr>`).join('')}</tbody></table>
        <div class="nol" style="padding:8px 10px 6px">Urutan halaman tetap mengikuti nomor PICK. Label pesanan yang sudah spesial tidak ikut di sini.</div>`}</div>`;
@@ -1032,7 +1032,7 @@ function gambarPilah(){
       <div style="color:var(--mut)">${P.sesi.size?'Hasil ke folder label-pengiriman/'+P.tgl:'Pilih minimal satu sesi'}</div>
       <div style="margin-top:12px">
         ${kurSpesial(h).map(k=>`<div class="fold">${ic('folder')}<span><b>SPESIAL-SATUAN-${nm||'…'}-${k}</b><small>${P.tanpaPdf?'':'PDF per SKU (urut rak) + '}detail-resi-spesial-satuan-${nm||'…'}-${k}.xlsx</small></span></div>`).join('')}
-        ${P.tanpaPdf?'':kurSisa(h).map(k=>`<div class="fold">${ic('folder')}<span><b>SISA-SATUAN-${nm||'…'}-${k}</b><small>PDF per kelompok rak (2A, 3A, 1B, 2B, 3B)</small></span></div>`).join('')}
+        ${P.tanpaPdf?'':kurSisa(h).map(k=>`<div class="fold">${ic('folder')}<span><b>SISA-SATUAN-${nm||'…'}-${k}</b><small>PDF per blok rak (A, B, C, D)</small></span></div>`).join('')}
       </div>
       ${h&&h.sudahSpesial?`<div class="note" style="margin-top:6px">${h.sudahSpesial} label sudah jadi spesial di SPESIAL-SATUAN-${esc(P.lanjut)} &mdash; tidak ikut dihitung lagi.</div>`:''}
       ${h&&h.batal?`<div class="note" style="margin-top:6px">${h.batal} label dilewati &mdash; pesanannya sudah dibatalkan di Jubelio.</div>`:''}
@@ -1084,8 +1084,8 @@ function gambarPilah(){
    (prototype: data contoh; backend = main.py --pulihkan-sesi [--picklist ..] [--jalankan], belum disambung ke server)
    ========================================================= */
 const PLNAMA=[['JNT_SPESIAL','T01-PTAA-67'],['JNT_SPESIAL','TRC4'],['JNT_SPESIAL','GL-FNA-3'],['SPX_SPESIAL','BM-AKS28-7'],['SPX_SPESIAL','MX1010-1'],['SPX_SPESIAL','C223-ANT78-1'],
-  ['JNT_SATUAN','1QTY-REGULER-2A'],['JNT_SATUAN','1QTY-REGULER-3A'],['JNT_SATUAN','1QTY-REGULER-1B'],['SPX_SATUAN','1QTY-REGULER-2B'],['SPX_SATUAN','1QTY-REGULER-3B'],
-  ['JNT_KOMBINASI','KOMBINASI-REGULER-LANTAI1'],['JNT_KOMBINASI','KOMBINASI-REGULER-LANTAI2'],['SPX_KOMBINASI','KOMBINASI-REGULER-LANTAI3'],['SPX_KOMBINASI','KOMBINASI-REGULER-LAINNYA'],
+  ['JNT_SATUAN','1QTY-REGULER-BLOKA'],['JNT_SATUAN','1QTY-REGULER-BLOKB'],['JNT_SATUAN','1QTY-REGULER-BLOKC'],['SPX_SATUAN','1QTY-REGULER-BLOKA'],['SPX_SATUAN','1QTY-REGULER-BLOKB'],
+  ['JNT_KOMBINASI','KOMBINASI-REGULER-BLOKA'],['JNT_KOMBINASI','KOMBINASI-REGULER-BLOKB'],['SPX_KOMBINASI','KOMBINASI-REGULER-BLOKC'],['SPX_KOMBINASI','KOMBINASI-REGULER-LAINNYA'],
   ['JNT_SPESIAL','ZU7'],['JNT_SPESIAL','MX-5043-1'],['SPX_SPESIAL','T01-BSCT-3'],['SPX_SPESIAL','C222-AK394-13'],['SPX_SPESIAL','M2-KCM26-1'],['(sesi)','SAMPEL-TIKTOK']];
 const PLDATA={};
 const PLAPI={},PLNEXT={};

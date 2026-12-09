@@ -112,7 +112,7 @@ def uji_aturan_bisnis_harian():
         assert urut[-1] == alur.LANGKAH_IRESIS, judul
         pagi, siang = "SPX ≤ 12.00 (Resi Pagi)" in urut, "J&T ≤ 15.00 (Resi Siang)" in urut
         assert (pagi, siang) == (judul == "TIPE 2", judul == "TIPE 4"), judul
-        if pagi:   # spesial dulu, tepat sebelum langkah per lantai
+        if pagi:   # spesial dulu, tepat sebelum langkah per blok
             assert urut.index("Spesial SPX ≤ 12.00 (Resi Pagi)") + 1 == urut.index("SPX ≤ 12.00 (Resi Pagi)"), judul
             assert alur.susun_argumen(judul, "Spesial SPX ≤ 12.00 (Resi Pagi)")[:2] == ["--shopee-pagi", "--spesial-saja"]
         else:
@@ -140,7 +140,7 @@ LANGKAH_MALAM_HARIAN = ["Urgent Lazada", "Spesial GTL & SiCepat", "Urgent GTL & 
 
 
 def uji_aturan_bisnis_event():
-    pagi_nama = {"Spesial SPX Standard Pagi ≤ 12.00", "SPX Standard Pagi ≤ 12.00 (per lantai)", "SPX Hemat Pagi Spesial",
+    pagi_nama = {"Spesial SPX Standard Pagi ≤ 12.00", "SPX Standard Pagi ≤ 12.00 (per blok)", "SPX Hemat Pagi Spesial",
                  "SPX Hemat Pagi 1 qty reguler", "SPX Hemat Pagi Kombinasi"}
     for judul in (j for j in alur.PRESET if j in alur.JUDUL_EVENT):
         urut = _urut(judul)
@@ -161,13 +161,13 @@ def uji_aturan_bisnis_event():
         assert len(pagi) == (5 if judul == "EVENT - TIPE 2" else 0), (judul, pagi)
         assert not any(alur.flag_non_wajib(judul, n) for n in urut), judul
         # SPX Standard: spesial SELALU diambil dulu, di SEMUA tipe event (pagi di TIPE 2, seharian di semuanya)
-        assert urut.index("Spesial SPX Standard") + 1 == urut.index("SPX Standard (per lantai)"), judul
+        assert urut.index("Spesial SPX Standard") + 1 == urut.index("SPX Standard (per blok)"), judul
         assert alur.FLAG_EVENT["Spesial SPX Standard"] == ["--spx-standard", "--spesial-saja"]
         if judul == "EVENT - TIPE 2":
-            assert urut.index("Spesial SPX Standard Pagi ≤ 12.00") + 1 ==                 urut.index("SPX Standard Pagi ≤ 12.00 (per lantai)"), judul
+            assert urut.index("Spesial SPX Standard Pagi ≤ 12.00") + 1 ==                 urut.index("SPX Standard Pagi ≤ 12.00 (per blok)"), judul
     urut = _urut("EVENT - TIPE 2")
     idx_pagi = [i for i, n in enumerate(urut) if n in pagi_nama]
-    harian = [i for i, n in enumerate(urut) if n in ("J&T Spesial", "SPX Hemat Spesial", "SPX Standard (per lantai)")]
+    harian = [i for i, n in enumerate(urut) if n in ("J&T Spesial", "SPX Hemat Spesial", "SPX Standard (per blok)")]
     assert idx_pagi == list(range(idx_pagi[0], idx_pagi[0] + 5)) and min(harian) > max(idx_pagi), \
         "Shopee Pagi harus selesai sebelum langkah seharian"
     print("  event: --event pada J&T/Hemat, Shopee Pagi hanya TIPE 2 & mendahului seharian, Resi Siang hanya "

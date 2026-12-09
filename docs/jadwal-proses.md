@@ -74,10 +74,10 @@ setelah itu malam/dini hari memakai `bat\proses-malam.bat` (Urgent + J&T & SPX).
 | Urgent GTL & SiCepat | `--urgent --channel gtl-sicepat --jalankan` |
 | Urgent JNE & LEX | `--urgent --channel jne-lex --jalankan` (kurir di luar J&T/SPX/GTL/SiCepat: 1 picklist gabungan lintas channel, tanpa jam tunda) |
 | Spesial SPX ≤ 12.00 (SKU >= 3 pesanan, folder `SPX-PAGI-SPESIAL`, hanya TIPE 2; sebelum langkah di bawah) | `--shopee-pagi --spesial-saja --jalankan` |
-| SPX ≤ 12.00 (SPX Resi Pagi, habiskan wajib keluar Shopee; per lantai) | `--shopee-pagi --jalankan` |
+| SPX ≤ 12.00 (SPX Resi Pagi, habiskan wajib keluar Shopee; per blok) | `--shopee-pagi --jalankan` |
 | Spesial J&T ≤ 15.00 (SKU >= 3 pesanan, folder `JNT-SIANG-SPESIAL`, TIPE 4; langkah 1 dari 3) | `--jnt-siang --spesial-saja --jalankan` |
-| Satuan J&T ≤ 15.00 (1 qty per grup rak, folder `JNTSIANG_SATUAN`, ikut pilah satuan; langkah 2 dari 3) | `--jnt-siang --satuan-saja --jalankan` |
-| J&T ≤ 15.00, channel TikTok Shop (J&T Resi Siang, sisanya per lantai; langkah 3 dari 3) | `--jnt-siang --jalankan` |
+| Satuan J&T ≤ 15.00 (1 qty per blok rak, folder `JNTSIANG_SATUAN`, ikut pilah satuan; langkah 2 dari 3) | `--jnt-siang --satuan-saja --jalankan` |
+| J&T ≤ 15.00, channel TikTok Shop (J&T Resi Siang, sisanya per blok; langkah 3 dari 3) | `--jnt-siang --jalankan` |
 | J&T spesial | `--label --kurir jnt --tanpa-reguler --jalankan` |
 | J&T 1 SKU 1 qty reguler | `--reguler --bagian 1qty --kurir jnt --jalankan` |
 | J&T kombinasi reguler | `--reguler --bagian kombinasi --kurir jnt --jalankan` |
@@ -112,7 +112,7 @@ bisa manual lewat `bat\jalankan.bat --recheck-stok ...`/`bat\jalankan.bat --samp
 2. SAMPEL TIKTOK (NILAI 0)
 3. URGENT LAZADA
 4. SPESIAL GTL & SICEPAT (SKU >= 3 PESANAN, FOLDER GTL_SICEPAT_SPESIAL)
-5. URGENT GTL & SICEPAT (PER LANTAI)
+5. URGENT GTL & SICEPAT (PER BLOK)
 6. URGENT JNE & LEX
 7. J&T SPESIAL
 8. J&T 1 QTY REGULER
@@ -134,10 +134,10 @@ bawah), bukan TIPE 1.
 2. SAMPEL TIKTOK (NILAI 0)
 3. URGENT LAZADA
 4. SPESIAL GTL & SICEPAT (SKU >= 3 PESANAN, FOLDER GTL_SICEPAT_SPESIAL)
-5. URGENT GTL & SICEPAT (PER LANTAI)
+5. URGENT GTL & SICEPAT (PER BLOK)
 6. URGENT JNE & LEX
 7. SPESIAL SPX ≤ 12.00 (SPX RESI PAGI; SKU >= 3 PESANAN, FOLDER SPX-PAGI-SPESIAL)
-8. SPX ≤ 12.00 (SPX RESI PAGI; SISANYA PER LANTAI)
+8. SPX ≤ 12.00 (SPX RESI PAGI; SISANYA PER BLOK)
 9. J&T SPESIAL
 10. J&T 1 QTY REGULER
 11. J&T KOMBINASI
@@ -158,7 +158,7 @@ jadwal.
 2. SAMPEL TIKTOK (NILAI 0)
 3. URGENT LAZADA
 4. SPESIAL GTL & SICEPAT (SKU >= 3 PESANAN, FOLDER GTL_SICEPAT_SPESIAL)
-5. URGENT GTL & SICEPAT (PER LANTAI)
+5. URGENT GTL & SICEPAT (PER BLOK)
 6. URGENT JNE & LEX
 7. J&T SPESIAL
 8. J&T 1 QTY REGULER
@@ -179,11 +179,11 @@ di bawah).
 2. SAMPEL TIKTOK (NILAI 0)
 3. URGENT LAZADA
 4. SPESIAL GTL & SICEPAT (SKU >= 3 PESANAN, FOLDER GTL_SICEPAT_SPESIAL)
-5. URGENT GTL & SICEPAT (PER LANTAI)
+5. URGENT GTL & SICEPAT (PER BLOK)
 6. URGENT JNE & LEX
 7. SPESIAL J&T ≤ 15.00 (J&T RESI SIANG; FOLDER JNT-SIANG-SPESIAL)
 8. SATUAN J&T ≤ 15.00 (J&T RESI SIANG; FOLDER JNTSIANG_SATUAN, IKUT PILAH SATUAN)
-9. J&T ≤ 15.00 (J&T RESI SIANG; SISANYA PER LANTAI)
+9. J&T ≤ 15.00 (J&T RESI SIANG; SISANYA PER BLOK)
 10. J&T SPESIAL
 11. J&T 1 QTY REGULER
 12. J&T KOMBINASI
@@ -364,7 +364,7 @@ memakai kunci "2", dibiarkan karena tes.)
 1. Di hari biasa, buka web Jubelio (Siap Proses) dan cek: jumlah filter kurir `spx hemat` +
    `spx standard` **sama dengan** `spx`. Kalau tidak sama, ada varian lain yang belum tertangani.
 2. Jalankan `bat\proses-event-uji.bat` pilihan 1-5 (mode uji, hanya baca). Cek log: SPX Standard
-   muncul hanya per lantai; SPX Hemat muncul sebagai spesial/satuan/kombinasi; tidak ada pesanan
+   muncul hanya per blok; SPX Hemat muncul sebagai spesial/satuan/kombinasi; tidak ada pesanan
    SPX kilat; jumlah per kelompok masuk akal terhadap angka di web Jubelio.
 3. Di hari event jalankan lagi `bat\proses-event-uji.bat` dulu, baru `bat\proses-event.bat`. Setelah
    langkah pertama selesai, cek folder `label-pengiriman/<tanggal>/<sesi>/` dan hasil cetaknya
