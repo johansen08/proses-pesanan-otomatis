@@ -52,9 +52,9 @@ def _siapkan(tmp: Path):
     # sesi 1: picklist 10 (X x2, Y x1, Z batal); sesi 2: picklist 20 (X x1, Y x1) -> X=3, Y=2
     (tmp / "1" / "SATUAN").mkdir(parents=True)
     (tmp / "2" / "SATUAN").mkdir(parents=True)
-    _pdf_label(tmp / "1" / "SATUAN" / "PICK-000000010_1QTY-REGULER-BLOKB_2026-10-13_081500.pdf",
+    _pdf_label(tmp / "1" / "SATUAN" / "PICK-000000010_1QTY-REGULER-BLOK-B_2026-10-13_081500.pdf",
                [("O1", "R1"), ("O2", "R2"), ("O3", "R3"), ("O4", "R4")])
-    _pdf_label(tmp / "2" / "SATUAN" / "PICK-000000020_1QTY-REGULER-BLOKB_2026-10-13_104000.pdf",
+    _pdf_label(tmp / "2" / "SATUAN" / "PICK-000000020_1QTY-REGULER-BLOK-B_2026-10-13_104000.pdf",
                [("O5", "R5"), ("O6", "R6")])
     return KlienPalsu({
         10: [("X", "O1", "R1", "FINISH_PICK"), ("X", "O2", "R2", "FINISH_PICK"),
@@ -68,27 +68,29 @@ def uji_semua_jenis_satuan_gabungan_dan_per_kurir_ikut():
         _siapkan(tmp)
         (tmp / "1" / "JNT_SATUAN").mkdir()
         (tmp / "1" / "SPXHEMAT_SATUAN").mkdir()
-        _pdf_label(tmp / "1" / "JNT_SATUAN" / "PICK-000000030_1QTY-REGULER-BLOKB_2026-10-13_082000.pdf", [("O7", "R7")])
-        _pdf_label(tmp / "1" / "SPXHEMAT_SATUAN" / "PICK-000000031_1QTY-REGULER-BLOKB_2026-10-13_082100.pdf", [("O8", "R8")])
+        _pdf_label(tmp / "1" / "JNT_SATUAN" / "PICK-000000030_1QTY-REGULER-BLOK-B_2026-10-13_082000.pdf", [("O7", "R7")])
+        _pdf_label(tmp / "1" / "SPXHEMAT_SATUAN" / "PICK-000000031_1QTY-REGULER-BLOK-B_2026-10-13_082100.pdf", [("O8", "R8")])
         assert [f.name[:14] for f in ps.cari_pdf_satuan(tmp)] == [
             "PICK-000000010", "PICK-000000020", "PICK-000000030", "PICK-000000031"]
         assert [f.name[:14] for f in ps.cari_pdf_satuan(tmp, ["1"])] == [
             "PICK-000000010", "PICK-000000030", "PICK-000000031"]
         # sesi yang HANYA punya satuan per kurir: boleh dipilah, jam berapa pun (tidak kena syarat jam)
         (tmp / "3" / "JNT_SATUAN").mkdir(parents=True)
-        _pdf_label(tmp / "3" / "JNT_SATUAN" / "PICK-000000040_JNT-1QTY-REGULER-BLOKB_2026-10-13_153000.pdf", [("O9", "R9")])
+        _pdf_label(tmp / "3" / "JNT_SATUAN" / "PICK-000000040_JNT-1QTY-REGULER-BLOK-B_2026-10-13_153000.pdf", [("O9", "R9")])
         assert ps.periksa_sesi(tmp / "3") == (True, None)
         assert ps.pdf_terpilih(tmp, ["1", "3"])[1] == ["1", "3"]
         assert ps.pdf_terpilih(tmp)[1] == ["1", "2", "3"]
         # sesi gabungan sore hari juga boleh (tidak ada batas jam)
         (tmp / "4" / "SATUAN").mkdir(parents=True)
-        _pdf_label(tmp / "4" / "SATUAN" / "PICK-000000050_1QTY-REGULER-BLOKB_2026-10-13_153000.pdf", [("O10", "R10")])
+        _pdf_label(tmp / "4" / "SATUAN" / "PICK-000000050_1QTY-REGULER-BLOK-B_2026-10-13_153000.pdf", [("O10", "R10")])
         assert ps.periksa_sesi(tmp / "4") == (True, None)
         assert ps.pdf_terpilih(tmp)[1] == ["1", "2", "3", "4"]
         # kelompok rak satuan per kurir dinormalkan ke kelompok yang sama dengan gabungan
-        assert ps.nama_kelompok(Path("PICK-000000040_JNT-1QTY-REGULER-BLOKB_2026-10-13_153000.pdf")) == "1QTY-REGULER-BLOKB"
+        assert ps.nama_kelompok(Path("PICK-000000040_JNT-1QTY-REGULER-BLOK-B_2026-10-13_153000.pdf")) == "1QTY-REGULER-BLOK-B"
         assert ps.nama_kelompok(Path("PICK-000000040_SPXHEMAT-1QTY-REGULER-LAINNYA_2026-10-13_153000.pdf")) == "1QTY-REGULER-LAINNYA"
-        assert ps.nama_kelompok(Path("PICK-000000010_1QTY-REGULER-BLOKD_2026-10-13_081500.pdf")) == "1QTY-REGULER-BLOKD"
+        assert ps.nama_kelompok(Path("PICK-000000010_1QTY-REGULER-BLOK-D_2026-10-13_081500.pdf")) == "1QTY-REGULER-BLOK-D"
+        # label lama tanpa tanda hubung satu kelompok dengan yang baru
+        assert ps.nama_kelompok(Path("PICK-000000010_JNT-1QTY-REGULER-BLOK" "A2_2026-12-09_081500.pdf")) == "1QTY-REGULER-BLOK-A2"
     print("  semua jenis satuan ikut (SATUAN, JNT_/SPXHEMAT_SATUAN); semua sesi bebas jam")
 
 
@@ -98,9 +100,9 @@ def uji_satuan_jnt_siang_dipilah_bersama_satuan_jam_sebelumnya():
         for sub in ("1/SATUAN", "4/SATUAN", "4/JNTSIANG_SATUAN", "5/SATUAN"):
             (tmp / sub).mkdir(parents=True)
         # sesi 1 (pagi 08.15, gabungan) + sesi 4 (15.00: gabungan di luar jam + JNTSIANG_SATUAN per kurir)
-        _pdf_label(tmp / "1" / "SATUAN" / "PICK-000000010_1QTY-REGULER-BLOKB_2026-10-13_081500.pdf", [("O1", "R1"), ("O2", "R2")])
-        _pdf_label(tmp / "4" / "SATUAN" / "PICK-000000040_1QTY-REGULER-BLOKC_2026-10-13_150000.pdf", [("O3", "R3")])
-        _pdf_label(tmp / "4" / "JNTSIANG_SATUAN" / "PICK-000000041_JNTSIANG-1QTY-REGULER-BLOKB_2026-10-13_150100.pdf",
+        _pdf_label(tmp / "1" / "SATUAN" / "PICK-000000010_1QTY-REGULER-BLOK-B_2026-10-13_081500.pdf", [("O1", "R1"), ("O2", "R2")])
+        _pdf_label(tmp / "4" / "SATUAN" / "PICK-000000040_1QTY-REGULER-BLOK-C_2026-10-13_150000.pdf", [("O3", "R3")])
+        _pdf_label(tmp / "4" / "JNTSIANG_SATUAN" / "PICK-000000041_JNTSIANG-1QTY-REGULER-BLOK-B_2026-10-13_150100.pdf",
                    [("O4", "R4"), ("O5", "R5")])
         # tidak ada batas jam: sesi 4 (15.00) boleh, gabungan maupun per kurir
         assert ps.periksa_sesi(tmp / "4") == (True, None)
@@ -108,10 +110,10 @@ def uji_satuan_jnt_siang_dipilah_bersama_satuan_jam_sebelumnya():
         assert sesi == ["1", "4"]
         nama = [f.name[:14] for f in pdfs]
         assert nama == ["PICK-000000010", "PICK-000000040", "PICK-000000041"], nama   # gabungan sesi 4 ikut
-        assert ps.nama_kelompok(pdfs[2]) == "1QTY-REGULER-BLOKB"
+        assert ps.nama_kelompok(pdfs[2]) == "1QTY-REGULER-BLOK-B"
         assert len(ps.cari_pdf_satuan(tmp)) == 3
         # sesi yang HANYA punya satuan gabungan sore hari juga boleh
-        _pdf_label(tmp / "5" / "SATUAN" / "PICK-000000050_1QTY-REGULER-BLOKB_2026-10-13_160000.pdf", [("O6", "R6")])
+        _pdf_label(tmp / "5" / "SATUAN" / "PICK-000000050_1QTY-REGULER-BLOK-B_2026-10-13_160000.pdf", [("O6", "R6")])
         assert ps.periksa_sesi(tmp / "5") == (True, None)
     print("  satuan J&T siang (JNTSIANG_SATUAN, sesi 15.00) dipilah bersama satuan jam sebelumnya; gabungan sesi itu juga ikut")
 
@@ -123,14 +125,14 @@ def uji_sesi_dari_jam_berapa_pun_boleh_dipilah():
         def sesi(no, jam):
             f = tmp / no / "SATUAN"
             f.mkdir(parents=True)
-            _pdf_label(f / f"PICK-0000000{no}0_1QTY-REGULER-BLOKB_2026-10-13_{jam}.pdf", [("O" + no, "R" + no)])
+            _pdf_label(f / f"PICK-0000000{no}0_1QTY-REGULER-BLOK-B_2026-10-13_{jam}.pdf", [("O" + no, "R" + no)])
         kasus = {"1": "070000", "2": "120100", "3": "153000", "4": "195900", "5": "200000", "6": "003000"}
         for no, jam in kasus.items():
             sesi(no, jam)
         assert all(ps.periksa_sesi(tmp / no) == (True, None) for no in kasus)
         # tanpa cap waktu di nama file pun boleh
         (tmp / "7" / "SATUAN").mkdir(parents=True)
-        _pdf_label(tmp / "7" / "SATUAN" / "PICK-000000070_1QTY-REGULER-BLOKB_x.pdf", [("O8", "R8")])
+        _pdf_label(tmp / "7" / "SATUAN" / "PICK-000000070_1QTY-REGULER-BLOK-B_x.pdf", [("O8", "R8")])
         assert ps.periksa_sesi(tmp / "7") == (True, None)
         assert ps.pdf_terpilih(tmp, ["1", "4"])[1] == ["1", "4"]
         assert ps.pdf_terpilih(tmp)[1] == ["1", "2", "3", "4", "5", "6", "7"]
@@ -150,7 +152,7 @@ def uji_sesi_pemulihan_dipakai_pilah_dengan_jam_sesi_asal():
         def sesi(nama, jam, picklist, tanggal="2026-10-19"):
             f = tmp / nama / "SATUAN"
             f.mkdir(parents=True)
-            _pdf_label(f / f"PICK-{picklist:09d}_1QTY-REGULER-BLOKB_{tanggal}_{jam}.pdf", [("O" + nama, "R" + nama)])
+            _pdf_label(f / f"PICK-{picklist:09d}_1QTY-REGULER-BLOK-B_{tanggal}_{jam}.pdf", [("O" + nama, "R" + nama)])
         sesi("10", "170000", 1)                 # sore
         sesi("11", "072000", 2)                 # pagi: boleh
         sesi("11-PEMULIHAN", "180000", 2)       # dibuat ulang sore hari
@@ -163,7 +165,7 @@ def uji_sesi_pemulihan_dipakai_pilah_dengan_jam_sesi_asal():
         for nama, jam, pk in (("10", "170000", 1), ("11", "072000", 2), ("11-PEMULIHAN", "180000", 2)):
             f = tgl / nama / "SATUAN"
             f.mkdir(parents=True)
-            _pdf_label(f / f"PICK-{pk:09d}_1QTY-REGULER-BLOKB_2026-10-19_{jam}.pdf", [("O" + nama, "R" + nama)])
+            _pdf_label(f / f"PICK-{pk:09d}_1QTY-REGULER-BLOK-B_2026-10-19_{jam}.pdf", [("O" + nama, "R" + nama)])
         (tgl / "11-PEMULIHAN" / "pulihan.json").write_text(json.dumps({"asal": "2026-10-19/11"}), encoding="utf-8")
         assert ps.sesi_asal(tgl / "11-PEMULIHAN") == tgl / "11"
         assert ps.periksa_sesi(tgl / "11-PEMULIHAN")[0]
@@ -212,12 +214,12 @@ def uji_pilah_gabung_lintas_sesi():
         assert set(h["layak"]) == {"SPX"} and set(h["layak"]["SPX"]) == {"X"}, h["layak"]
         assert len(h["layak"]["SPX"]["X"]) == 3, h["layak"]
         assert h["sisa_sku"] == 1  # Y baru 2 resi
-        pdf_x = tmp / "SPESIAL-SATUAN-1-2-SPX" / "SPESIAL-SATUAN_SPX_BLOKB_X_3resi.pdf"
+        pdf_x = tmp / "SPESIAL-SATUAN-1-2-SPX" / "SPESIAL-SATUAN_SPX_BLOK-B_X_3resi.pdf"
         assert pdf_x.exists() and len(PdfReader(str(pdf_x)).pages) == 3
         teks = "".join(p.extract_text() for p in PdfReader(str(pdf_x)).pages)
         assert all(r in teks for r in ("R1", "R2", "R5")) and "R3" not in teks
         assert (tmp / "SPESIAL-SATUAN-1-2-SPX" / "detail-resi-spesial-satuan-1-2-SPX.xlsx").exists()
-        assert not (tmp / "SPESIAL-SATUAN-1-2-SPX" / "SPESIAL-SATUAN_SPX_BLOKB_Y_2resi.pdf").exists()
+        assert not (tmp / "SPESIAL-SATUAN-1-2-SPX" / "SPESIAL-SATUAN_SPX_BLOK-B_Y_2resi.pdf").exists()
     print("  X gabungan 2 sesi (3 resi) dikelompokkan, Y (2) tidak, item batal dibuang")
 
 
@@ -228,8 +230,8 @@ def uji_sisa_satuan_per_kelompok_rak():
         h = ps.pilah(k, tmp)
         # sisa = Y (O3 di picklist 10, O6 di picklist 20); Z batal dibuang; X pindah ke spesial
         assert {kel: [b["resi"] for b in bs] for kel, bs in h["sisa"]["SPX"].items()} == {
-            "1QTY-REGULER-BLOKB": ["R3", "R6"]}, h["sisa"]
-        pdf = tmp / "SISA-SATUAN-1-2-SPX" / "SISA-SATUAN_SPX_1QTY-REGULER-BLOKB_2resi.pdf"
+            "1QTY-REGULER-BLOK-B": ["R3", "R6"]}, h["sisa"]
+        pdf = tmp / "SISA-SATUAN-1-2-SPX" / "SISA-SATUAN_SPX_1QTY-REGULER-BLOK-B_2resi.pdf"
         assert pdf.exists()
         teks = "".join(p.extract_text() for p in PdfReader(str(pdf)).pages)
         assert "R3" in teks and "R6" in teks and "R1" not in teks
@@ -289,8 +291,8 @@ def uji_status_tercetak_hasil_pilah_dijaga_saat_dibuat_ulang():
         tmp = Path(d)
         k = _siapkan(tmp)
         ps.pilah(k, tmp)
-        spesial = tmp / "SPESIAL-SATUAN-1-2-SPX" / "SPESIAL-SATUAN_SPX_BLOKB_X_3resi.pdf"
-        sisa = tmp / "SISA-SATUAN-1-2-SPX" / "SISA-SATUAN_SPX_1QTY-REGULER-BLOKB_2resi.pdf"
+        spesial = tmp / "SPESIAL-SATUAN-1-2-SPX" / "SPESIAL-SATUAN_SPX_BLOK-B_X_3resi.pdf"
+        sisa = tmp / "SISA-SATUAN-1-2-SPX" / "SISA-SATUAN_SPX_1QTY-REGULER-BLOK-B_2resi.pdf"
         for f in (spesial, sisa):
             print_spesial.catat_sudah_dicetak(f)
         ps.pilah(k, tmp)   # sama persis -> status tercetak tetap
@@ -317,16 +319,16 @@ def uji_analisis_saja_cache_dan_ringkasan_json():
         h3 = ps.pilah(None, tmp, min_resi=2, cache=cache)
         assert set(h3["layak"]["SPX"]) == {"X", "Y"}
         h4 = ps.pilah(None, tmp, min_resi=3, cache=cache)
-        assert not (tmp / "SPESIAL-SATUAN-1-2-SPX" / "SPESIAL-SATUAN_SPX_BLOKB_Y_2resi.pdf").exists()   # sisa dari ambang 2
+        assert not (tmp / "SPESIAL-SATUAN-1-2-SPX" / "SPESIAL-SATUAN_SPX_BLOK-B_Y_2resi.pdf").exists()   # sisa dari ambang 2
         assert sorted(p.name for p in (tmp / "SPESIAL-SATUAN-1-2-SPX").iterdir()) == [
-            "SPESIAL-SATUAN_SPX_BLOKB_X_3resi.pdf", "detail-resi-spesial-satuan-1-2-SPX.xlsx"]
+            "SPESIAL-SATUAN_SPX_BLOK-B_X_3resi.pdf", "detail-resi-spesial-satuan-1-2-SPX.xlsx"]
         # PDF berubah -> cache tidak berlaku (None -> baca_cache gagal -> butuh klien)
         pdf = ps.cari_pdf_satuan(tmp)[0]
         pdf.write_bytes(pdf.read_bytes() + b"\n%x")
         assert ps.baca_cache(cache, tmp, ps.cari_pdf_satuan(tmp)) is None
         j = ps.ringkasan_json(h4)
-        assert j["spesial"] == [{"kurir": "SPX", "sku": "X", "n": 3, "rak": "BLOKB", "sesi": {"1": 2, "2": 1}}], j
-        assert j["sisa"] == {"SPX": {"BLOKB": 2}} and j["n_pdf"] == 2 and j["tak_cocok"] == 1 and j["folder"] == [
+        assert j["spesial"] == [{"kurir": "SPX", "sku": "X", "n": 3, "rak": "BLOK-B", "sesi": {"1": 2, "2": 1}}], j
+        assert j["sisa"] == {"SPX": {"BLOK-B": 2}} and j["n_pdf"] == 2 and j["tak_cocok"] == 1 and j["folder"] == [
             "SPESIAL-SATUAN-1-2-SPX", "SISA-SATUAN-1-2-SPX"]
         json_utuh = ps.PENANDA_JSON + __import__("json").dumps(j)
         assert json_utuh.startswith("##HASIL## ")
@@ -349,18 +351,18 @@ def _baris(rak, resi="R"):
 
 
 def uji_spesial_satuan_urut_rak_lalu_sku():
-    layak = {"B": [_baris("BLOKB")] * 3, "A": [_baris("BLOKC")] * 3, "C": [_baris("BLOKA")] * 3, "D": [_baris("BLOKB")] * 3,
-             "E": [_baris("BLOKB"), _baris("BLOKB"), _baris("BLOKD")]}     # rak dominan E = BLOKB
+    layak = {"B": [_baris("BLOK-B")] * 3, "A": [_baris("BLOK-C")] * 3, "C": [_baris("BLOK-A")] * 3, "D": [_baris("BLOK-B")] * 3,
+             "E": [_baris("BLOK-B"), _baris("BLOK-B"), _baris("BLOK-D")]}     # rak dominan E = BLOK-B
     assert [s for s, _ in ps.urutan_spesial(layak)] == ["C", "B", "D", "E", "A"], ps.urutan_spesial(layak)
-    assert ps.rak_dominan(layak["E"]) == "BLOKB"
+    assert ps.rak_dominan(layak["E"]) == "BLOK-B"
     with tempfile.TemporaryDirectory() as d:
         tmp = Path(d)
         k = _siapkan(tmp)
         h = ps.pilah(k, tmp)
-        assert [f.name for f in h["file"] if f.suffix == ".pdf" and "SPESIAL" in f.name] == ["SPESIAL-SATUAN_SPX_BLOKB_X_3resi.pdf"]
+        assert [f.name for f in h["file"] if f.suffix == ".pdf" and "SPESIAL" in f.name] == ["SPESIAL-SATUAN_SPX_BLOK-B_X_3resi.pdf"]
         j = ps.ringkasan_json(h)
-        assert [(x["rak"], x["sku"]) for x in j["spesial"]] == [("BLOKB", "X")]
-    print("  SPESIAL-SATUAN urut rak (BLOKA..BLOKD,LAINNYA) lalu SKU; rak dominan ada di nama file & ringkasan")
+        assert [(x["rak"], x["sku"]) for x in j["spesial"]] == [("BLOK-B", "X")]
+    print("  SPESIAL-SATUAN urut rak (BLOK-A..BLOK-D,LAINNYA) lalu SKU; rak dominan ada di nama file & ringkasan")
 
 
 def uji_pilah_ulang_di_atas_pdf_yang_sudah_dikurasi_ditolak():
@@ -437,10 +439,10 @@ def uji_nomor_pick_terlompat_di_antara_picklist_satuan():
         for sesi in ("1", "2"):
             (tmp / sesi / "SATUAN").mkdir(parents=True)
         for sesi, nomor in (("1", 10), ("1", 12), ("2", 20), ("2", 21)):
-            _pdf_label(tmp / sesi / "SATUAN" / f"PICK-0000000{nomor}_1QTY-REGULER-BLOKB_2026-10-13_081500.pdf", [("O", "R")])
+            _pdf_label(tmp / sesi / "SATUAN" / f"PICK-0000000{nomor}_1QTY-REGULER-BLOK-B_2026-10-13_081500.pdf", [("O", "R")])
         assert ps.nomor_terlompat_satuan(ps.cari_pdf_satuan(tmp)) == [11]            # 11 hilang di sesi 1
         (tmp / "1" / "KOMBINASI").mkdir()
-        _pdf_label(tmp / "1" / "KOMBINASI" / "PICK-000000011_KOMBINASI-REGULER-BLOKA_2026-10-13_081500.pdf", [("O", "R")])
+        _pdf_label(tmp / "1" / "KOMBINASI" / "PICK-000000011_KOMBINASI-REGULER-BLOK-A_2026-10-13_081500.pdf", [("O", "R")])
         assert ps.nomor_terlompat_satuan(ps.cari_pdf_satuan(tmp)) == []              # nomor 11 ada di jenis lain
         h = ps.ringkasan_json({"sesi": "1-2", "pdf": 4, "halaman": 0, "tak_cocok": 0, "kurir_lain": 0, "layak": {},
                                "sisa": {}, "file": [], "terlompat": [11], "bentrok": {}})
@@ -516,7 +518,7 @@ def uji_bundle_multi_item_dan_qty_bukan_1_tidak_spesial():
 def _siapkan_sesi3(tmp: Path, k: KlienPalsu) -> KlienPalsu:
     """Sesi 3: picklist 30 berisi Y (O7/R7) -> Y gabungan sesi 1-2-3 = 3 resi (R3, R6, R7)."""
     (tmp / "3" / "SATUAN").mkdir(parents=True)
-    _pdf_label(tmp / "3" / "SATUAN" / "PICK-000000030_1QTY-REGULER-BLOKB_2026-10-13_083000.pdf", [("O7", "R7")])
+    _pdf_label(tmp / "3" / "SATUAN" / "PICK-000000030_1QTY-REGULER-BLOK-B_2026-10-13_083000.pdf", [("O7", "R7")])
     return KlienPalsu({**k.data, 30: [("Y", "O7", "R7", "FINISH_PICK")]})
 
 
@@ -532,7 +534,7 @@ def uji_pilah_lanjutan_sisa_lama_digabung_sesi_baru():
         assert h["sesi"] == "1-2+3" and h["sudah_spesial"] == 3, h["sesi"]   # R1, R2, R5 sudah jadi spesial
         assert set(h["layak"]["SPX"]) == {"Y"} and sorted(b["resi"] for b in h["layak"]["SPX"]["Y"]) == ["R3", "R6", "R7"], h["layak"]
         assert not h["sisa"] and not (tmp / "SISA-SATUAN-1-2+3-SPX").exists()
-        pdf_y = tmp / "SPESIAL-SATUAN-1-2+3-SPX" / "SPESIAL-SATUAN_SPX_BLOKB_Y_3resi.pdf"
+        pdf_y = tmp / "SPESIAL-SATUAN-1-2+3-SPX" / "SPESIAL-SATUAN_SPX_BLOK-B_Y_3resi.pdf"
         assert pdf_y.exists() and len(PdfReader(str(pdf_y)).pages) == 3
         assert (tmp / "SPESIAL-SATUAN-1-2+3-SPX" / "detail-resi-spesial-satuan-1-2+3-SPX.xlsx").exists()
         # hasil putaran 1 (yang sudah dicetak) tidak disentuh; X tidak muncul lagi di putaran 2
@@ -560,18 +562,18 @@ def uji_pilah_lanjutan_bertingkat_dan_sisa_baru():
         ps.pilah(k, tmp)
         k2 = _siapkan_sesi3(tmp, k)
         h = ps.pilah(k2, tmp, sesi=["3"], lanjutan_dari="1-2", min_resi=4)   # Y = 3 < 4 -> tetap sisa
-        assert not h["layak"] and {kel: len(bs) for kel, bs in h["sisa"]["SPX"].items()} == {"1QTY-REGULER-BLOKB": 3}, h["sisa"]
-        assert (tmp / "SISA-SATUAN-1-2+3-SPX" / "SISA-SATUAN_SPX_1QTY-REGULER-BLOKB_3resi.pdf").exists()
+        assert not h["layak"] and {kel: len(bs) for kel, bs in h["sisa"]["SPX"].items()} == {"1QTY-REGULER-BLOK-B": 3}, h["sisa"]
+        assert (tmp / "SISA-SATUAN-1-2+3-SPX" / "SISA-SATUAN_SPX_1QTY-REGULER-BLOK-B_3resi.pdf").exists()
         assert not list((tmp / "SISA-SATUAN-1-2-SPX").glob("*.pdf"))
         assert not (tmp / "SPESIAL-SATUAN-1-2+3-SPX").exists()
         # sesi 4 berisi Y lagi -> putaran 3 menggabung sisa "1-2+3" (rantai) tanpa X; Y = 4 resi
         (tmp / "4" / "SATUAN").mkdir(parents=True)
-        _pdf_label(tmp / "4" / "SATUAN" / "PICK-000000040_1QTY-REGULER-BLOKB_2026-10-13_090000.pdf", [("O8", "R8")])
+        _pdf_label(tmp / "4" / "SATUAN" / "PICK-000000040_1QTY-REGULER-BLOK-B_2026-10-13_090000.pdf", [("O8", "R8")])
         k3 = KlienPalsu({**k2.data, 40: [("Y", "O8", "R8", "FINISH_PICK")]})
         h3 = ps.pilah(k3, tmp, sesi=["4"], lanjutan_dari="1-2+3", min_resi=4)
         assert h3["sesi"] == "1-2+3+4" and h3["sudah_spesial"] == 3, (h3["sesi"], h3["sudah_spesial"])
         assert set(h3["layak"]["SPX"]) == {"Y"} and len(h3["layak"]["SPX"]["Y"]) == 4
-        assert (tmp / "SPESIAL-SATUAN-1-2+3+4-SPX" / "SPESIAL-SATUAN_SPX_BLOKB_Y_4resi.pdf").exists()
+        assert (tmp / "SPESIAL-SATUAN-1-2+3+4-SPX" / "SPESIAL-SATUAN_SPX_BLOK-B_Y_4resi.pdf").exists()
         assert not list((tmp / "SISA-SATUAN-1-2+3-SPX").glob("*.pdf"))
     print("  lanjutan bertingkat (1-2 -> 1-2+3 -> 1-2+3+4) & sisa baru jika masih di bawah ambang")
 
@@ -631,7 +633,7 @@ def _siapkan_campur(tmp: Path) -> KlienCampur:
     spx = [("X", f"S{i}", f"RS{i}", "SPX Standard") for i in (0, 1)] + [
         ("Y", f"S{i}", f"RS{i}", "SPX Hemat") for i in (2, 3)]
     for sub_, nomor, baris, awalan in (("JNT_SATUAN", 10, jnt, "JNT"), ("SPX_SATUAN", 11, spx, "SPX")):
-        _pdf_label(tmp / "1" / sub_ / f"PICK-0000000{nomor}_{awalan}-1QTY-REGULER-BLOKB_2026-10-13_081500.pdf",
+        _pdf_label(tmp / "1" / sub_ / f"PICK-0000000{nomor}_{awalan}-1QTY-REGULER-BLOK-B_2026-10-13_081500.pdf",
                    [(o, r) for _, o, r, _ in baris])
     return KlienCampur({10: jnt, 11: spx})
 
@@ -650,15 +652,15 @@ def uji_jnt_dan_spx_dipilah_terpisah():
         assert set(h["layak"]) == {"JNT"} and set(h["layak"]["JNT"]) == {"X"}, h["layak"]
         assert [f.name for f in h["folder"]] == ["SPESIAL-SATUAN-1-JNT"]
         assert [f.name for f in h["folder_sisa"]] == ["SISA-SATUAN-1-JNT", "SISA-SATUAN-1-SPX"]
-        x = _teks(tmp / "SPESIAL-SATUAN-1-JNT" / "SPESIAL-SATUAN_JNT_BLOKB_X_3resi.pdf")
+        x = _teks(tmp / "SPESIAL-SATUAN-1-JNT" / "SPESIAL-SATUAN_JNT_BLOK-B_X_3resi.pdf")
         assert all(f"RJ{i}" in x for i in range(3)) and "RS" not in x
-        sisa_jnt = _teks(tmp / "SISA-SATUAN-1-JNT" / "SISA-SATUAN_JNT_1QTY-REGULER-BLOKB_2resi.pdf")
-        sisa_spx = _teks(tmp / "SISA-SATUAN-1-SPX" / "SISA-SATUAN_SPX_1QTY-REGULER-BLOKB_4resi.pdf")
+        sisa_jnt = _teks(tmp / "SISA-SATUAN-1-JNT" / "SISA-SATUAN_JNT_1QTY-REGULER-BLOK-B_2resi.pdf")
+        sisa_spx = _teks(tmp / "SISA-SATUAN-1-SPX" / "SISA-SATUAN_SPX_1QTY-REGULER-BLOK-B_4resi.pdf")
         assert "RJ3" in sisa_jnt and "RS" not in sisa_jnt
         assert "RS0" in sisa_spx and "RS3" in sisa_spx and "RJ" not in sisa_spx
         j = ps.ringkasan_json(h)
         assert [(x["kurir"], x["sku"], x["n"]) for x in j["spesial"]] == [("JNT", "X", 3)], j["spesial"]
-        assert j["sisa"] == {"JNT": {"BLOKB": 2}, "SPX": {"BLOKB": 4}} and j["n_pdf"] == 3, j
+        assert j["sisa"] == {"JNT": {"BLOK-B": 2}, "SPX": {"BLOK-B": 4}} and j["n_pdf"] == 3, j
         assert set(kurasi_satuan.baca().values()) >= {"1"}
         # ambang 2: dua kurir punya spesial sendiri-sendiri, tidak pernah satu PDF campur
         h2 = ps.pilah(_siapkan_ulang(tmp), tmp, min_resi=2)
@@ -703,7 +705,7 @@ def uji_hasil_pilah_versi_lama_gabungan_tetap_dikenali():
         k = _siapkan(tmp)
         lama = tmp / "SISA-SATUAN-1-2"
         lama.mkdir()
-        pdf_lama = lama / "SISA-SATUAN_1QTY-REGULER-BLOKB_2resi.pdf"
+        pdf_lama = lama / "SISA-SATUAN_1QTY-REGULER-BLOK-B_2resi.pdf"
         _pdf_label(pdf_lama, [("O3", "R3"), ("O6", "R6")])
         kurasi_satuan.catat(ps.cari_pdf_satuan(tmp), "1-2")
         assert set(kurasi_satuan.baca().values()) == {"1-2"}, "folder lama tanpa akhiran kurir tetap berlaku"

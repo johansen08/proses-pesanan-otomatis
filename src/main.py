@@ -12,7 +12,7 @@ Proses sampai label pengiriman (proses_label.py):
     python src/main.py --label --kurir spx --sku T01-BSBI-5 --jalankan
     python src/main.py --label --kurir spx --tanpa-reguler --jalankan   # spesial saja, tanpa reguler
     python src/main.py --lanjut PICK-000154839 --jalankan   # lanjutkan picklist yang terhenti
-    python src/main.py --lanjut PICK-000157269 --nama KOMBINASI-REGULER-BLOKB \
+    python src/main.py --lanjut PICK-000157269 --nama KOMBINASI-REGULER-BLOK-B \
         --subfolder KOMBINASI --sesi 2026-10-06/11 --jalankan
         # nama file/subfolder/folder sesi sama dengan alur asalnya - perintah lengkap ini
         # sudah tercantum di Catatan TERHENTI (riwayat & blok PERHATIAN), tinggal disalin
@@ -664,7 +664,7 @@ def _main() -> int:
                     help="lanjutkan picklist yang prosesnya terhenti")
     ap.add_argument("--nama", metavar="LABEL",
                     help="dipakai bersama --lanjut: nama label di nama file PDF & kolom SKU "
-                        "riwayat (mis. KOMBINASI-REGULER-BLOKB, atau SKU-nya utk SKU spesial)")
+                        "riwayat (mis. KOMBINASI-REGULER-BLOK-B, atau SKU-nya utk SKU spesial)")
     ap.add_argument("--tag", metavar="TAG",
                     help="dipakai bersama --lanjut: penanda SKU spesial (SPESIAL/JNT_SPESIAL/"
                         "SPX_SPESIAL/SPXHEMAT_SPESIAL/SPXHEMATPAGI_SPESIAL) - disisipkan di nama file & jadi subfolder")

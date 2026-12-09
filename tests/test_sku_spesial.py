@@ -149,12 +149,12 @@ def uji_blok_per_pesanan_satu_blok_atau_diabaikan():
 
 
 def uji_blok_per_pesanan_semua_barang_ikut_menentukan():
-    # insiden 2026-12-09: barang di A/D + bundle (rak kosong) di C sempat masuk BLOKC
+    # insiden 2026-12-09: barang di A/D + bundle (rak kosong) di C sempat masuk BLOK-C
     df = _df([
         ("1", "GL-FNE-7", 1, "SPX Hemat", "A2-4-4 /1"),
         ("1", "BUNDLE-C", 1, "SPX Hemat", None),
         ("2", "GL-FNE-7", 1, "SPX Hemat", "C2-4-4 /1"),
-        ("2", "BUNDLE-C", 1, "SPX Hemat", None),            # satu blok -> BLOKC
+        ("2", "BUNDLE-C", 1, "SPX Hemat", None),            # satu blok -> BLOK-C
         ("3", "GL-FNE-7", 1, "SPX Hemat", "A2-4-4 /1"),
         ("3", "TAK-DIKETAHUI", 1, "SPX Hemat", None),       # satu barang tanpa rak -> jangan ditebak
         ("4", "BUNDLE-C", 1, "SPX Hemat", None),

@@ -112,12 +112,12 @@ def uji_jenis_tanpa_kurir_mencetak_jnt_dulu_lalu_spx_tidak_berselang_seling():
         folder = Path(tmp)
         for sub, nomor in (("SPX_SATUAN", (10, 13)), ("JNT_SATUAN", (11, 12))):
             (folder / sub).mkdir()
-            _buat(folder / sub, *[f"PICK-{n:09d}_{sub[:3]}-1QTY-REGULER-BLOKB_2026-12-07_080000.pdf" for n in nomor])
+            _buat(folder / sub, *[f"PICK-{n:09d}_{sub[:3]}-1QTY-REGULER-BLOK-B_2026-12-07_080000.pdf" for n in nomor])
         hasil = ps.daftar_label(folder, "satuan")
         assert [f.parent.name for f in hasil] == ["JNT_SATUAN"] * 2 + ["SPX_SATUAN"] * 2, hasil
         assert ps.cari_nomor_terlompat(hasil, "satuan") == []     # 10-13 lengkap walau urutan cetak bukan nomor
-        (folder / "SPX_SATUAN" / "PICK-000000013_SPX-1QTY-REGULER-BLOKB_2026-12-07_080000.pdf").rename(
-            folder / "SPX_SATUAN" / "PICK-000000015_SPX-1QTY-REGULER-BLOKB_2026-12-07_080000.pdf")
+        (folder / "SPX_SATUAN" / "PICK-000000013_SPX-1QTY-REGULER-BLOK-B_2026-12-07_080000.pdf").rename(
+            folder / "SPX_SATUAN" / "PICK-000000015_SPX-1QTY-REGULER-BLOK-B_2026-12-07_080000.pdf")
         assert ps.cari_nomor_terlompat(ps.daftar_label(folder, "satuan"), "satuan") == [13, 14]
     print("  jenis satuan: J&T dulu lalu SPX; deteksi nomor terlompat tetap benar")
 
@@ -134,15 +134,15 @@ def uji_daftar_label_gtl_sicepat_hanya_file_gtl_sicepat():
         subfolder = folder / "URGENT"
         subfolder.mkdir()
         _buat(subfolder,
-             "PICK-000155622_GTL-SICEPAT-BLOKB_2026-10-01_080320.pdf",
+             "PICK-000155622_GTL-SICEPAT-BLOK-B_2026-10-01_080320.pdf",
              "PICK-000155621_LAZADA_2026-10-01_080302.pdf",
              "catatan.txt")
-        _buat(folder, "PICK-000155999_1QTY-REGULER-BLOKB_2026-10-01_091500.pdf")
-        _buat(subfolder, "PICK-000155620_GTL-SICEPAT-BLOKA_2026-10-01_080250.pdf")
+        _buat(folder, "PICK-000155999_1QTY-REGULER-BLOK-B_2026-10-01_091500.pdf")
+        _buat(subfolder, "PICK-000155620_GTL-SICEPAT-BLOK-A_2026-10-01_080250.pdf")
         hasil = ps.daftar_label(folder, "gtl-sicepat")
         assert [f.name for f in hasil] == [
-            "PICK-000155620_GTL-SICEPAT-BLOKA_2026-10-01_080250.pdf",
-            "PICK-000155622_GTL-SICEPAT-BLOKB_2026-10-01_080320.pdf",
+            "PICK-000155620_GTL-SICEPAT-BLOK-A_2026-10-01_080250.pdf",
+            "PICK-000155622_GTL-SICEPAT-BLOK-B_2026-10-01_080320.pdf",
         ], [f.name for f in hasil]
         semua = ps.daftar_label(folder, "gtl-sicepat", saring_nama=False)
         assert len(semua) == 3, [f.name for f in semua]
@@ -157,7 +157,7 @@ def uji_daftar_label_lazada_hanya_file_lazada():
         subfolder.mkdir()
         _buat(subfolder,
              "PICK-000155623_LAZADA_2026-10-01_090000.pdf",
-             "PICK-000155622_GTL-SICEPAT-BLOKB_2026-10-01_080320.pdf",
+             "PICK-000155622_GTL-SICEPAT-BLOK-B_2026-10-01_080320.pdf",
              "PICK-000155621_LAZADA_2026-10-01_080302.pdf",
              "PICK-000155624_JNE-LEX_2026-10-01_091000.pdf")
         hasil = ps.daftar_label(folder, "lazada")
@@ -227,7 +227,7 @@ def uji_cetak_lazada_kirim_salinan_skala_noscale():
         folder = Path(tmp)
         lazada = folder / "PICK-000161828_LAZADA_2026-10-13_131252.pdf"
         lazada_lama = folder / "PICK-000157489_LAZADA_2026-10-07_073503.pdf"
-        gtl = folder / "PICK-000161829_GTL-SICEPAT-BLOKA_2026-10-13_131300.pdf"
+        gtl = folder / "PICK-000161829_GTL-SICEPAT-BLOK-A_2026-10-13_131300.pdf"
         _pdf_ukuran(lazada, A5_PT, A5_PT)
         _pdf_ukuran(lazada_lama, ps.KERTAS_LABEL_PT)
         _pdf_ukuran(gtl, ps.KERTAS_LABEL_PT)
@@ -258,7 +258,7 @@ def uji_daftar_label_gtl_sicepat_tidak_ada_varian_kurir():
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         (folder / "JNT_URGENT").mkdir()
-        _buat(folder / "JNT_URGENT", "PICK-000155621_GTL-SICEPAT-BLOKA_2026-10-01_080302.pdf")
+        _buat(folder / "JNT_URGENT", "PICK-000155621_GTL-SICEPAT-BLOK-A_2026-10-01_080302.pdf")
         assert ps.daftar_label(folder, "gtl-sicepat") == []
         print("  daftar_label(gtl-sicepat): subfolder JNT_URGENT TIDAK dicari (tidak "
              "punya varian kurir)")
@@ -268,17 +268,17 @@ def uji_daftar_label_satuan_gabung_variasi_kurir():
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         (folder / "SATUAN").mkdir()
-        _buat(folder / "SATUAN", "PICK-000155621_1QTY-REGULER-BLOKB_2026-10-01_080302.pdf")
+        _buat(folder / "SATUAN", "PICK-000155621_1QTY-REGULER-BLOK-B_2026-10-01_080302.pdf")
         (folder / "JNT_SATUAN").mkdir()
         _buat(folder / "JNT_SATUAN",
-             "PICK-000155622_JNT-1QTY-REGULER-BLOKC_2026-10-01_080320.pdf")
+             "PICK-000155622_JNT-1QTY-REGULER-BLOK-C_2026-10-01_080320.pdf")
         (folder / "SPX_SATUAN").mkdir()
         _buat(folder / "SPX_SATUAN",
              "PICK-000155700_SPX-1QTY-REGULER-LAINNYA_2026-10-01_090000.pdf")
         hasil = ps.daftar_label(folder, "satuan")
         assert [f.name for f in hasil] == [
-            "PICK-000155621_1QTY-REGULER-BLOKB_2026-10-01_080302.pdf",
-            "PICK-000155622_JNT-1QTY-REGULER-BLOKC_2026-10-01_080320.pdf",
+            "PICK-000155621_1QTY-REGULER-BLOK-B_2026-10-01_080302.pdf",
+            "PICK-000155622_JNT-1QTY-REGULER-BLOK-C_2026-10-01_080320.pdf",
             "PICK-000155700_SPX-1QTY-REGULER-LAINNYA_2026-10-01_090000.pdf",
         ], [f.name for f in hasil]
         print("  daftar_label(satuan): subfolder SATUAN + JNT_SATUAN + SPX_SATUAN "
@@ -290,14 +290,14 @@ def uji_daftar_label_kombinasi_gabung_variasi_kurir():
         folder = Path(tmp)
         (folder / "KOMBINASI").mkdir()
         _buat(folder / "KOMBINASI",
-             "PICK-000155621_KOMBINASI-REGULER-BLOKA_2026-10-01_080302.pdf")
+             "PICK-000155621_KOMBINASI-REGULER-BLOK-A_2026-10-01_080302.pdf")
         (folder / "SPX_KOMBINASI").mkdir()
         _buat(folder / "SPX_KOMBINASI",
-             "PICK-000155622_SPX-KOMBINASI-REGULER-BLOKB_2026-10-01_080320.pdf")
+             "PICK-000155622_SPX-KOMBINASI-REGULER-BLOK-B_2026-10-01_080320.pdf")
         hasil = ps.daftar_label(folder, "kombinasi")
         assert [f.name for f in hasil] == [
-            "PICK-000155621_KOMBINASI-REGULER-BLOKA_2026-10-01_080302.pdf",
-            "PICK-000155622_SPX-KOMBINASI-REGULER-BLOKB_2026-10-01_080320.pdf",
+            "PICK-000155621_KOMBINASI-REGULER-BLOK-A_2026-10-01_080302.pdf",
+            "PICK-000155622_SPX-KOMBINASI-REGULER-BLOK-B_2026-10-01_080320.pdf",
         ], [f.name for f in hasil]
         print("  daftar_label(kombinasi): subfolder KOMBINASI + SPX_KOMBINASI digabung, "
              "urut nomor PICK naik")
@@ -308,23 +308,23 @@ def uji_daftar_label_per_kurir_hanya_subfolder_kurir_itu():
         folder = Path(tmp)
         for sub, nama in (("JNT_SPESIAL", "PICK-000155622_JNT_SPESIAL_TRC4_2026-10-01_080320.pdf"),
                           ("SPX_SPESIAL", "PICK-000155700_SPX_SPESIAL_TRC9_2026-10-01_090000.pdf"),
-                          ("JNT_SATUAN", "PICK-000155800_JNT-1QTY-REGULER-BLOKB_2026-10-01_091500.pdf"),
-                          ("SPX_SATUAN", "PICK-000155801_SPX-1QTY-REGULER-BLOKB_2026-10-01_091600.pdf"),
-                          ("JNT_KOMBINASI", "PICK-000155900_JNT-KOMBINASI-REGULER-BLOKA_2026-10-01_092000.pdf"),
-                          ("SPX_KOMBINASI", "PICK-000155901_SPX-KOMBINASI-REGULER-BLOKA_2026-10-01_092100.pdf"),
-                          ("SPX_PAGI", "PICK-000156000_SHOPEE-PAGI-BLOKA_2026-10-01_130000.pdf"),
-                          ("JNT_SIANG", "PICK-000156100_JNT-SIANG-BLOKB_2026-10-01_150000.pdf")):
+                          ("JNT_SATUAN", "PICK-000155800_JNT-1QTY-REGULER-BLOK-B_2026-10-01_091500.pdf"),
+                          ("SPX_SATUAN", "PICK-000155801_SPX-1QTY-REGULER-BLOK-B_2026-10-01_091600.pdf"),
+                          ("JNT_KOMBINASI", "PICK-000155900_JNT-KOMBINASI-REGULER-BLOK-A_2026-10-01_092000.pdf"),
+                          ("SPX_KOMBINASI", "PICK-000155901_SPX-KOMBINASI-REGULER-BLOK-A_2026-10-01_092100.pdf"),
+                          ("SPX_PAGI", "PICK-000156000_SHOPEE-PAGI-BLOK-A_2026-10-01_130000.pdf"),
+                          ("JNT_SIANG", "PICK-000156100_JNT-SIANG-BLOK-B_2026-10-01_150000.pdf")):
             (folder / sub).mkdir()
             _buat(folder / sub, nama)
         harapan = {
             "spesial-jnt": ["PICK-000155622_JNT_SPESIAL_TRC4_2026-10-01_080320.pdf"],
             "spesial-spx": ["PICK-000155700_SPX_SPESIAL_TRC9_2026-10-01_090000.pdf"],
-            "satuan-jnt": ["PICK-000155800_JNT-1QTY-REGULER-BLOKB_2026-10-01_091500.pdf"],
-            "satuan-spx": ["PICK-000155801_SPX-1QTY-REGULER-BLOKB_2026-10-01_091600.pdf"],
-            "kombinasi-jnt": ["PICK-000155900_JNT-KOMBINASI-REGULER-BLOKA_2026-10-01_092000.pdf"],
-            "kombinasi-spx": ["PICK-000155901_SPX-KOMBINASI-REGULER-BLOKA_2026-10-01_092100.pdf"],
-            "spx-pagi": ["PICK-000156000_SHOPEE-PAGI-BLOKA_2026-10-01_130000.pdf"],
-            "jnt-siang": ["PICK-000156100_JNT-SIANG-BLOKB_2026-10-01_150000.pdf"],
+            "satuan-jnt": ["PICK-000155800_JNT-1QTY-REGULER-BLOK-B_2026-10-01_091500.pdf"],
+            "satuan-spx": ["PICK-000155801_SPX-1QTY-REGULER-BLOK-B_2026-10-01_091600.pdf"],
+            "kombinasi-jnt": ["PICK-000155900_JNT-KOMBINASI-REGULER-BLOK-A_2026-10-01_092000.pdf"],
+            "kombinasi-spx": ["PICK-000155901_SPX-KOMBINASI-REGULER-BLOK-A_2026-10-01_092100.pdf"],
+            "spx-pagi": ["PICK-000156000_SHOPEE-PAGI-BLOK-A_2026-10-01_130000.pdf"],
+            "jnt-siang": ["PICK-000156100_JNT-SIANG-BLOK-B_2026-10-01_150000.pdf"],
         }
         for jenis, nama in harapan.items():
             hasil = [f.name for f in ps.daftar_label(folder, jenis)]
@@ -416,7 +416,7 @@ def uji_gtl_sicepat_spesial_folder_sendiri_terpisah_dari_urgent():
               "PICK-000000001_GTL-SICEPAT-SPESIAL-SKU-A_2026-10-23_100000.pdf",
               "PICK-000000002_GTL-SICEPAT-SPESIAL-SKU-B_2026-10-23_100000.pdf")
         _buat(folder / "URGENT",
-              "PICK-000000003_GTL-SICEPAT-BLOKA_2026-10-23_100000.pdf",
+              "PICK-000000003_GTL-SICEPAT-BLOK-A_2026-10-23_100000.pdf",
               "PICK-000000004_LAZADA_2026-10-23_100000.pdf")
         assert ps.JENIS_LABEL["gtl-spesial"] == ["GTL_SICEPAT_SPESIAL"]
         assert [p.name[:14] for p in ps.daftar_label(folder, "gtl-spesial")] == ["PICK-000000001", "PICK-000000002"]
@@ -431,7 +431,7 @@ def uji_spx_pagi_spesial_folder_sendiri_terpisah_dari_spx_pagi():
         (folder / "SPX_PAGI").mkdir()
         _buat(folder / "SPX-PAGI-SPESIAL", "PICK-000000001_SHOPEE-PAGI-SPESIAL-SKU-A_2026-10-23_100000.pdf")
         (folder / "SPX-PAGI-SPESIAL" / "detail-resi-spesial-spx-pagi.xlsx").write_bytes(b"x")   # Excel ikut di folder, bukan label
-        _buat(folder / "SPX_PAGI", "PICK-000000002_SHOPEE-PAGI-BLOKA_2026-10-23_100000.pdf")
+        _buat(folder / "SPX_PAGI", "PICK-000000002_SHOPEE-PAGI-BLOK-A_2026-10-23_100000.pdf")
         assert ps.JENIS_LABEL["spx-pagi-spesial"] == ["SPX-PAGI-SPESIAL"]
         assert [p.name[:14] for p in ps.daftar_label(folder, "spx-pagi-spesial")] == ["PICK-000000001"]
         assert [p.name[:14] for p in ps.daftar_label(folder, "spx-pagi")] == ["PICK-000000002"]
@@ -445,8 +445,8 @@ def uji_jnt_siang_spesial_dan_satuan_folder_sendiri():
             (folder / sub).mkdir()
         _buat(folder / "JNT-SIANG-SPESIAL", "PICK-000000001_JNT-SIANG-SPESIAL-SKU-A_2026-10-23_150000.pdf")
         (folder / "JNT-SIANG-SPESIAL" / "detail-resi-spesial-jnt-siang.xlsx").write_bytes(b"x")
-        _buat(folder / "JNTSIANG_SATUAN", "PICK-000000002_JNTSIANG-1QTY-REGULER-BLOKB_2026-10-23_150001.pdf")
-        _buat(folder / "JNT_SIANG", "PICK-000000003_JNT-SIANG-BLOKA_2026-10-23_150002.pdf")
+        _buat(folder / "JNTSIANG_SATUAN", "PICK-000000002_JNTSIANG-1QTY-REGULER-BLOK-B_2026-10-23_150001.pdf")
+        _buat(folder / "JNT_SIANG", "PICK-000000003_JNT-SIANG-BLOK-A_2026-10-23_150002.pdf")
         assert ps.JENIS_LABEL["jnt-siang-spesial"] == ["JNT-SIANG-SPESIAL"]
         assert ps.JENIS_LABEL["satuan-jnt-siang"] == ["JNTSIANG_SATUAN"]
         assert [p.name[:14] for p in ps.daftar_label(folder, "jnt-siang-spesial")] == ["PICK-000000001"]
@@ -461,9 +461,9 @@ def uji_cari_nomor_terlompat_jenis_gtl_sicepat_hitung_dari_semua_urgent():
         subfolder = folder / "URGENT"
         subfolder.mkdir()
         _buat(subfolder,
-             "PICK-000155621_GTL-SICEPAT-BLOKA_2026-10-01_080302.pdf",
+             "PICK-000155621_GTL-SICEPAT-BLOK-A_2026-10-01_080302.pdf",
              "PICK-000155622_LAZADA_2026-10-01_080400.pdf",
-             "PICK-000155625_GTL-SICEPAT-BLOKA_2026-10-01_090000.pdf")
+             "PICK-000155625_GTL-SICEPAT-BLOK-A_2026-10-01_090000.pdf")
         semua = ps.daftar_label(folder, "gtl-sicepat", saring_nama=False)
         # picklist Lazada (622) bukan nomor hilang; hanya 623 & 624 yang benar-benar terlompat
         assert ps.cari_nomor_terlompat(semua, "gtl-sicepat") == [155623, 155624]
@@ -558,12 +558,12 @@ def uji_daftar_label_event_folder_terpisah_dan_tidak_masuk_jenis_gabungan():
             "JNT_SPESIAL": "PICK-000200001_JNT_SPESIAL_A_2026-10-10_080000.pdf",
             "SPXHEMAT_SPESIAL": "PICK-000200002_SPXHEMAT_SPESIAL_B_2026-10-10_080100.pdf",
             "SPXHEMATPAGI_SPESIAL": "PICK-000200003_SPXHEMATPAGI_SPESIAL_C_2026-10-10_080200.pdf",
-            "SPXHEMAT_SATUAN": "PICK-000200004_SPXHEMAT-1QTY-REGULER-BLOKB_2026-10-10_080300.pdf",
-            "SPXHEMATPAGI_SATUAN": "PICK-000200005_SPXHEMATPAGI-1QTY-REGULER-BLOKB_2026-10-10_080400.pdf",
-            "SPXHEMAT_KOMBINASI": "PICK-000200006_SPXHEMAT-KOMBINASI-REGULER-BLOKA_2026-10-10_080500.pdf",
-            "SPXHEMATPAGI_KOMBINASI": "PICK-000200007_SPXHEMATPAGI-KOMBINASI-REGULER-BLOKA_2026-10-10_080600.pdf",
-            "SPX_STANDARD": "PICK-000200008_SPX-STANDARD-BLOKA_2026-10-10_080700.pdf",
-            "SPX_PAGI": "PICK-000200009_SHOPEE-PAGI-SPX-STANDARD-BLOKA_2026-10-10_080800.pdf",
+            "SPXHEMAT_SATUAN": "PICK-000200004_SPXHEMAT-1QTY-REGULER-BLOK-B_2026-10-10_080300.pdf",
+            "SPXHEMATPAGI_SATUAN": "PICK-000200005_SPXHEMATPAGI-1QTY-REGULER-BLOK-B_2026-10-10_080400.pdf",
+            "SPXHEMAT_KOMBINASI": "PICK-000200006_SPXHEMAT-KOMBINASI-REGULER-BLOK-A_2026-10-10_080500.pdf",
+            "SPXHEMATPAGI_KOMBINASI": "PICK-000200007_SPXHEMATPAGI-KOMBINASI-REGULER-BLOK-A_2026-10-10_080600.pdf",
+            "SPX_STANDARD": "PICK-000200008_SPX-STANDARD-BLOK-A_2026-10-10_080700.pdf",
+            "SPX_PAGI": "PICK-000200009_SHOPEE-PAGI-SPX-STANDARD-BLOK-A_2026-10-10_080800.pdf",
         }
         for sub, nama in isi.items():
             (folder / sub).mkdir()
@@ -597,7 +597,7 @@ def uji_pola_spesial_mengenali_awalan_kurir_event():
     for nama, nomor in cocok.items():
         m = ps.POLA_SPESIAL.match(nama)
         assert m and int(m.group(1)) == nomor, nama
-    assert not ps.POLA_SPESIAL.match("PICK-000000007_SPXHEMAT-1QTY-REGULER-BLOKB_2026-10-10.pdf")
+    assert not ps.POLA_SPESIAL.match("PICK-000000007_SPXHEMAT-1QTY-REGULER-BLOK-B_2026-10-10.pdf")
     print("  POLA_SPESIAL: mengenali awalan SPXHEMAT_/SPXHEMATPAGI_ selain JNT_/SPX_")
 
 
@@ -607,7 +607,7 @@ def uji_nomor_terlompat_event_tidak_menghitung_jenis_event_lain():
         for sub, nama in (("SPXHEMAT_SPESIAL", "PICK-000000100_SPXHEMAT_SPESIAL_A_2026-10-10_080000.pdf"),
                           ("SPXHEMATPAGI_SPESIAL", "PICK-000000101_SPXHEMATPAGI_SPESIAL_B_2026-10-10_080100.pdf"),
                           ("SPXHEMAT_SPESIAL", "PICK-000000102_SPXHEMAT_SPESIAL_C_2026-10-10_080200.pdf"),
-                          ("SPX_STANDARD", "PICK-000000103_SPX-STANDARD-BLOKA_2026-10-10_080300.pdf")):
+                          ("SPX_STANDARD", "PICK-000000103_SPX-STANDARD-BLOK-A_2026-10-10_080300.pdf")):
             (folder / sub).mkdir(exist_ok=True)
             _buat(folder / sub, nama)
         hemat = ps.daftar_label(folder, "spesial-spx-hemat", saring_nama=False)
@@ -751,8 +751,8 @@ def uji_kumpulkan_label_beberapa_jenis_berurutan_tanpa_duplikat():
         isi = {
             "JNT_SPESIAL": ["PICK-000300005_JNT_SPESIAL_A_2026-10-10_080000.pdf",
                             "PICK-000300001_JNT_SPESIAL_B_2026-10-10_080100.pdf"],
-            "JNT_SATUAN": ["PICK-000300003_JNT-1QTY-REGULER-BLOKB_2026-10-10_080200.pdf"],
-            "SPXHEMAT_SATUAN": ["PICK-000300002_SPXHEMAT-1QTY-REGULER-BLOKB_2026-10-10_080300.pdf"],
+            "JNT_SATUAN": ["PICK-000300003_JNT-1QTY-REGULER-BLOK-B_2026-10-10_080200.pdf"],
+            "SPXHEMAT_SATUAN": ["PICK-000300002_SPXHEMAT-1QTY-REGULER-BLOK-B_2026-10-10_080300.pdf"],
         }
         for sub, nama_file in isi.items():
             (folder / sub).mkdir()
@@ -784,7 +784,7 @@ def uji_kumpulkan_label_beberapa_jenis_berurutan_tanpa_duplikat():
         # nomor ...2 & ...3 ada di jenis lain sesi yang sama (bukan hilang); ...4 memang tidak ada
         assert ps.nomor_terlompat_semua(folder, ["spesial-jnt", "satuan-jnt"]) == [300004]
         assert ps.nomor_terlompat_semua(folder, ["spesial-jnt"]) == [300004]
-        _buat(folder / "SPXHEMAT_SATUAN", "PICK-000300004_SPXHEMAT-1QTY-REGULER-BLOKB_x.pdf")
+        _buat(folder / "SPXHEMAT_SATUAN", "PICK-000300004_SPXHEMAT-1QTY-REGULER-BLOK-B_x.pdf")
         assert ps.nomor_terlompat_semua(folder, ["spesial-jnt", "satuan-jnt"]) == []
     print("  kumpulkan_label: beberapa jenis berurutan (tiap jenis urut PICK), file ganda sekali "
           "cetak, sudah-tercetak dilewati, folder kosong aman")
@@ -800,7 +800,7 @@ def uji_main_jenis_banyak_pilih_printer_sekali():
         label = Path(tmp) / "label-pengiriman"
         folder = label / "2026-10-10" / "1"
         for sub, nama_file in (("JNT_SPESIAL", "PICK-000400001_JNT_SPESIAL_A_2026-10-10_080000.pdf"),
-                               ("JNT_SATUAN", "PICK-000400002_JNT-1QTY-REGULER-BLOKB_2026-10-10_080100.pdf")):
+                               ("JNT_SATUAN", "PICK-000400002_JNT-1QTY-REGULER-BLOK-B_2026-10-10_080100.pdf")):
             (folder / sub).mkdir(parents=True)
             _buat(folder / sub, nama_file)
         log_dir = Path(tmp) / "logs"
@@ -828,7 +828,7 @@ def uji_main_jenis_banyak_pilih_printer_sekali():
                 mock.patch.object(sys, "argv", ["print_spesial.py", "--folder", str(folder), "--jenis", "satuan-jnt,spesial-jnt"]):
             assert ps.main() == 0
         # urutan = urutan jenis yang diminta (satuan dulu), printer & konfirmasi masing-masing 1x
-        assert dicetak == ["PICK-000400002_JNT-1QTY-REGULER-BLOKB_2026-10-10_080100.pdf",
+        assert dicetak == ["PICK-000400002_JNT-1QTY-REGULER-BLOK-B_2026-10-10_080100.pdf",
                            "PICK-000400001_JNT_SPESIAL_A_2026-10-10_080000.pdf"], dicetak
         assert panggilan == {"printer": 1, "konfirmasi": 1}, panggilan
         # dijalankan lagi: semuanya sudah tercatat tercetak -> tidak ada yang dicetak ulang
@@ -898,7 +898,7 @@ def uji_main_semua_sesi_malam_dan_pagi_sekali_jalan():
                                      (hari_ini, "1", 400)):
             folder = label / tanggal / sesi / "JNT_SATUAN"
             folder.mkdir(parents=True)
-            _buat(folder, f"PICK-{nomor:09d}_JNT-1QTY-REGULER-BLOKB_x.pdf")
+            _buat(folder, f"PICK-{nomor:09d}_JNT-1QTY-REGULER-BLOK-B_x.pdf")
         log_dir = Path(tmp) / "logs"
         dicetak, panggilan = [], {"printer": 0, "input": 0}
 
@@ -1106,10 +1106,10 @@ def uji_cetak_bulk_hasil_pilah_satuan_dan_satuan_dikurasi():
         for sesi in ("1", "2", "3"):
             folder_satuan = tgl / sesi / "SATUAN"
             folder_satuan.mkdir(parents=True)
-            _buat(folder_satuan, f"PICK-00000000{sesi}_1QTY-REGULER-BLOKB_2026-10-13_081500.pdf")
+            _buat(folder_satuan, f"PICK-00000000{sesi}_1QTY-REGULER-BLOK-B_2026-10-13_081500.pdf")
         for awalan, nama in (("SPESIAL-SATUAN-1-2-3", "SPESIAL-SATUAN_B_3resi.pdf"),
                              ("SPESIAL-SATUAN-1-2-3", "SPESIAL-SATUAN_A_4resi.pdf"),
-                             ("SISA-SATUAN-1-2-3", "SISA-SATUAN_1QTY-REGULER-BLOKB_9resi.pdf")):
+                             ("SISA-SATUAN-1-2-3", "SISA-SATUAN_1QTY-REGULER-BLOK-B_9resi.pdf")):
             (tgl / awalan).mkdir(exist_ok=True)
             _buat(tgl / awalan, nama)
         (tgl / "SPESIAL-SATUAN-1-2-3" / "detail-resi-spesial-satuan-1-2-3.xlsx").write_bytes(b"x")   # bukan PDF
@@ -1117,7 +1117,7 @@ def uji_cetak_bulk_hasil_pilah_satuan_dan_satuan_dikurasi():
         assert "spesial-satuan" in ps.JENIS_LABEL and "sisa-satuan" in ps.JENIS_LABEL
         assert [f.name for f in ps.daftar_label(tgl / "3", "spesial-satuan")] == [
             "SPESIAL-SATUAN_A_4resi.pdf", "SPESIAL-SATUAN_B_3resi.pdf"]       # urut nama, xlsx tidak ikut
-        assert [f.name for f in ps.daftar_label(tgl / "3", "sisa-satuan")] == ["SISA-SATUAN_1QTY-REGULER-BLOKB_9resi.pdf"]
+        assert [f.name for f in ps.daftar_label(tgl / "3", "sisa-satuan")] == ["SISA-SATUAN_1QTY-REGULER-BLOK-B_9resi.pdf"]
         assert ps.daftar_label(tgl / "1", "spesial-satuan") == [] == ps.daftar_label(tgl / "2", "sisa-satuan")
         assert ps.nomor_terlompat_semua(tgl / "3", ["spesial-satuan", "sisa-satuan"]) == []
         assert any(j == ["spesial-satuan", "sisa-satuan"] for _, g in ps.MENU for _, j in g)   # ada di menu
@@ -1135,7 +1135,7 @@ def uji_cetak_bulk_hasil_pilah_satuan_dan_satuan_dikurasi():
             assert len(belum) == 1                                          # --cetak-ulang-semua tetap bisa
             belum, lap = ps.kumpulkan_label(tgl / "3", ["spesial-satuan", "sisa-satuan"])
             assert [f.name for f in belum] == ["SPESIAL-SATUAN_A_4resi.pdf", "SPESIAL-SATUAN_B_3resi.pdf",
-                                               "SISA-SATUAN_1QTY-REGULER-BLOKB_9resi.pdf"], belum
+                                               "SISA-SATUAN_1QTY-REGULER-BLOK-B_9resi.pdf"], belum
             ps.catat_sudah_dicetak(belum[0])
             assert len(ps.kumpulkan_label(tgl / "3", ["spesial-satuan", "sisa-satuan"])[0]) == 2   # tercetak dilewati
             # lupakan_sudah_dicetak: hanya yang diminta dihapus dari catatan

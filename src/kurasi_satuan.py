@@ -115,6 +115,6 @@ def daftar_hasil(folder_sesi: Path, awalan: str) -> list[Path]:
     urut = lambda d: (KURIR_HASIL.index(k) if (k := kurir_folder(d.name)) else -1, d.name)
     for d in sorted(folder_tanggal.glob(f"{awalan}-*"), key=urut):
         if d.is_dir():
-            # angka di nama dibandingkan sebagai angka: BLOKA2 sebelum BLOKA10
+            # angka di nama dibandingkan sebagai angka: BLOK-A2 sebelum BLOK-A10
             hasil += sorted((f for f in d.glob("*.pdf") if f.is_file()), key=lambda f: kunci_rak(f.name))
     return hasil

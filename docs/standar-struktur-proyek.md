@@ -8,7 +8,7 @@ menjelaskan isinya tanpa perlu buka dulu. Berlaku untuk penamaan **baru** ke dep
 Supaya root tidak berantakan, hanya boleh berisi:
 
 - **Folder** (semua kode, dokumentasi, dan data ada di dalam folder masing-masing,
-  lihat bagian 6)
+  lihat bagian 7)
 - `.env`, `.gitignore` — file konfigurasi
 - `proses-pesanan.bat` — satu-satunya `.bat` di root (tombol buka app, dulu `buka-app.bat`).
   SEMUA `.bat` lain (`proses-harian`, `proses-malam`, `cetak-label`, `jalankan` — juga dipanggil
@@ -21,6 +21,8 @@ Supaya root tidak berantakan, hanya boleh berisi:
   `laporan-sku-spesial/`, dan `riwayat_picklist.xlsx` (+ `.csv` fallback-nya) — TIDAK dikomit.
   Dua sub-folder lain DIKOMIT (dikecualikan di `.gitignore` lewat `data/*` + `!data/...`):
   `data/prototype-desktop/` (UI desktop, `index.html`) dan `data/template/`.
+  Juga ada (tidak dikomit): `operator.json` (operator per PC), `cache-rak-bundle.json` (cache rak SKU
+  bundle), `gdrive-zip/` (zip sementara sebelum disalin ke Google Drive).
 - `data/template/picklist-form-kosong.xlsx` — template PICKLIST per sesi (dikomit; dibuat ulang lewat
   `src/buat_template_picklist.py`). Hasilnya `PICKLIST.xlsx` (+ `.menulis` sementara) ada di
   folder sesi `label-pengiriman/YYYY-MM-DD/N/`, bukan di root.
@@ -94,8 +96,9 @@ Nama file laporan/label yang di-generate `src/main.py`/`src/jubelio.py`/
 `SKU_Spesial_2026-09-30_0654.pdf`, `PICK-000155300_1QTY-REGULER_...pdf`, folder sesi
 `label-pengiriman/2026-09-30/5/`, DAN subfolder di dalamnya seperti `SPESIAL`/
 `JNT_SPESIAL`/`SPX_SPESIAL` (Alur 1), `URGENT` (Alur 2), `SATUAN`/`JNT_SATUAN`/`SPX_SATUAN`
-dan `KOMBINASI`/`JNT_KOMBINASI`/`SPX_KOMBINASI` (Alur 3) — lihat `SUBFOLDER_URGENT`/
-`SUBFOLDER_SATUAN`/`SUBFOLDER_KOMBINASI` & `_gabung_kurir()` di `src/proses_label.py`)
+dan `KOMBINASI`/`JNT_KOMBINASI`/`SPX_KOMBINASI` (Alur 3), serta folder Shopee Pagi, J&T Siang,
+SPX Standard, GTL-SiCepat spesial, dan mode event — daftar lengkapnya konstanta `SUBFOLDER_*` &
+`_gabung_kurir()` di `src/proses_label.py`; pola namanya di bagian 6)
 **TIDAK** mengikuti aturan kebab-case di atas dan **sengaja tidak diubah** oleh
 standarisasi ini, karena:
 
@@ -109,12 +112,41 @@ standarisasi ini, karena:
   bernomor `N` di dalam `label-pengiriman/`) — ganti strukturnya bisa merusak fungsi
   itu.
 
-Kalau suatu saat pola ini mau distandarkan juga, lakukan sebagai perubahan kode
+Kalau suatu saat pengecualian di bagian 6 mau distandarkan juga, lakukan sebagai perubahan kode
 tersendiri (bukan bagian dari rapi-rapi struktur folder), dan uji dulu lewat
 `tests/test_main.py` (pembuatan sesi) dan `tests/test_print_spesial.py` (pencarian
 sesi terbaru).
 
-## 6. Struktur saat ini
+## 6. Aturan nama hasil generate
+
+Pola yang dipakai untuk nama **baru** yang dibuat program:
+
+- Folder sesi, awalan label, dan folder hasil: HURUF BESAR.
+- `_` memisahkan **kurir** dari **bagian** (`JNT_SATUAN`, `SPXHEMAT_KOMBINASI`) serta memisahkan
+  bagian-bagian nama file (`PICK-..._<label>_<tanggal>_<jam>.pdf`).
+- `-` memisahkan **kata** di dalam satu bagian (`JNT-SIANG-SPESIAL`, `SPESIAL-SATUAN`).
+- Blok rak ditulis terpisah: `BLOK-A`, `BLOK-A1`, `BLOK-AB` (sejak 2026-12-09; label lama `BLOKA` tetap
+  dikenali pilah satuan).
+- Kode kurir ditulis tanpa pemisah: `JNT`, `JNTNDD`, `SPX`, `SPXHEMAT`, `SPXHEMATPAGI`, `SPXSTD`.
+- File jurnal/catatan di `logs/` dan `data/`: huruf kecil, `snake_case` (`picklist_terhenti.jsonl`).
+- Jenis cetak (`--jenis`): huruf kecil, kebab-case.
+
+**Pengecualian yang sudah terlanjur ada — JANGAN diganti.** Nama-nama ini dibaca ulang oleh cetak,
+pemulihan sesi, pilah satuan, dan catatan "sudah dicetak"; menggantinya membuat sesi lama tidak
+terbaca atau label tercetak dobel:
+
+| Nama | Menyimpang karena |
+|---|---|
+| `SPX_PAGI`, `JNT_SIANG`, `SPX_STANDARD`, `GTL_SICEPAT_SPESIAL` | `_` dipakai sebagai pemisah kata |
+| label `JNTSIANG-1QTY-REGULER` (dibanding `JNT-SIANG-*`) | tanpa pemisah di `JNTSIANG` |
+| label `SHOPEE-PAGI-*` di folder `SPX_PAGI` / `SPX-PAGI-SPESIAL` | "Shopee Pagi" = "SPX Pagi" |
+| `detail-resi-spesial-gtl-sicepat.xlsx` di akar folder sesi | detail spesial lain ada di dalam subfoldernya |
+| jenis `jnt-siang-spesial`, `spx-pagi-spesial` (dibanding `spesial-jnt`, `satuan-jnt-siang`) | urutan kata terbalik |
+| kelas `jnt-siang-satuan` di `pulihkan_sesi.py` | jenis cetaknya `satuan-jnt-siang` |
+| `resi-tercetak-*.jsonl`, `resi-sedang-dicetak.json`, `resi-dobel_*.txt`, `metrik-*.jsonl`, `cache-rak-bundle.json` | kebab-case di `logs/`/`data/` |
+| `SKU_Spesial_<tanggal>.pdf` | huruf kapital di awal kata |
+
+## 7. Struktur saat ini
 
 ```
 proses-pesanan-otomatis/
@@ -138,6 +170,7 @@ proses-pesanan-otomatis/
 │  ├─ referensi-implementasi-sku-spesial-awal.md
 │  ├─ analisa-alur-cetak-label.md
 │  ├─ desain-pecah-per-blok-rak.md
+│  ├─ rencana-pecah-satuan-per-sub-blok.md
 │  ├─ panduan-sinkron-google-drive.md
 │  ├─ referensi-api-jubelio.md
 │  ├─ cetak-bulk-label.md

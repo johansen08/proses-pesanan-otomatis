@@ -14,16 +14,16 @@ Satu-satunya sumber aturan: `BLOK_RAK` + `blok_rak()` di `src/sku_spesial.py`.
 ## Aturan
 
 - Semua picklist lintas SKU (1 qty & kombinasi reguler, urgent GTL-SiCepat, Shopee Pagi, J&T Resi
-  Siang termasuk satuannya, SPX Standard) dipecah `BLOKA`, `BLOKB`, `BLOKC`, `BLOKD`, lalu
+  Siang termasuk satuannya, SPX Standard) dipecah `BLOK-A`, `BLOK-B`, `BLOK-C`, `BLOK-D`, lalu
   `LAINNYA`; urutan itu = urutan pembuatan picklist. Blok kosong dilewati.
-- Label: mis. `JNT-1QTY-REGULER-BLOKA1`, `KOMBINASI-REGULER-BLOKC`, `SHOPEE-PAGI-BLOKB`.
+- Label: mis. `JNT-1QTY-REGULER-BLOK-A1`, `KOMBINASI-REGULER-BLOK-C`, `SHOPEE-PAGI-BLOK-B`.
 - **Satuan dipecah per sub-blok** (1 Qty Reguler harian & event, satuan J&T Resi Siang): sub-blok = huruf +
-  angka pertama (`A1-12-4` -> `A1`), label `BLOKA1`, `BLOKA2`, `BLOKB1`, ... urut angka, hanya yang berisi
-  (rak baru otomatis ikut). Bundle yang barangnya di beberapa sub-blok satu blok -> `BLOKA`; lintas blok ->
+  angka pertama (`A1-12-4` -> `A1`), label `BLOK-A1`, `BLOK-A2`, `BLOK-B1`, ... urut angka, hanya yang berisi
+  (rak baru otomatis ikut). Bundle yang barangnya di beberapa sub-blok satu blok -> `BLOK-A`; lintas blok ->
   `LAINNYA`. Alur lain tetap per blok. Sakelar: `sku_spesial.PECAH_SATUAN_PER_SUB_BLOK` (`False` = per blok).
 - **Bagian Kombinasi reguler** (J&T/SPX, harian & event): pesanan yang barangnya tersebar di >1 blok dapat
-  picklist per gabungan blok, sesudah `BLOKD`: `BLOKAB`, `BLOKAC`, `BLOKAD`, `BLOKBC`, `BLOKBD`, `BLOKCD`,
-  `BLOKABC`, `BLOKABD`, `BLOKACD`, `BLOKBCD`, `BLOKABCD` (`GABUNGAN_BLOK`). Gabungan kosong tidak dibuat.
+  picklist per gabungan blok, sesudah `BLOK-D`: `BLOK-AB`, `BLOK-AC`, `BLOK-AD`, `BLOK-BC`, `BLOK-BD`, `BLOK-CD`,
+  `BLOK-ABC`, `BLOK-ABD`, `BLOK-ACD`, `BLOK-BCD`, `BLOK-ABCD` (`GABUNGAN_BLOK`). Gabungan kosong tidak dibuat.
 - `LAINNYA`: rak kosong/tak dikenal; di luar bagian Kombinasi juga item yang tersebar di lebih dari satu blok.
 - SKU spesial tidak dipecah; urutannya menurut nomor rak dengan angka dibandingkan sebagai angka
   (`A1-2` sebelum `A1-10`, `kunci_rak()`).

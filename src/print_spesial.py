@@ -9,21 +9,21 @@ subfolder terkait jenis yang dipilih lewat --jenis (lihat JENIS_LABEL):
                         proses_label.py), HANYA file bertanda `_SPESIAL_` yang ikut
                         (mis. PICK-000155621_SPESIAL_TRC1_2026-10-01_080302.pdf).
   --jenis gtl-sicepat -> subfolder URGENT (Alur 2), HANYA file GTL-SiCepat yang ikut (nama
-                        file mengandung `_GTL-SICEPAT`, mis. GTL-SICEPAT-BLOKA). Label
+                        file mengandung `_GTL-SICEPAT`, mis. GTL-SICEPAT-BLOK-A). Label
                         Lazada di subfolder yang sama TIDAK ikut (jenis `lazada` sendiri).
   --jenis lazada     -> subfolder URGENT, HANYA file Lazada (PICK-..._LAZADA_...). Dicetak
                         dengan SKALA 68% (lihat SKALA_LAZADA) - berlaku untuk SEMUA jalur cetak
                         file Lazada (jenis ini, --file dari UI desktop, --ulang, lanjut sebagian).
   --jenis satuan     -> subfolder SATUAN/JNT_SATUAN/SPX_SATUAN (Alur 3 bagian "1qty"),
-                        SEMUA PDF ikut (mis. 1QTY-REGULER-BLOKA).
+                        SEMUA PDF ikut (mis. 1QTY-REGULER-BLOK-A).
   --jenis kombinasi  -> subfolder KOMBINASI/JNT_KOMBINASI/SPX_KOMBINASI (Alur 3
                         bagian "kombinasi"), SEMUA PDF ikut (mis.
-                        KOMBINASI-REGULER-BLOKB).
+                        KOMBINASI-REGULER-BLOK-B).
   --jenis spesial-jnt / spesial-spx / satuan-jnt / satuan-spx / kombinasi-jnt /
   kombinasi-spx -> sama dengan tiga jenis di atas, tapi HANYA subfolder kurir itu
                         (JNT_SPESIAL, SPX_SATUAN, dst - hasil --kurir jnt/spx).
-  --jenis spx-pagi   -> subfolder SPX_PAGI (--shopee-pagi), SEMUA PDF ikut (SHOPEE-PAGI-BLOK*).
-  --jenis jnt-siang  -> subfolder JNT_SIANG (--jnt-siang), SEMUA PDF ikut (JNT-SIANG-BLOK*).
+  --jenis spx-pagi   -> subfolder SPX_PAGI (--shopee-pagi), SEMUA PDF ikut (SHOPEE-PAGI-BLOK-*).
+  --jenis jnt-siang  -> subfolder JNT_SIANG (--jnt-siang), SEMUA PDF ikut (JNT-SIANG-BLOK-*).
   Mode EVENT (proses-event.bat, lihat docs/jadwal-proses.md) - jenis TERPISAH, tidak ikut
   jenis gabungan di atas (spesial/satuan/kombinasi tetap hanya folder harian):
   --jenis spesial-jnt-ndd / satuan-jnt-ndd / kombinasi-jnt-ndd -> subfolder JNTNDD_SPESIAL /
@@ -35,7 +35,7 @@ subfolder terkait jenis yang dipilih lewat --jenis (lihat JENIS_LABEL):
   --jenis spesial-spx-hemat-pagi / satuan-spx-hemat-pagi / kombinasi-spx-hemat-pagi -> subfolder
                         SPXHEMATPAGI_* (--event --kurir spx-hemat-pagi, Shopee Pagi s.d. 12:00).
   --jenis spx-standard -> subfolder SPX_STANDARD (--spx-standard), SEMUA PDF ikut
-                        (SPX-STANDARD-BLOK*). Versi Shopee Pagi-nya (--spx-standard --pagi)
+                        (SPX-STANDARD-BLOK-*). Versi Shopee Pagi-nya (--spx-standard --pagi)
                         masuk SPX_PAGI, tercetak lewat --jenis spx-pagi.
 Beberapa jenis bisa dicetak dalam SATU sesi (printer dipilih sekali, konfirmasi sekali):
   --jenis spesial-jnt,satuan-jnt,kombinasi-jnt   (daftar jenis dipisah koma, dicetak berurutan)
@@ -172,8 +172,8 @@ POLA_SPESIAL = re.compile(
 SUBFOLDER_SPESIAL = [TAG_SPESIAL] + [f"{v}_{TAG_SPESIAL}" for v in KURIR_LABEL_FILE.values()]
 
 # Pola generik untuk jenis selain `spesial`: label gtl-sicepat/satuan/kombinasi TIDAK
-# punya tag unik di nama file (variatif: GTL-SiCepat-BLOKA, 1QTY-REGULER-BLOKA,
-# KOMBINASI-REGULER-BLOKB, dst - lihat proses_label.py), jadi keanggotaan "ikut dicetak
+# punya tag unik di nama file (variatif: GTL-SiCepat-BLOK-A, 1QTY-REGULER-BLOK-A,
+# KOMBINASI-REGULER-BLOK-B, dst - lihat proses_label.py), jadi keanggotaan "ikut dicetak
 # jenis ini" ditentukan LOKASI SUBFOLDER (lihat JENIS_LABEL & daftar_label() di bawah),
 # ditambah FILTER_NAMA untuk subfolder yang dipakai bersama - pola ini cuma dipakai
 # mengekstrak nomor PICK di awal nama file (selalu ada di semua label, lihat _nama_file()

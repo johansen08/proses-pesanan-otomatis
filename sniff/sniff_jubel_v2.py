@@ -9,7 +9,7 @@ Yang direkam:
   - WebSocket (pesan kirim/terima), navigasi, tab dibuka/ditutup, download + filenya
 
 Cara pakai:
-  1. Jalankan run_sniff_jubel.bat -> browser terbuka di halaman login Jubelio
+  1. Jalankan batekam-jubelio.bat -> browser terbuka di halaman login Jubelio
   2. Lakukan aksi yang ingin direkam (boleh buka banyak tab)
   3. Kembali ke jendela hitam (console) ini lalu tekan ENTER untuk berhenti
      (jangan Ctrl+C dan jangan tutup browser dulu, supaya file HAR sempat ditulis)

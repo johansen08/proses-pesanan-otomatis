@@ -46,12 +46,12 @@ non-satuan, SPX Standard, semua jalur SKU spesial.
 
 ## 4. Desain
 
-- Label: `JNT-1QTY-REGULER-BLOKA1`, `...-BLOKA2`, urut A1, A2, ..., D, lalu `LAINNYA`. Angka diurutkan
+- Label: `JNT-1QTY-REGULER-BLOK-A1`, `...-BLOK-A2`, urut A1, A2, ..., D, lalu `LAINNYA`. Angka diurutkan
   sebagai angka. Sub-blok tidak ditulis tetap di kode: rak baru (mis. `A3`) otomatis ikut.
 - Subfolder dan jenis cetak tetap (`JNT_SATUAN`, `SPX_SATUAN`), tidak ada `.bat` atau menu baru.
 - Cadangan bertingkat:
-  1. Satu sub-blok diketahui -> `BLOKA1`.
-  2. Barang bundle tersebar di `A1` dan `A2` (satu blok) -> `BLOKA`.
+  1. Satu sub-blok diketahui -> `BLOK-A1`.
+  2. Barang bundle tersebar di `A1` dan `A2` (satu blok) -> `BLOK-A`.
   3. Lintas blok atau rak tidak diketahui -> `LAINNYA` (sama seperti sekarang).
   4. Gagal ambil data rak -> cadangan Excel/`LAINNYA`, proses tetap jalan.
 - Aturan hanya di `src/sku_spesial.py` (fungsi `sub_blok_rak()` di samping `blok_rak()`), dengan
@@ -76,7 +76,7 @@ non-satuan, SPX Standard, semua jalur SKU spesial.
   bila tim belum siap.
 - Lebih banyak picklist = proses TIPE lebih lama (belum diukur) dan lebih banyak baris Excel.
 - Request filter rak naik dari 4 menjadi sekitar 11 per langkah (berjalan paralel).
-- Hari peralihan: `pilah_satuan` bisa memuat label `BLOKA` lama dan `BLOKA1` baru sekaligus; tetap
+- Hari peralihan: `pilah_satuan` bisa memuat label `BLOK-A` lama dan `BLOK-A1` baru sekaligus; tetap
   jalan, hanya jadi kelompok sisa terpisah.
 
 ## 7. Keputusan

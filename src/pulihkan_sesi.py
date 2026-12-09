@@ -53,8 +53,8 @@ def dari_pdf(folder_sesi: Path) -> dict[str, dict]:
     return hasil
 
 
-# Kode kurir di awal label satuan/kombinasi saat kurir dipisah (JNT-1QTY-REGULER-BLOKA, SPXHEMAT-KOMBINASI-REGULER-
-# BLOKA, ...) = nilai KURIR_KODE_FILE_SEMUA di proses_label.py; terpanjang dulu supaya SPXHEMATPAGI tidak
+# Kode kurir di awal label satuan/kombinasi saat kurir dipisah (JNT-1QTY-REGULER-BLOK-A, SPXHEMAT-KOMBINASI-REGULER-
+# BLOK-A, ...) = nilai KURIR_KODE_FILE_SEMUA di proses_label.py; terpanjang dulu supaya SPXHEMATPAGI tidak
 # terbaca SPXHEMAT.
 KODE_KURIR = ("SPXHEMATPAGI", "SPXHEMAT", "SPXSTD", "JNTNDD", "JNT", "SPX")
 POLA_KURIR_BAGIAN = re.compile(rf"^({'|'.join(KODE_KURIR)})-(1QTY-REGULER|KOMBINASI-REGULER)")

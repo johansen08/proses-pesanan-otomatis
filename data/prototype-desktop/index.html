@@ -657,11 +657,11 @@ async function tickAPI(){
 const JENIS={
  'Spesial J&T':['JNT_SPESIAL_TRC1','JNT_SPESIAL_TRC4','JNT_SPESIAL_GL-FNA-2'],
  'Spesial SPX':['SPX_SPESIAL_T01-PTAA-5','SPX_SPESIAL_C226-GTJ-1'],
- 'Satuan J&T':['JNT_1QTY-REGULER-BLOKA','JNT_1QTY-REGULER-BLOKB','JNT_1QTY-REGULER-BLOKC'],
- 'Satuan SPX':['SPX_1QTY-REGULER-BLOKA','SPX_1QTY-REGULER-BLOKB','SPX_1QTY-REGULER-LAINNYA'],
- 'Kombinasi J&T':['JNT_KOMBINASI-REGULER-BLOKA','JNT_KOMBINASI-REGULER-BLOKB'],
- 'Kombinasi SPX':['SPX_KOMBINASI-REGULER-BLOKA','SPX_KOMBINASI-REGULER-LAINNYA'],
- 'GTL-SiCepat':['URGENT-GTL-SICEPAT-BLOKA','URGENT-GTL-SICEPAT-BLOKB'],
+ 'Satuan J&T':['JNT_1QTY-REGULER-BLOK-A','JNT_1QTY-REGULER-BLOK-B','JNT_1QTY-REGULER-BLOK-C'],
+ 'Satuan SPX':['SPX_1QTY-REGULER-BLOK-A','SPX_1QTY-REGULER-BLOK-B','SPX_1QTY-REGULER-LAINNYA'],
+ 'Kombinasi J&T':['JNT_KOMBINASI-REGULER-BLOK-A','JNT_KOMBINASI-REGULER-BLOK-B'],
+ 'Kombinasi SPX':['SPX_KOMBINASI-REGULER-BLOK-A','SPX_KOMBINASI-REGULER-LAINNYA'],
+ 'GTL-SiCepat':['URGENT-GTL-SICEPAT-BLOK-A','URGENT-GTL-SICEPAT-BLOK-B'],
  'Urgent Lazada · skala 68%':['LAZADA']};
 const BLN=['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
 let HARI0=new Date(),API=false;
@@ -884,10 +884,10 @@ async function initCetak(){
    PILAH SATUAN - cari SKU yang bisa dikelompokkan jadi spesial dari label SATUAN yang sudah dibuat
    (prototype: data contoh; backend = src/pilah_satuan.py, READ-ONLY ke Jubelio)
    ========================================================= */
-const PSKU=[['TL001','BLOKA'],['MX-5054-4','BLOKB'],['T01-PTAA-5','BLOKC'],['GL-FND-1','BLOKD'],['GL-FNE-6','BLOKA'],['ZU12','BLOKB'],['MX-5040-2','BLOKA'],['M1-BWAD-1','BLOKB'],['T01-BSCR-1','BLOKC'],['TRO1','BLOKD'],['ZB6','BLOKA'],['C226-GTJ-3','BLOKB'],
-  ['BM-AKS28-11','BLOKA'],['T01-PTAD-4','BLOKC'],['ZQ-8','BLOKD'],['MX1010-2','LAINNYA'],['ZL-5','BLOKB'],['C225-UB11-2','BLOKA'],['T01-PTAH-3','BLOKA'],['GL-FNA-1','BLOKC'],['M2-KCM19-4','BLOKD'],['ZC7','BLOKA'],['TPJ2','BLOKB'],['MX-5015-34','BLOKA']];
-const PWARNA={BLOKA:'l1',BLOKB:'l2',BLOKC:'l3',BLOKD:'l4',LAINNYA:''};
-const PKEL=['BLOKA','BLOKB','BLOKC','BLOKD','LAINNYA'];
+const PSKU=[['TL001','BLOK-A'],['MX-5054-4','BLOK-B'],['T01-PTAA-5','BLOK-C'],['GL-FND-1','BLOK-D'],['GL-FNE-6','BLOK-A'],['ZU12','BLOK-B'],['MX-5040-2','BLOK-A'],['M1-BWAD-1','BLOK-B'],['T01-BSCR-1','BLOK-C'],['TRO1','BLOK-D'],['ZB6','BLOK-A'],['C226-GTJ-3','BLOK-B'],
+  ['BM-AKS28-11','BLOK-A'],['T01-PTAD-4','BLOK-C'],['ZQ-8','BLOK-D'],['MX1010-2','LAINNYA'],['ZL-5','BLOK-B'],['C225-UB11-2','BLOK-A'],['T01-PTAH-3','BLOK-A'],['GL-FNA-1','BLOK-C'],['M2-KCM19-4','BLOK-D'],['ZC7','BLOK-A'],['TPJ2','BLOK-B'],['MX-5015-34','BLOK-A']];
+const PWARNA={'BLOK-A':'l1','BLOK-B':'l2','BLOK-C':'l3','BLOK-D':'l4',LAINNYA:''};
+const PKEL=['BLOK-A','BLOK-B','BLOK-C','BLOK-D','LAINNYA'];
 const PKUR={JNT:'J&amp;T',SPX:'SPX',LAIN:'Lain'};   // J&T dan SPX selalu dipilah terpisah (folder per kurir)
 const PDATA={},PAPI={},PLANJ={};   // PLANJ[tanggal] = label hasil pilah yang SISA-nya bisa dilanjutkan (mis. ["1-2"])
 function pilahHari(t){   // mode server: dari /api/pilah/sesi; tanpa server: sesi contoh deterministik
@@ -1084,8 +1084,8 @@ function gambarPilah(){
    (prototype: data contoh; backend = main.py --pulihkan-sesi [--picklist ..] [--jalankan], belum disambung ke server)
    ========================================================= */
 const PLNAMA=[['JNT_SPESIAL','T01-PTAA-67'],['JNT_SPESIAL','TRC4'],['JNT_SPESIAL','GL-FNA-3'],['SPX_SPESIAL','BM-AKS28-7'],['SPX_SPESIAL','MX1010-1'],['SPX_SPESIAL','C223-ANT78-1'],
-  ['JNT_SATUAN','1QTY-REGULER-BLOKA'],['JNT_SATUAN','1QTY-REGULER-BLOKB'],['JNT_SATUAN','1QTY-REGULER-BLOKC'],['SPX_SATUAN','1QTY-REGULER-BLOKA'],['SPX_SATUAN','1QTY-REGULER-BLOKB'],
-  ['JNT_KOMBINASI','KOMBINASI-REGULER-BLOKA'],['JNT_KOMBINASI','KOMBINASI-REGULER-BLOKB'],['SPX_KOMBINASI','KOMBINASI-REGULER-BLOKC'],['SPX_KOMBINASI','KOMBINASI-REGULER-LAINNYA'],
+  ['JNT_SATUAN','1QTY-REGULER-BLOK-A'],['JNT_SATUAN','1QTY-REGULER-BLOK-B'],['JNT_SATUAN','1QTY-REGULER-BLOK-C'],['SPX_SATUAN','1QTY-REGULER-BLOK-A'],['SPX_SATUAN','1QTY-REGULER-BLOK-B'],
+  ['JNT_KOMBINASI','KOMBINASI-REGULER-BLOK-A'],['JNT_KOMBINASI','KOMBINASI-REGULER-BLOK-B'],['SPX_KOMBINASI','KOMBINASI-REGULER-BLOK-C'],['SPX_KOMBINASI','KOMBINASI-REGULER-LAINNYA'],
   ['JNT_SPESIAL','ZU7'],['JNT_SPESIAL','MX-5043-1'],['SPX_SPESIAL','T01-BSCT-3'],['SPX_SPESIAL','C222-AK394-13'],['SPX_SPESIAL','M2-KCM26-1'],['(sesi)','SAMPEL-TIKTOK']];
 const PLDATA={};
 const PLAPI={},PLNEXT={};
