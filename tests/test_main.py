@@ -308,11 +308,11 @@ def uji_pulihkan_sesi_daftar_picklist_dari_jurnal_dan_pdf():
         (sesi / "SPESIAL").mkdir(parents=True)
         (sesi / "SATUAN").mkdir()
         (sesi / "SPESIAL" / "PICK-000166100_SPESIAL_T01-PTAA-67_2026-10-19_172147.pdf").write_bytes(b"x")
-        (sesi / "SATUAN" / "PICK-000166137_1QTY-REGULER-2A_2026-10-19_174142.pdf").write_bytes(b"x")
+        (sesi / "SATUAN" / "PICK-000166137_1QTY-REGULER-BLOKB_2026-10-19_174142.pdf").write_bytes(b"x")
         (sesi / "PICK-000166099_SAMPEL-TIKTOK_2026-10-19_172024.pdf").write_bytes(b"x")
         d = ps.dari_pdf(sesi)
         assert d["PICK-000166100"] == {"nama": "T01-PTAA-67", "tag": "SPESIAL", "subfolder": None}, d
-        assert d["PICK-000166137"] == {"nama": "1QTY-REGULER-2A", "tag": None, "subfolder": "SATUAN"}, d
+        assert d["PICK-000166137"] == {"nama": "1QTY-REGULER-BLOKB", "tag": None, "subfolder": "SATUAN"}, d
         assert d["PICK-000166099"] == {"nama": "SAMPEL-TIKTOK", "tag": None, "subfolder": None}, d
         pg.atur_folder(tmp)
         _tulis_terhenti("dibuat", "PICK-000166101", "T01-PTAA-75", sesi, "x", "SPESIAL", None)
@@ -334,20 +334,20 @@ def uji_pulihkan_sesi_picklist_tanpa_pdf_dan_jurnal_ikut_dari_picklist_xlsx():
         (sesi / "JNT_SPESIAL").mkdir(parents=True)
         (sesi / "SATUAN").mkdir()
         (sesi / "JNT_SPESIAL" / "PICK-000000010_JNT_SPESIAL_AAA_2026-10-19_200000.pdf").write_bytes(b"x")
-        (sesi / "SATUAN" / "PICK-000000012_1QTY-REGULER-2A_2026-10-19_200100.pdf").write_bytes(b"x")
+        (sesi / "SATUAN" / "PICK-000000012_1QTY-REGULER-BLOKB_2026-10-19_200100.pdf").write_bytes(b"x")
         wb = Workbook()
         ws = wb.active
         for baris, (no, total, resi, jenis) in enumerate([
                 (10, 3, 3, "AAA"), (11, 3, 0, "BBB"),                # 11: spesial tanpa resi -> tanpa PDF
-                (12, 5, 5, "1QTY-REGULER-2A"), (13, 4, 0, "ZZZ"),
-                (14, 9, 9, "1QTY-REGULER-3A"), (15, None, None, "PICKLIST CANCEL"),
-                (16, 8, 8, "LAZADA"), (17, 8, 8, "KOMBINASI-REGULER-LANTAI1")], start=6):
+                (12, 5, 5, "1QTY-REGULER-BLOKB"), (13, 4, 0, "ZZZ"),
+                (14, 9, 9, "1QTY-REGULER-BLOKC"), (15, None, None, "PICKLIST CANCEL"),
+                (16, 8, 8, "LAZADA"), (17, 8, 8, "KOMBINASI-REGULER-BLOKA")], start=6):
             ws.cell(baris, 12, no), ws.cell(baris, 13, total), ws.cell(baris, 14, resi), ws.cell(baris, 20, jenis)
         wb.save(sesi / "PICKLIST.xlsx")
         d = ps.daftar_picklist(None, sesi, "2026-10-19/11")
         assert list(d) == [f"PICK-{n:09d}" for n in (10, 11, 12, 13, 14, 16, 17)], list(d)      # 15 = PICKLIST CANCEL
         assert d["PICK-000000011"] == {"nama": "BBB", "tag": "JNT_SPESIAL", "subfolder": None}, d["PICK-000000011"]
-        assert d["PICK-000000014"] == {"nama": "1QTY-REGULER-3A", "tag": None, "subfolder": "SATUAN"}
+        assert d["PICK-000000014"] == {"nama": "1QTY-REGULER-BLOKC", "tag": None, "subfolder": "SATUAN"}
         assert d["PICK-000000016"] == {"nama": "LAZADA", "tag": None, "subfolder": "URGENT"}
         assert d["PICK-000000017"]["subfolder"] == "KOMBINASI"
         status = ps.status_sesi(sesi, "2026-10-19/11", None, {}, set())
@@ -385,7 +385,7 @@ def uji_pulihkan_sesi_cli_paralel_excel_berurutan_nomor():
         folder = label / "2026-10-19" / "10"
         for n in range(1, 6):
             (folder / "SATUAN").mkdir(parents=True, exist_ok=True)
-            (folder / "SATUAN" / f"PICK-00000000{n}_1QTY-REGULER-2A_2026-10-19_0{n}0000.pdf").write_bytes(b"x")
+            (folder / "SATUAN" / f"PICK-00000000{n}_1QTY-REGULER-BLOKB_2026-10-19_0{n}0000.pdf").write_bytes(b"x")
         args = SimpleNamespace(pulihkan_sesi="2026-10-19/10", jalankan=True, paralel=5)
         with mock.patch.object(m, "FOLDER_LABEL", label), mock.patch.object(m, "FOLDER_LOG", Path(tmp) / "logs"), \
                 mock.patch.object(m, "login", return_value="T"), \
@@ -493,7 +493,7 @@ def uji_muat_data_excel_snapshot_dipakai_ulang_antar_langkah():
     import snapshot_siap_proses as sp
 
     df = pd.DataFrame({"No pesanan": ["A1", "A2", "B1"], "SKU": ["S", "S", "T"], "qty": [1, 1, 1],
-                       "Kurir": ["J&T Express", "SPX Hemat", "J&T Express"], "Rak": ["1A", "1A", "2A"]})
+                       "Kurir": ["J&T Express", "SPX Hemat", "J&T Express"], "Rak": ["A1-1-1 /1", "A1-1-1 /1", "B1-1-1 /1"]})
     unduhan, panggilan_nilai = [], []
 
     def ambil_nilai(token, dicari, semua_halaman=True):
@@ -526,7 +526,7 @@ def uji_muat_data_excel_snapshot_dipakai_ulang_antar_langkah():
         assert data["tak_ketemu"] == ["B1"], data
         # pesanan kandidat BARU yang belum ada di snapshot: dicari satu per satu (tanpa paging penuh)
         df2 = pd.concat([df, pd.DataFrame({"No pesanan": ["C1"], "SKU": ["U"], "qty": [1],
-                                           "Kurir": ["J&T Express"], "Rak": ["3A"]})], ignore_index=True)
+                                           "Kurir": ["J&T Express"], "Rak": ["C1-1-1 /1"]})], ignore_index=True)
         panggilan_nilai.clear()
 
         def ambil_nilai2(token, dicari, semua_halaman=True):
@@ -594,14 +594,14 @@ def uji_event_jnt_siang_diterima_tanpa_kurir_dan_kelas_jenis_pulihan_per_kurir()
     salah = types.SimpleNamespace(**{**vars(ok), "jnt_siang": False})
     assert m.pesan_salah_mode_event(salah) is not None
     # tebakan jenis pemulihan: label per kurir TIDAK jatuh ke "spesial" lagi
-    assert ps.kelas_jenis("JNT-1QTY-REGULER-2A") == "satuan-JNT"
-    assert ps.kelas_jenis("SPXHEMATPAGI-KOMBINASI-REGULER-LANTAI1") == "kombinasi-SPXHEMATPAGI"
-    assert ps.kelas_jenis("SPXHEMAT-1QTY-REGULER-3A") == "satuan-SPXHEMAT"
+    assert ps.kelas_jenis("JNT-1QTY-REGULER-BLOKB") == "satuan-JNT"
+    assert ps.kelas_jenis("SPXHEMATPAGI-KOMBINASI-REGULER-BLOKA") == "kombinasi-SPXHEMATPAGI"
+    assert ps.kelas_jenis("SPXHEMAT-1QTY-REGULER-BLOKC") == "satuan-SPXHEMAT"
     assert ps.kelas_jenis("JNTNDD-KOMBINASI-REGULER-LAINNYA") == "kombinasi-JNTNDD"
-    assert ps.kelas_jenis("SPX-1QTY-REGULER-1B") == "satuan-SPX"
-    assert ps.kelas_jenis("SPX-STANDARD-LANTAI2") == "spx-standard"
-    assert ps.kelas_jenis("SHOPEE-PAGI-SPX-STANDARD-LANTAI1") == "spx-pagi"
-    assert ps.kelas_jenis("1QTY-REGULER-2A") == "satuan" and ps.kelas_jenis("KOMBINASI-REGULER-LANTAI1") == "kombinasi"
+    assert ps.kelas_jenis("SPX-1QTY-REGULER-BLOKA") == "satuan-SPX"
+    assert ps.kelas_jenis("SPX-STANDARD-BLOKB") == "spx-standard"
+    assert ps.kelas_jenis("SHOPEE-PAGI-SPX-STANDARD-BLOKA") == "spx-pagi"
+    assert ps.kelas_jenis("1QTY-REGULER-BLOKB") == "satuan" and ps.kelas_jenis("KOMBINASI-REGULER-BLOKA") == "kombinasi"
     assert ps.kelas_jenis("T01-PTAA-5") == "spesial"                     # SKU biasa tetap spesial
     assert ps.bawaan_jenis("satuan-JNT") == (None, "JNT_SATUAN")
     assert ps.bawaan_jenis("kombinasi-SPXHEMATPAGI") == (None, "SPXHEMATPAGI_KOMBINASI")
@@ -715,7 +715,7 @@ def _jalankan_reguler(args):
     log = logging.getLogger("uji-main")
     with mock.patch.object(m, "login", return_value="TOK"), \
             mock.patch.object(m, "baca_excel", return_value=_df_event()), \
-            mock.patch.object(m, "_lengkapi_fallback_bundle", side_effect=lambda k, df, g, l: (g, l)), \
+            mock.patch.object(m, "_lengkapi_fallback_bundle", side_effect=lambda k, df, b: b), \
             mock.patch.object(proses_label, "Klien"), \
             mock.patch.object(proses_label, "proses_reguler", return_value=[]) as proses, \
             mock.patch.object(proses_label, "rencana_reguler") as rencana, \
@@ -963,10 +963,8 @@ def uji_reguler_mengembalikan_pesanan_yang_dilepas_dari_spesial():
             mock.patch.object(m, "_klien_pracek", lambda t: None),
             mock.patch.object(m, "muat_data_excel", lambda log, a, t: (None, None)),
             mock.patch.object(m, "hitung_sku_spesial", lambda df, nilai, kh: (None, ringkasan)),
-            mock.patch.object(m, "rak_dominan_per_sku", lambda df: {}),
-            mock.patch.object(m, "grup_rak_per_pesanan", lambda *a: {}),
-            mock.patch.object(m, "lantai_per_pesanan", lambda *a: {}),
-            mock.patch.object(m, "_lengkapi_fallback_bundle", lambda k, df, g, l: (g, l)),
+            mock.patch.object(m, "blok_per_pesanan", lambda df: {}),
+            mock.patch.object(m, "_lengkapi_fallback_bundle", lambda k, df, b: b),
             mock.patch("proses_label.Klien", lambda token: object()),
             mock.patch("proses_label.rencana_reguler",
                        lambda k, resi, *a, **kw: tertangkap.__setitem__("resi", set(resi))),

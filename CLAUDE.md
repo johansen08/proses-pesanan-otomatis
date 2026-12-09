@@ -68,6 +68,13 @@ menampilkan rencana) kecuali diberi flag `--jalankan`, yang baru benar-benar men
 Jubelio. `bat\proses-harian-uji.bat` adalah kembaran `bat\proses-harian.bat` yang selalu memakai mode
 uji — pakai ini untuk mencoba perubahan sebelum menjalankan `bat\proses-harian.bat` sungguhan.
 
+## Rak gudang = blok A-D (bukan lantai)
+
+Nomor rak berformat `A1-1-1 /1`: huruf pertama = **blok**. Semua picklist lintas SKU dipecah
+`BLOKA`..`BLOKD` + `LAINNYA` (sejak 2026-12-09); aturannya hanya di `sku_spesial.BLOK_RAK`/`blok_rak()`.
+Detail: [docs/desain-pecah-per-blok-rak.md](docs/desain-pecah-per-blok-rak.md). Label `LANTAI*`/`2A`
+di catatan lama atau folder sesi lama = skema sebelumnya.
+
 ## Arsitektur
 
 Lima modul di `src/` (snake_case wajib — lihat
@@ -89,19 +96,19 @@ project secara umum, root tidak boleh berisi file `.py`):
   oleh `print_spesial.py` (lihat di bawah).
   **GTL-SiCepat spesial** (2026-10-23): langkah TERSENDIRI "Spesial GTL & SiCepat" (`main.py --urgent --channel gtl-sicepat-spesial`, ada di SEMUA TIPE/EVENT/MALAM, tepat SEBELUM "Urgent GTL & SiCepat") mengecek SKU yang punya
   >= `MIN_RESI` (3) pesanan (1 item, qty 1, bukan bundle, bukan `C225-UB`, nilai != 0; `pisah_spesial_per_sku()` via `items-to-pick`,
-  read-only, gagal = semua ke lantai) -> picklist `GTL-SICEPAT-SPESIAL-<SKU>` di subfolder SENDIRI `GTL_SICEPAT_SPESIAL`
+  read-only, gagal = semua dipecah per blok) -> picklist `GTL-SICEPAT-SPESIAL-<SKU>` di subfolder SENDIRI `GTL_SICEPAT_SPESIAL`
   (bukan URGENT; jenis cetak `gtl-spesial`, tampil "GTL-SiCepat Spesial" di UI Cetak & menu `cetak-label.bat`) dibuat DULU, sisanya baru
-  dipecah LANTAI1/2/3/LAINNYA (tetap URGENT, jenis `gtl-sicepat`; pemulihan sesi mengenali keduanya lewat `kelas_jenis()`). Detail resi: `detail-resi-spesial-gtl-sicepat.xlsx` di folder sesi
+  dipecah per blok rak BLOKA/B/C/D/LAINNYA (tetap URGENT, jenis `gtl-sicepat`; pemulihan sesi mengenali keduanya lewat `kelas_jenis()`). Detail resi: `detail-resi-spesial-gtl-sicepat.xlsx` di folder sesi
   (`detail_spesial_terpisah()`, ikut ditulis jalur `--lanjut`/pemulihan selama nama label dipertahankan). Tes: `tests/test_proses_label.py`.
-  **SPX Pagi spesial** (TIPE 2; langkah TERSENDIRI "Spesial SPX <= 12.00 (Resi Pagi)" = `main.py --shopee-pagi --spesial-saja`, tepat sebelum langkah "SPX <= 12.00 (Resi Pagi)" = `--shopee-pagi` yang kini hanya per lantai; `proses_shopee_pagi(spesial_saja=)`): SKU dengan >= `MIN_RESI` pesanan (aturan sama, `pisah_spesial_per_sku()`) dibuat picklist `SHOPEE-PAGI-SPESIAL-<SKU>` di folder `SPX-PAGI-SPESIAL` (PDF per SKU + `detail-resi-spesial-spx-pagi.xlsx` DI DALAM folder itu; sisa tetap `SHOPEE-PAGI-LANTAI*` di `SPX_PAGI`); jenis cetak `spx-pagi-spesial` (UI: "Shopee Pagi Spesial", menu `cetak-label.bat`). Peta awalan label -> subfolder/detail ada di `SPESIAL_TERPISAH` (`proses_label.py`), dipakai juga GTL-SiCepat.
-  **SPX Standard spesial (event, 2026-10-31)**: `main.py --spx-standard [--pagi] --spesial-saja` ("Spesial SPX Standard"/"Spesial SPX Standard Pagi <= 12.00", di SEMUA EVENT - TIPE/MALAM, tepat SEBELUM langkah per lantainya): SKU >= `MIN_RESI` pesanan SPX Standard -> picklist `SPX-STANDARD-SPESIAL-<SKU>` di `SPX_STANDARD` (pagi: `SHOPEE-PAGI-SPX-STANDARD-SPESIAL-<SKU>` di `SPX-PAGI-SPESIAL`), detail `detail-resi-spesial-spx-standard.xlsx` (pagi: file detail Shopee Pagi); lewat `SPESIAL_TERPISAH`, tanpa jenis cetak baru.
-  **J&T Resi Siang 3 langkah** (TIPE 4 & EVENT - TIPE 4, `main.py --jnt-siang [--spesial-saja|--satuan-saja]`, urut: "Spesial J&T <= 15.00 (Resi Siang)" -> "Satuan J&T <= 15.00 (Resi Siang)" -> "J&T <= 15.00 (Resi Siang)" per lantai; `_subkelompok_jnt_siang()`): spesial = picklist `JNT-SIANG-SPESIAL-<SKU>` di folder `JNT-SIANG-SPESIAL` (+ `detail-resi-spesial-jnt-siang.xlsx` di dalamnya, jenis cetak `jnt-siang-spesial`); satuan = pesanan 1 qty per grup rak, label `JNTSIANG-1QTY-REGULER-<rak>` di folder `JNTSIANG_SATUAN` (jenis cetak `satuan-jnt-siang`; folder satuan per kurir, jadi ikut `pilah_satuan` bebas jam bersama satuan jam sebelumnya - `cari_pdf_satuan(jendela=True)` membuang HANYA satuan gabungan sesi di luar jendela jam); sisanya per lantai di `JNT_SIANG`.
+  **SPX Pagi spesial** (TIPE 2; langkah TERSENDIRI "Spesial SPX <= 12.00 (Resi Pagi)" = `main.py --shopee-pagi --spesial-saja`, tepat sebelum langkah "SPX <= 12.00 (Resi Pagi)" = `--shopee-pagi` yang kini hanya per blok; `proses_shopee_pagi(spesial_saja=)`): SKU dengan >= `MIN_RESI` pesanan (aturan sama, `pisah_spesial_per_sku()`) dibuat picklist `SHOPEE-PAGI-SPESIAL-<SKU>` di folder `SPX-PAGI-SPESIAL` (PDF per SKU + `detail-resi-spesial-spx-pagi.xlsx` DI DALAM folder itu; sisa tetap `SHOPEE-PAGI-BLOK*` di `SPX_PAGI`); jenis cetak `spx-pagi-spesial` (UI: "Shopee Pagi Spesial", menu `cetak-label.bat`). Peta awalan label -> subfolder/detail ada di `SPESIAL_TERPISAH` (`proses_label.py`), dipakai juga GTL-SiCepat.
+  **SPX Standard spesial (event, 2026-10-31)**: `main.py --spx-standard [--pagi] --spesial-saja` ("Spesial SPX Standard"/"Spesial SPX Standard Pagi <= 12.00", di SEMUA EVENT - TIPE/MALAM, tepat SEBELUM langkah per bloknya): SKU >= `MIN_RESI` pesanan SPX Standard -> picklist `SPX-STANDARD-SPESIAL-<SKU>` di `SPX_STANDARD` (pagi: `SHOPEE-PAGI-SPX-STANDARD-SPESIAL-<SKU>` di `SPX-PAGI-SPESIAL`), detail `detail-resi-spesial-spx-standard.xlsx` (pagi: file detail Shopee Pagi); lewat `SPESIAL_TERPISAH`, tanpa jenis cetak baru.
+  **J&T Resi Siang 3 langkah** (TIPE 4 & EVENT - TIPE 4, `main.py --jnt-siang [--spesial-saja|--satuan-saja]`, urut: "Spesial J&T <= 15.00 (Resi Siang)" -> "Satuan J&T <= 15.00 (Resi Siang)" -> "J&T <= 15.00 (Resi Siang)" per blok; `_subkelompok_jnt_siang()`): spesial = picklist `JNT-SIANG-SPESIAL-<SKU>` di folder `JNT-SIANG-SPESIAL` (+ `detail-resi-spesial-jnt-siang.xlsx` di dalamnya, jenis cetak `jnt-siang-spesial`); satuan = pesanan 1 qty per blok rak, label `JNTSIANG-1QTY-REGULER-BLOK<x>` di folder `JNTSIANG_SATUAN` (jenis cetak `satuan-jnt-siang`; folder satuan per kurir, jadi ikut `pilah_satuan` bebas jam bersama satuan jam sebelumnya - `cari_pdf_satuan(jendela=True)` membuang HANYA satuan gabungan sesi di luar jendela jam); sisanya per blok di `JNT_SIANG`.
   **Optimasi P1 (2026-10-30)**: (1) `snapshot_siap_proses.py` - Excel Siap Proses + nilai pesanan diunduh SEKALI per TIPE/job (env `SNAPSHOT_SIAP_PROSES` diisi `menu_konsol.py` & `jalankan_harian.py`; `main.muat_data_excel()` memakainya, umur maks 30 menit, tanpa env = unduh baru seperti dulu; resi kandidat yang belum ada dicari terpisah `ambil_nilai_pesanan(semua_halaman=False)`); (2) pra-cek `main.pracek_lewati()` - `--label --tanpa-reguler` dilewati kalau pesanan Siap Proses kurir itu < `MIN_RESI`, `--reguler` kalau 0 (1 request `proses_label.jumlah_siap_proses()`, batas atas, gagal = lanjut); (3) `--jnt-siang --event` membuang J&T NDD (langkah event J&T Siang di `KATALOG_EVENT` membawa `--event`); (4) `pulihkan_sesi.kelas_jenis()` mengenali label per kurir (`satuan-JNT`, `kombinasi-SPXHEMAT`, `spx-standard`, `bawaan_jenis()`).
   **Optimasi P2 (2026-10-30)**: (1) spesial berbasis `items-to-pick` (GTL/SPX Pagi/J&T Siang) diurutkan menurut rak master (`_rak_per_sku()`, `rack_no` kartu item, SKU tanpa rak di akhir) seperti spesial Excel; (2) `buat_picklist()` memakai `_saring_item()` (bukan `_cek_item()` ketat): hanya PESANAN janggal (item lain, qty != 1, bundle bukan PTAA, hilang, lokasi di luar lokasi terbanyak) yang dikeluarkan, SKU tetap jadi selama >= `MIN_RESI`; pesanan SKU spesial yang tidak jadi picklist spesial (SKU dilewati/gagal atau dikeluarkan) dilaporkan `proses(dilepas=)` dan `main.proses_label_sku()` mengeluarkannya dari `resi_spesial_semua` supaya diproses picklist REGULER (dulu hilang sampai peringatan 'pesanan tak tersentuh'); (3) paket cetak `event-urgent-siang` (gtl-spesial, gtl-sicepat, jnt-siang-spesial, satuan-jnt-siang, jnt-siang) di grup EVENT menu cetak; (4) log durasi per fase (`_log_fase()`: picking | resi | pdf, dan fase buat picklist) untuk optimasi berbasis data.
   **Prefetch spesial (B3, 2026-10-30)**: `proses()` mencari pesanan (`cari_pesanan`, hanya BACA) `JENDELA_PREFETCH_SKU` (4) SKU ke depan di thread lain selagi picklist SKU sebelumnya dibuat; hasilnya dipakai `buat_picklist(pesanan_awal=)` HANYA percobaan pertama; pembuatan picklist tetap SERIAL berurutan (nomor PICK/deteksi terlompat); prefetch gagal = cari sendiri.
   **Optimasi 2026-11-11** (celah 3-4 menit tanpa log di antara "Kandidat (rencana)" dan "MEMPROSES"): (1) fallback rak SKU bundle
   (`main._lengkapi_fallback_bundle()`) memakai SATU pencarian per SKU (`_rak_komponen_bundle()`, cache di `Klien` + `data/cache-rak-bundle.json`
-  umur 30 menit, dibagi grup & lantai), SKU unik diresolusi paralel, ada log "Fallback rak SKU bundle: ..." dan waktunya masuk "Waktu buat daftar resi
+  umur 30 menit, per SKU), SKU unik diresolusi paralel, ada log "Fallback rak SKU bundle: ..." dan waktunya masuk "Waktu buat daftar resi
   spesial"/"Total waktu"; (2) `proses()` mengirim langkah 3-6 tiap picklist ke `Gelombang` SEGERA setelah picklist dibuat (dulu menunggu semua SKU
   selesai dibuat). Tes: `tests/test_proses_label.py`.
   **Ketahanan login (2026-11-11)**: `jubelio.login()` mengulang HTTP 502/503/504 (`MAKS_COBA_LOGIN_GATEWAY` 4x, jeda 5/10/15 dtk);
@@ -162,7 +169,7 @@ project secara umum, root tidak boleh berisi file `.py`):
   di teks label, lalu SKU dengan >= `MIN_RESI` resi (lintas sesi, per kurir) dibuatkan PDF per SKU
   di `label-pengiriman/<tanggal>/`. Tidak membuat picklist/resi baru. Halaman tak cocok = umumnya pesanan batal
   setelah dicetak. Hasil: `SPESIAL-SATUAN-<sesi>-<JNT|SPX|LAIN>/` (PDF per SKU + `detail-resi-spesial-satuan-<sesi>-<K>.xlsx`) dan
-  `SISA-SATUAN-<sesi>-<K>/` (sisa per kelompok rak 2A/3A/1B/2B/3B/LAINNYA). Label di `JNT*_SATUAN`/`SPX*_SATUAN` yang kurir Jubelio-nya kini beda dengan folder asal (kurir diganti setelah label dibuat; `pisah_salah_kurir()`)
+  `SISA-SATUAN-<sesi>-<K>/` (sisa per kelompok rak BLOKA/B/C/D/LAINNYA). Label di `JNT*_SATUAN`/`SPX*_SATUAN` yang kurir Jubelio-nya kini beda dengan folder asal (kurir diganti setelah label dibuat; `pisah_salah_kurir()`)
   dikeluarkan dari semua hasil & diperingatkan (CLI + UI, `salah_kurir`). Folder versi lama tanpa akhiran kurir tetap dikenali
   (`kurasi_satuan.folder_hasil_ada()`/`label_folder()`), dan yang sudah (sebagian) tercetak tidak boleh dibuat ulang per kurir (`KurasiBentrok`); `--sesi 1-2-3`, `--analisis-saja`, `--cache`, `--json`.
   Syarat spesial SAMA dengan spesial biasa (15-10-2026): awalan `C225-UB` dikecualikan, bundle (`bundle_item_id`; BD dst,
@@ -170,7 +177,7 @@ project secara umum, root tidak boleh berisi file `.py`):
   Pengaman: sesi yang PDF-nya diubah <2 menit lalu ditolak (proses harian masih menulis), server 409 selama job harian/download ulang berjalan;
   pilah ulang di atas PDF yang sudah dikurasi ke folder hasil LAIN ditolak (`KurasiBentrok`, resi dobel); cache analisis maks 15 menit;
   nomor PICK terlompat di antara picklist satuan = peringatan. `--tanpa-pdf` / UI "Hanya Excel" = daftar resi saja (label fisik sudah dicetak,
-  tidak menandai dikurasi). PDF SPESIAL-SATUAN bernama `SPESIAL-SATUAN_<K>_<rak>_<SKU>_<n>resi.pdf` -> urut cetak per kurir, lalu rak (1B,2A,2B,3A,3B,LAINNYA) lalu SKU.
+  tidak menandai dikurasi). PDF SPESIAL-SATUAN bernama `SPESIAL-SATUAN_<K>_<rak>_<SKU>_<n>resi.pdf` -> urut cetak per kurir, lalu blok rak (BLOKA..BLOKD,LAINNYA) lalu SKU.
   Penanda "dikurasi" (`src/kurasi_satuan.py`, `logs/satuan_dikurasi.json`): PDF satuan asal yang halamannya sudah dipindah ke folder hasil
   dianggap sudah tercetak oleh cetak bulk (`print_spesial.sudah_atau_dikurasi()`) & ditandai pill "dikurasi" di UI Cetak (disembunyikan bersama
   yang tercetak); berlaku selama folder hasilnya ada. Status "tercetak" file hasil dijaga bila dibuat ulang dengan isi identik (sidik SHA-256),
@@ -443,7 +450,7 @@ project secara umum, root tidak boleh berisi file `.py`):
 **Daftar pesanan berhalaman** (celah seri di batas halaman, lihat `wajib_cek`): semua daftar pesanan diambil lewat
 `jubelio.ambil_semua_halaman()` (di `proses_label.py` lewat `_ambil_berhalaman()`; JANGAN menulis loop halaman pesanan
 sendiri) - dipakai `_ambil_pesanan_channel_mentah()` (reguler/urgent/J&T Siang/sampel/`peringatan_sisa`), `cari_pesanan()`,
-`ambil_id_per_grup_rak()`, `pesanan_selesai_pick()`, `_pesanan_picklist()`, dan `jubelio.ambil_stok_kosong()`. Aturan: ASC
+`ambil_id_per_blok()`, `pesanan_selesai_pick()`, `_pesanan_picklist()`, dan `jubelio.ambil_stok_kosong()`. Aturan: ASC
 dari halaman terakhir ke 1, jumlah unik vs `totalCount`, kalau kurang ulangi `PUTARAN_HALAMAN` lalu hasil digabung &
 diurutkan ulang menurut `transaction_date` (filter sama di semua putaran). Tetap kurang = proses lanjut dengan peringatan
 "mungkin KURANG N pesanan" yang ikut rekap akhir (`peringatan_gagal`). `ambil_nilai_pesanan()` sengaja tidak memakainya
@@ -467,7 +474,7 @@ folder gabungan lama (`SPESIAL`/`SATUAN`/`KOMBINASI`) tetap dikenali.
 menu: EVENT - TIPE 1-4 + MALAM): J&T, SPX Hemat, SPX Standard dipisah seharian. Flag `--event` (bersama `--label`/
 `--reguler` + `--kurir jnt|spx-hemat|spx-hemat-pagi`) membuat penentuan SKU spesial dihitung PER
 KURIR (`kurir_hitung` di `sku_spesial.py`); SPX Standard tidak punya jalur spesial — hanya
-`--spx-standard [--pagi]`, dipecah per lantai. `--kurir spx-hemat`/`spx-hemat-pagi`/`jnt-ndd` tanpa
+`--spx-standard [--pagi]`, dipecah per blok. `--kurir spx-hemat`/`spx-hemat-pagi`/`jnt-ndd` tanpa
 `--event` ditolak (`main.pesan_salah_mode_event`). J&T NEXT-DAY DELIVERY (NDD) dipisah dari J&T lain: di mode event
 `--kurir jnt` diterjemahkan `main.terapkan_kurir_event()` menjadi kunci internal `jnt-event` (filter `j&t`, NDD dibuang
 di sisi klien; nama file/subfolder tetap `JNT_*`), sedangkan NDD = `--kurir jnt-ndd` (`JNTNDD_*`); tanpa `--event` `jnt`

@@ -49,7 +49,7 @@ KATALOG_EVENT: list[tuple[str, list[str]]] = [
     ("Satuan J&T ≤ 15.00 (Resi Siang)", ["--jnt-siang", "--satuan-saja", "--event"]),
     ("J&T ≤ 15.00 (Resi Siang)", ["--jnt-siang", "--event"]),
     ("Spesial SPX Standard Pagi ≤ 12.00", ["--spx-standard", "--pagi", "--spesial-saja"]),
-    ("SPX Standard Pagi ≤ 12.00 (per lantai)", ["--spx-standard", "--pagi"]),
+    ("SPX Standard Pagi ≤ 12.00 (per blok)", ["--spx-standard", "--pagi"]),
     ("SPX Hemat Pagi Spesial", ["--label", "--event", "--kurir", "spx-hemat-pagi", "--tanpa-reguler"]),
     ("SPX Hemat Pagi 1 qty reguler", ["--reguler", "--event", "--kurir", "spx-hemat-pagi", "--bagian", "1qty"]),
     ("SPX Hemat Pagi Kombinasi", ["--reguler", "--event", "--kurir", "spx-hemat-pagi", "--bagian", "kombinasi"]),
@@ -63,7 +63,7 @@ KATALOG_EVENT: list[tuple[str, list[str]]] = [
     ("SPX Hemat 1 qty reguler", ["--reguler", "--event", "--kurir", "spx-hemat", "--bagian", "1qty"]),
     ("SPX Hemat Kombinasi", ["--reguler", "--event", "--kurir", "spx-hemat", "--bagian", "kombinasi"]),
     ("Spesial SPX Standard", ["--spx-standard", "--spesial-saja"]),
-    ("SPX Standard (per lantai)", ["--spx-standard"]),
+    ("SPX Standard (per blok)", ["--spx-standard"]),
     ("Upload faktur & pesanan ke IRESIS", ["--upload-iresis"]),
 ]
 FLAG = dict(KATALOG)
@@ -104,12 +104,12 @@ _PERSIAPAN = ["Recheck stok", "Sampel TikTok (nilai 0)"]
 _URGENT = ["Urgent Lazada", "Spesial GTL & SiCepat", "Urgent GTL & SiCepat", "Urgent JNE & LEX"]
 _JNT = list(LANGKAH_JNT)
 _SPX = list(LANGKAH_SPX)
-_SIANG = ["Spesial J&T ≤ 15.00 (Resi Siang)", "Satuan J&T ≤ 15.00 (Resi Siang)", "J&T ≤ 15.00 (Resi Siang)"]   # urut: spesial, satuan, sisanya per lantai
-_E_PAGI = ["Spesial SPX Standard Pagi ≤ 12.00", "SPX Standard Pagi ≤ 12.00 (per lantai)", "SPX Hemat Pagi Spesial",
+_SIANG = ["Spesial J&T ≤ 15.00 (Resi Siang)", "Satuan J&T ≤ 15.00 (Resi Siang)", "J&T ≤ 15.00 (Resi Siang)"]   # urut: spesial, satuan, sisanya per blok
+_E_PAGI = ["Spesial SPX Standard Pagi ≤ 12.00", "SPX Standard Pagi ≤ 12.00 (per blok)", "SPX Hemat Pagi Spesial",
            "SPX Hemat Pagi 1 qty reguler", "SPX Hemat Pagi Kombinasi"]
 _E_SEHARIAN = [*_JNT, "J&T NDD Spesial", "J&T NDD 1 qty reguler", "J&T NDD Kombinasi",
                "SPX Hemat Spesial", "SPX Hemat 1 qty reguler", "SPX Hemat Kombinasi",
-               "Spesial SPX Standard", "SPX Standard (per lantai)"]
+               "Spesial SPX Standard", "SPX Standard (per blok)"]
 _IRESIS = [LANGKAH_IRESIS]
 
 # Isi preset tiap judul (himpunan; urutan eksekusi selalu mengikuti KATALOG/KATALOG_EVENT).

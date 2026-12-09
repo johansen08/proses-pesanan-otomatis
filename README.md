@@ -71,7 +71,7 @@ saja) membuat dua PDF daftar SKU spesial: J&T dan SPX.
 **Mode event (`--event`, hari 10.10 / 11.11 / 12.12 dst)**: J&T, **SPX Hemat**, dan **SPX
 Standard** dipisah seharian lewat `bat\proses-event.bat`. Di mode ini penentuan SKU spesial
 dihitung per kurir event (SPX Hemat sendiri); SPX Standard hanya dipecah per
-lantai. Lihat bagian 7 di bawah dan [docs/jadwal-proses.md](docs/jadwal-proses.md).
+blok rak. Lihat bagian 7 di bawah dan [docs/jadwal-proses.md](docs/jadwal-proses.md).
 
 Aturan SKU spesial dan data uji: lihat [docs/panduan-sku-spesial.md](docs/panduan-sku-spesial.md)
 (kode yang dipakai adalah file `.py` di folder `src/`; versi awal/kerangka ada di
@@ -218,13 +218,13 @@ reguler (bagian 3 di bawah), sama-sama lewat `ambil_pesanan_channel()`.
   difilter channel). Urgent-nya ditentukan kurir, bukan channel, jadi pesanan Tokopedia
   **asli** (`channel_id=128`) *dan* "Shop | Tokopedia" (`channel_id=131076`, nama lain TikTok
   Shop di Jubelio) dengan kurir itu sama-sama ikut. Volumenya besar, jadi dipecah per
-  **LANTAI** rak gudang (1/2/3/LAINNYA) — pola yang sama dengan bagian "kombinasi" picklist
-  sisa reguler (bagian 3 di bawah) lewat `_kelompok_kombinasi_per_lantai()`, tapi query rak
-  live-nya dibatasi kurir GTL/SiCepat (bukan J&T/SPX reguler). Label/nama file jadi
-  `GTL-SICEPAT-LANTAI1`/`GTL-SICEPAT-LANTAI2`/`GTL-SICEPAT-LANTAI3`/`GTL-SICEPAT-LAINNYA`,
-  masing-masing dipecah lagi kalau > 200 pesanan.
+  **BLOK** rak gudang (A/B/C/D/LAINNYA, lihat
+  [docs/desain-pecah-per-blok-rak.md](docs/desain-pecah-per-blok-rak.md)), dengan query rak
+  live yang dibatasi kurir GTL/SiCepat (bukan J&T/SPX reguler). Label/nama file jadi
+  `GTL-SICEPAT-BLOKA`/`BLOKB`/`BLOKC`/`BLOKD`/`LAINNYA`, masing-masing dipecah lagi kalau
+  > 200 pesanan.
 - **JNE-LEX**: semua pesanan kurir **JNE** (mis. `JNE-MP JNE`) atau **LEX** (`LEX ID`),
-  lintas channel, digabung jadi 1 picklist (volumenya kecil, tidak dipecah per lantai), TANPA
+  lintas channel, digabung jadi 1 picklist (volumenya kecil, tidak dipecah per blok), TANPA
   jam tunda. Dijalankan SETELAH Lazada & GTL-SiCepat, dan channel **Lazada DIKECUALIKAN** (Lazada juga
   memakai JNE/LEX, tapi tetap milik picklist Lazada - termasuk yang masih ditahan jam tunda - dan tidak
   boleh tercampur; lihat `KECUALI_CHANNEL_URGENT`); yang masuk hanya kurir ini di channel lain. Label/nama file `JNE-LEX`,
@@ -259,12 +259,12 @@ mode uji (tanpa `--jalankan`) masing-masing channel.
   bukan SKU, DAN disimpan di subfolder `URGENT` folder sesi (Lazada maupun GTL/SiCepat
   sama-sama di subfolder yang sama) — mis.
   `label-pengiriman/<tanggal>/<sesi>/URGENT/PICK-000155230_LAZADA_2026-09-29_150512.pdf`,
-  `label-pengiriman/<tanggal>/<sesi>/URGENT/PICK-000155231_GTL-SICEPAT-LANTAI1_2026-09-29_150612.pdf`.
+  `label-pengiriman/<tanggal>/<sesi>/URGENT/PICK-000155231_GTL-SICEPAT-BLOKA_2026-09-29_150612.pdf`.
   Beda dengan subfolder `SPESIAL` (bagian 2 di bawah): nama filenya TIDAK disisipi penanda
   `URGENT`, cuma lokasi penyimpanannya yang pindah ke subfolder itu (lihat parameter
   `subfolder` di `lanjutkan_picklist()`, `src/proses_label.py`). Tercatat juga di
   `data/riwayat_picklist.xlsx` dengan kolom SKU berisi `LAZADA` /
-  `GTL-SICEPAT-LANTAI1`/`LANTAI2`/`LANTAI3`/`LAINNYA`.
+  `GTL-SICEPAT-BLOKA`/`BLOKB`/`BLOKC`/`BLOKD`/`LAINNYA`.
 
 ## 2. Proses SKU spesial sampai label pengiriman (`--label`, `proses_label.py`)
 
@@ -284,14 +284,14 @@ bat\jalankan.bat --label --kurir jnt --jalankan                    # spesial + r
 bat\jalankan.bat --label --kurir jnt --tanpa-reguler --jalankan    # spesial J&T saja
 bat\jalankan.bat --label --kurir spx --tanpa-reguler --jalankan    # spesial SPX saja
 bat\jalankan.bat --lanjut PICK-000154839 --jalankan
-bat\jalankan.bat --lanjut PICK-000157269 --nama KOMBINASI-REGULER-LANTAI2 --subfolder KOMBINASI --sesi 2026-10-06/11 --jalankan
+bat\jalankan.bat --lanjut PICK-000157269 --nama KOMBINASI-REGULER-BLOKB --subfolder KOMBINASI --sesi 2026-10-06/11 --jalankan
 ```
 
 Urutan pakai: (1) mode uji semua SKU, (2) mode uji satu SKU, (3) jalankan sungguhan untuk
 **satu SKU** dan cek hasilnya di web Jubelio, (4) baru semua SKU. `--lanjut` dipakai untuk
 picklist yang prosesnya terhenti di tengah — **salin perintah lengkapnya dari Catatan
 `TERHENTI`** (blok PERHATIAN di akhir proses / `data/riwayat_picklist.xlsx`): perintah itu sudah
-membawa `--nama` (label, mis. `KOMBINASI-REGULER-LANTAI2` atau SKU-nya), `--subfolder`
+membawa `--nama` (label, mis. `KOMBINASI-REGULER-BLOKB` atau SKU-nya), `--subfolder`
 (`URGENT`/`SATUAN`/`KOMBINASI`/...) atau `--tag` (SKU spesial: `SPESIAL`/`JNT_SPESIAL`/
 `SPX_SPESIAL`), dan `--sesi` (folder sesi asal), sehingga PDF hasil lanjutan bernama & tersimpan
 persis seperti alur aslinya dan ikut tercetak lewat .bat cetak bulk per jenis. Tanpa opsi-opsi
@@ -343,15 +343,14 @@ di Jubelio, `channel_id=131076`) dan **Shopee** (`channel_id=64`) dengan kurir *
 yang **bukan** bagian SKU spesial hari itu digabung jadi picklist, dipecah 2 bagian:
 
 - **1 Qty Reguler**: 1 SKU, qty 1 (resi tunggal yang SKU-nya tidak mencapai syarat spesial) -
-  dipecah LAGI jadi beberapa picklist berdasarkan grup rak gudang (`GRUP_RAK` di
-  `src/proses_label.py`: `2A`, `3A`, `1B`, `2B`, `3B`, berurutan - grup `1A` tidak ada di
-  gudang ini), supaya picker tidak bolak-balik antar zona. Pesanan yang rak-nya di luar 5
-  grup itu digabung jadi 1 picklist `LAINNYA`. Grup yang tidak ada pesanannya dilewati (tidak
-  bikin picklist kosong). Lihat
-  [docs/desain-pecah-1qty-per-rak.md](docs/desain-pecah-1qty-per-rak.md)
-  untuk detail mekanismenya (endpoint `zones-racks-combination` + filter `combination[]`).
+  dipecah LAGI jadi beberapa picklist per **blok** rak gudang.
 - **Kombinasi Reguler**: sisanya — pesanan qty > 1 (multi-baris/multi-SKU atau 1 SKU qty > 1),
-  TIDAK dipecah per rak (tetap 1 picklist gabungan seperti sebelumnya).
+  juga dipecah per blok.
+
+Blok diambil dari huruf pertama nomor rak (`A1-1-1 /1` = blok A). Urutan picklist: `BLOKA`,
+`BLOKB`, `BLOKC`, `BLOKD`, lalu `LAINNYA` (rak kosong/tak dikenal atau barang tersebar di lebih
+dari satu blok); blok tanpa pesanan dilewati. Detail:
+[docs/desain-pecah-per-blok-rak.md](docs/desain-pecah-per-blok-rak.md).
 
 Resi yang sudah termasuk SKU spesial (dari `resi_per_sku` hasil `hitung_sku_spesial`)
 dikeluarkan dari kedua bagian ini, supaya tidak dobel proses dengan picklist SKU spesial.
@@ -380,11 +379,11 @@ bat\jalankan.bat --reguler --bagian kombinasi --kurir spx --jalankan  # kombinas
 
 Di semua TIPE `bat\proses-harian.bat`, langkah "J&T 1 qty reguler"/"J&T Kombinasi"/"SPX 1 qty
 reguler"/"SPX Kombinasi" = perintah di atas. `bat\proses-harian-uji.bat` = versi mode uji (tanpa
-`--jalankan`) yang sama. Kolom SKU di riwayat untuk bagian 1 Qty Reguler per kurir & grup rak
-(`J&T-1QTY-REGULER-2A`, `SPX-1QTY-REGULER-3A`, ... `-LAINNYA`), bagian Kombinasi Reguler per kurir
-& lantai rak (`J&T-KOMBINASI-REGULER-LANTAI1`, `SPX-KOMBINASI-REGULER-LAINNYA`, ...). Nama file PDF
+`--jalankan`) yang sama. Kolom SKU di riwayat untuk bagian 1 Qty Reguler per kurir & blok rak
+(`J&T-1QTY-REGULER-BLOKA`, `SPX-1QTY-REGULER-BLOKB`, ... `-LAINNYA`), bagian Kombinasi Reguler per kurir
+& blok rak (`J&T-KOMBINASI-REGULER-BLOKA`, `SPX-KOMBINASI-REGULER-LAINNYA`, ...). Nama file PDF
 tidak boleh memuat simbol `&` (dibuang otomatis), jadi khusus nama file J&T dituliskan `JNT`, mis.
-`label-pengiriman/<tanggal>/<sesi>/JNT_SATUAN/PICK-000155301_JNT-1QTY-REGULER-2A_...pdf`.
+`label-pengiriman/<tanggal>/<sesi>/JNT_SATUAN/PICK-000155301_JNT-1QTY-REGULER-BLOKA_...pdf`.
 
 Label PDF bagian "1 Qty Reguler" disimpan di subfolder `JNT_SATUAN`/`SPX_SATUAN` folder sesi,
 bagian "Kombinasi Reguler" di `JNT_KOMBINASI`/`SPX_KOMBINASI` (lihat `SUBFOLDER_SATUAN`/
@@ -422,9 +421,8 @@ Tidak ada lagi langkah/flag `--tulis-excel`. Penulisan ±60 ms per picklist.
 **Dijalankan MANUAL 1x sehari** (mis. jam 13:00) — **bukan** bagian alur otomatis
 `--label --jalankan`, dan **tidak** perlu download/hitung Excel. Semua pesanan Siap Proses
 channel **Shopee** saja (`channel_id=64`, tanpa filter kurir) yang jam pesannya (WIB)
-**maksimal jam 12:00 siang hari ini**, dipecah per **LANTAI** rak gudang (1/2/3/LAINNYA) —
-pola yang sama dengan bagian "kombinasi" picklist sisa reguler/urgent GTL-SiCepat lewat
-`_kelompok_kombinasi_per_lantai()` — masing-masing dipecah lagi kalau > 200 pesanan, diproses
+**maksimal jam 12:00 siang hari ini**, dipecah per **BLOK** rak gudang (A/B/C/D/LAINNYA) —
+pola yang sama dengan picklist sisa reguler/urgent GTL-SiCepat — masing-masing dipecah lagi kalau > 200 pesanan, diproses
 SAMPAI label PDF juga.
 
 ```bash
@@ -435,15 +433,15 @@ bat\jalankan.bat --shopee-pagi --jalankan    # sungguhan
 `bat\proses-harian.bat` TIPE 2, langkah "SPX <= 12.00 (SPX RESI PAGI)" = `bat\jalankan.bat --shopee-pagi
 --jalankan` (dijalankan cukup 1x sehari, jangan diulang di TIPE 3). `bat\proses-harian-uji.bat` = versi mode
 uji (tanpa `--jalankan`). Nama file & kolom SKU di riwayat:
-`SHOPEE-PAGI-LANTAI1`/`LANTAI2`/`LANTAI3`/`LAINNYA`, mis.
-`label-pengiriman/PICK-000155400_SHOPEE-PAGI-LANTAI1_...pdf`.
+`SHOPEE-PAGI-BLOKA`/`BLOKB`/`BLOKC`/`BLOKD`/`LAINNYA`, mis.
+`label-pengiriman/PICK-000155400_SHOPEE-PAGI-BLOKA_...pdf`.
 
 ## 5. Picklist J&T Resi Siang (`--jnt-siang`)
 
 **Dijalankan MANUAL 1x sehari** (mis. jam 15:00) — **bukan** bagian alur otomatis
 `--label --jalankan`, dan **tidak** perlu download/hitung Excel. Semua pesanan Siap Proses
 channel **TikTok Shop** (`channel_id=131076`), kurir **J&T saja**, yang jam pesannya (WIB)
-**maksimal jam 15:00 hari ini**, dipecah per **LANTAI** rak gudang (1/2/3/LAINNYA, sama pola
+**maksimal jam 15:00 hari ini**, dipecah per **BLOK** rak gudang (A/B/C/D/LAINNYA, sama pola
 dengan SPX Resi Pagi di atas), masing-masing dipecah lagi kalau > 200 pesanan, diproses
 SAMPAI label PDF juga. Aturan bisnis J&T: pesanan TikTok Shop wajib keluar hari itu lewat J&T
 paling lambat jam 15.00 (sejajar dengan aturan SPX Resi Pagi di atas, beda kurir dan beda jam
@@ -457,8 +455,8 @@ bat\jalankan.bat --jnt-siang --jalankan    # sungguhan
 `bat\proses-harian.bat` TIPE 4, langkah "J&T <= 15.00 (J&T RESI SIANG)" =
 `bat\jalankan.bat --jnt-siang --jalankan` (dijalankan cukup 1x sehari, jangan diulang di siklus
 setelahnya). `bat\proses-harian-uji.bat` = versi mode uji (tanpa `--jalankan`). Nama file & kolom
-SKU di riwayat: `JNT-SIANG-LANTAI1`/`LANTAI2`/`LANTAI3`/`LAINNYA`, mis.
-`label-pengiriman/PICK-000155500_JNT-SIANG-LANTAI1_...pdf`.
+SKU di riwayat: `JNT-SIANG-BLOKA`/`BLOKB`/`BLOKC`/`BLOKD`/`LAINNYA`, mis.
+`label-pengiriman/PICK-000155500_JNT-SIANG-BLOKA_...pdf`.
 
 ## 7. Mode event (`--event`, `--spx-standard`, `bat\proses-event.bat`)
 
@@ -470,7 +468,7 @@ jadwal & urutan langkah lengkap: [docs/jadwal-proses.md](docs/jadwal-proses.md) 
 |---|---|
 | J&T | spesial, 1 qty, kombinasi (`--event --kurir jnt`) |
 | SPX Hemat | spesial, 1 qty, kombinasi (`--event --kurir spx-hemat`) |
-| SPX Standard | hanya per lantai 1/2/3/LAINNYA (`--spx-standard`) |
+| SPX Standard | hanya per blok A/B/C/D/LAINNYA (`--spx-standard`) |
 
 ```bash
 bat\jalankan.bat --label --event --kurir jnt --tanpa-reguler --jalankan        # spesial J&T

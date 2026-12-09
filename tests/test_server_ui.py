@@ -51,14 +51,14 @@ def uji_server_ui_sesi_cetak_dan_penjagaan():
         label = Path(tmp) / "label-pengiriman"
         log_dir = Path(tmp) / "logs"
         a = "PICK-000000001_SPESIAL_A_x.pdf"
-        b = "PICK-000000002_1QTY-REGULER-2A_x.pdf"
+        b = "PICK-000000002_1QTY-REGULER-BLOKB_x.pdf"
         _buat(label / hari_ini.isoformat() / "1" / "SPESIAL", a)
         _buat(label / hari_ini.isoformat() / "1" / "SATUAN", b)
         j = "PICK-000000004_SPESIAL_J_x.pdf"
         _buat(label / hari_ini.isoformat() / "1" / "JNT_SPESIAL", j)   # harus tampil "Spesial J&T", BUKAN "Spesial"
-        _buat(label / kemarin / "3" / "KOMBINASI", "PICK-000000003_KOMBINASI-REGULER-LANTAI1_x.pdf")
+        _buat(label / kemarin / "3" / "KOMBINASI", "PICK-000000003_KOMBINASI-REGULER-BLOKA_x.pdf")
         _buat(label / lama / "1" / "SPESIAL", "PICK-000000009_SPESIAL_Z_x.pdf")     # di luar 3 hari
-        _buat(label / hari_ini.isoformat() / "2" / "SPX_PAGI", "PICK-000000010_SHOPEE-PAGI-LANTAI1_x.pdf")  # tampil sebagai "Shopee Pagi"
+        _buat(label / hari_ini.isoformat() / "2" / "SPX_PAGI", "PICK-000000010_SHOPEE-PAGI-BLOKA_x.pdf")  # tampil sebagai "Shopee Pagi"
         log_dir.mkdir()
         rel_a = f"{hari_ini.isoformat()}/1/SPESIAL/{a}"
         (log_dir / "sudah_dicetak.txt").write_text(str((label / rel_a).resolve()) + "\n", encoding="utf-8")
@@ -135,13 +135,13 @@ def uji_server_ui_urgent_lazada_kelompok_sendiri():
     with tempfile.TemporaryDirectory() as tmp:
         label = Path(tmp) / "label-pengiriman"
         urgent = label / hari_ini.isoformat() / "1" / "URGENT"
-        _buat(urgent, "PICK-000000002_LAZADA_x.pdf", "PICK-000000001_GTL-SICEPAT-LANTAI1_x.pdf",
+        _buat(urgent, "PICK-000000002_LAZADA_x.pdf", "PICK-000000001_GTL-SICEPAT-BLOKA_x.pdf",
               "PICK-000000003_JNE-LEX_x.pdf")
         with mock.patch.object(ps, "FOLDER_LABEL", label), \
                 mock.patch.object(ps, "FILE_SUDAH_DICETAK", Path(tmp) / "sudah_dicetak.txt"):
             d = su.data_sesi(hari_ini)
         jenis = {j["nama"]: [f["f"] for f in j["files"]] for j in d["hari"][0]["sesi"][0]["jenis"]}
-        assert jenis == {"GTL-SiCepat": ["PICK-000000001_GTL-SICEPAT-LANTAI1_x.pdf"],
+        assert jenis == {"GTL-SiCepat": ["PICK-000000001_GTL-SICEPAT-BLOKA_x.pdf"],
                          "Urgent Lazada · skala 68%": ["PICK-000000002_LAZADA_x.pdf"],
                          "URGENT": ["PICK-000000003_JNE-LEX_x.pdf"]}, jenis
     print("  server_ui: label Lazada tampil di kelompok 'Urgent Lazada - skala 68%', JNE-LEX tetap di URGENT")
@@ -169,8 +169,8 @@ def uji_server_ui_pilah_sesi_pemulihan():
     tgl = hari_ini.isoformat()
     with tempfile.TemporaryDirectory() as tmp:
         label = Path(tmp) / "label-pengiriman"
-        _buat(label / tgl / "11" / "SATUAN", f"PICK-000000002_1QTY-REGULER-2A_{tgl}_072000.pdf")
-        _buat(label / tgl / "11-PEMULIHAN" / "SATUAN", f"PICK-000000002_1QTY-REGULER-2A_{tgl}_180000.pdf")
+        _buat(label / tgl / "11" / "SATUAN", f"PICK-000000002_1QTY-REGULER-BLOKB_{tgl}_072000.pdf")
+        _buat(label / tgl / "11-PEMULIHAN" / "SATUAN", f"PICK-000000002_1QTY-REGULER-BLOKB_{tgl}_180000.pdf")
         (label / tgl / "11-PEMULIHAN" / "pulihan.json").write_text(_json.dumps({"asal": f"{tgl}/11"}), encoding="utf-8")
         with mock.patch.object(ps, "FOLDER_LABEL", label), mock.patch.object(pl, "MASA_TENANG_S", 0):
             sesi = su.data_pilah(hari_ini)["hari"][0]["sesi"]
@@ -190,9 +190,9 @@ def uji_server_ui_pilah_lanjutan():
     tgl = hari_ini.isoformat()
     with tempfile.TemporaryDirectory() as tmp:
         label = Path(tmp) / "label-pengiriman"
-        _buat(label / tgl / "1" / "SATUAN", f"PICK-000000002_1QTY-REGULER-2A_{tgl}_072000.pdf")
-        _buat(label / tgl / "2" / "SATUAN", f"PICK-000000003_1QTY-REGULER-2A_{tgl}_080000.pdf")
-        _buat(label / tgl / "SISA-SATUAN-1", "SISA-SATUAN_1QTY-REGULER-2A_1resi.pdf")   # sisa belum dilanjutkan
+        _buat(label / tgl / "1" / "SATUAN", f"PICK-000000002_1QTY-REGULER-BLOKB_{tgl}_072000.pdf")
+        _buat(label / tgl / "2" / "SATUAN", f"PICK-000000003_1QTY-REGULER-BLOKB_{tgl}_080000.pdf")
+        _buat(label / tgl / "SISA-SATUAN-1", "SISA-SATUAN_1QTY-REGULER-BLOKB_1resi.pdf")   # sisa belum dilanjutkan
         _buat(label / tgl / "SISA-SATUAN-9" / "sudah-dipilah-lagi", "SISA-SATUAN_x_1resi.pdf")   # sudah dipindah -> bukan
         with mock.patch.object(ps, "FOLDER_LABEL", label), mock.patch.object(pl, "MASA_TENANG_S", 0):
             assert su.data_pilah(hari_ini)["hari"][0]["lanjutan"] == ["1"]
@@ -219,7 +219,7 @@ def uji_server_ui_pulih_status_dan_job():
         log_dir.mkdir()
         sesi = label / tgl / "10"
         _buat(sesi / "SPESIAL", f"PICK-000000001_SPESIAL_A_{tgl}_172147.pdf", f"PICK-000000002_SPESIAL_B_{tgl}_172150.pdf")
-        _buat(sesi / "SATUAN", f"PICK-000000004_1QTY-REGULER-2A_{tgl}_172200.pdf")
+        _buat(sesi / "SATUAN", f"PICK-000000004_1QTY-REGULER-BLOKB_{tgl}_172200.pdf")
         (log_dir / "picklist_terhenti.jsonl").write_text("\n".join(_json.dumps(d) for d in [
             {"op": "dibuat", "picklist": "PICK-000000003", "nama": "C", "tag": "SPESIAL", "subfolder": None, "sesi": f"{tgl}/10"},
             {"op": "tambah", "picklist": "PICK-000000003", "nama": "C", "tag": "SPESIAL", "subfolder": None, "sesi": f"{tgl}/10",
@@ -626,12 +626,12 @@ def uji_server_ui_pilah_satuan():
                                       ("5", 1, "090000", "JNT_SATUAN")):       # satuan per kurir, bukan gabungan
             d = label / hari_ini / sesi / folder
             d.mkdir(parents=True)
-            c = canvas.Canvas(str(d / f"PICK-00000000{sesi}_1QTY-REGULER-2A_{hari_ini}_{jam}.pdf"))
+            c = canvas.Canvas(str(d / f"PICK-00000000{sesi}_1QTY-REGULER-BLOKB_{hari_ini}_{jam}.pdf"))
             for _ in range(n):
                 c.showPage()
             c.save()
         _buat(label / hari_ini / "3" / "SPESIAL", "PICK-000000009_SPESIAL_A_x.pdf")   # tanpa satuan: tidak masuk daftar
-        hasil_json = {"sesi": "1-2", "pdf": 2, "halaman": 5, "tak_cocok": 0, "spesial": [], "sisa": {"2A": 5},
+        hasil_json = {"sesi": "1-2", "pdf": 2, "halaman": 5, "tak_cocok": 0, "spesial": [], "sisa": {"BLOKB": 5},
                       "folder": [], "file": 0}
         diluncurkan = []
 
@@ -731,7 +731,7 @@ def uji_server_ui_pilah_satuan():
                     assert _panggil(port, "/api/pilah/buat", {"tanggal": hari_ini, "sesi": ["1"]})[0] == 400
                 # folder hasil tampil di menu Cetak sebagai pseudo-sesi
                 _buat(label / hari_ini / "SPESIAL-SATUAN-1-2", "SPESIAL-SATUAN_X_3resi.pdf")
-                _buat(label / hari_ini / "SISA-SATUAN-1-2", "SISA-SATUAN_1QTY-REGULER-2A_2resi.pdf")
+                _buat(label / hari_ini / "SISA-SATUAN-1-2", "SISA-SATUAN_1QTY-REGULER-BLOKB_2resi.pdf")
                 hari = su.data_sesi()["hari"][0]["sesi"]
                 # satuan asal yang dikurasi diberi penanda di data_sesi (UI menampilkan & tidak mencetaknya)
                 import kurasi_satuan
@@ -744,7 +744,7 @@ def uji_server_ui_pilah_satuan():
                     assert all("kurasi" not in f for s in hari for j in s["jenis"] for f in j["files"])   # tanpa penanda: tak ada kunci
                 judul = {s.get("judul"): s for s in hari if s.get("judul")}
                 assert set(judul) == {"SPESIAL-SATUAN-1-2", "SISA-SATUAN-1-2"}, [s["id"] for s in hari]
-                assert judul["SISA-SATUAN-1-2"]["jenis"][0]["files"][0]["rel"].endswith("SISA-SATUAN_1QTY-REGULER-2A_2resi.pdf")
+                assert judul["SISA-SATUAN-1-2"]["jenis"][0]["files"][0]["rel"].endswith("SISA-SATUAN_1QTY-REGULER-BLOKB_2resi.pdf")
             finally:
                 server.shutdown()
                 server.server_close()

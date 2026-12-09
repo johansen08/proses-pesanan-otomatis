@@ -4,6 +4,7 @@ Pemakaian:
     python src/sku_spesial.py "laporan siap proses.xlsx" --out laporan_sku_spesial.pdf
 """
 import argparse
+import re
 import sys
 import warnings
 from datetime import datetime
@@ -29,7 +30,7 @@ MIN_RESI = 3                       # minimal resi per SKU, dihitung per kurir (J
 # Mode EVENT (proses-event.bat, lihat docs/jadwal-proses.md): penentuan SKU spesial dihitung
 # PER KURIR, bukan digabung - J&T dan SPX Hemat masing-masing punya ambang MIN_RESI sendiri dan
 # daftar resi spesial sendiri; SPX Standard tidak punya jalur spesial sama sekali (volumenya
-# kecil, hanya dipecah per lantai - lihat proses_label.proses_spx_standard()). Kunci = nilai
+# kecil, hanya dipecah per blok - lihat proses_label.proses_spx_standard()). Kunci = nilai
 # --kurir CLI (sama dengan proses_label.KURIR_PILIHAN), nilai = awalan teks kolom Kurir Excel
 # (huruf besar). Alur harian juga SELALU per kurir ("jnt"/"spx", sejak 2026-12-07); None = keduanya,
 # hanya dipakai untuk mengumpulkan kandidat yang perlu dicek nilainya.
@@ -144,9 +145,9 @@ def _rak_dominan(rak: pd.Series) -> str:
 
 
 # Prefix SKU komponen "tali/strap" pada bundle PTAA (mis. TL001, TL003) - item ini SUDAH ada
-# di meja packer (dipasok terpisah), jadi rak/lantainya TIDAK dipertimbangkan saat menentukan
-# grup rak bundle PTAA (picker kadang tidak perlu ambil lagi) - dikonfirmasi tim 03-10-2026
-# (contoh: PTAA-71 = TL001 rak 1B + PTAA-22 rak 2B -> grup yang dipakai 2B, abaikan TL001).
+# di meja packer (dipasok terpisah), jadi raknya TIDAK dipertimbangkan saat menentukan
+# blok bundle PTAA (picker kadang tidak perlu ambil lagi) - dikonfirmasi tim 03-10-2026
+# (contoh: PTAA-71 = TL001 blok A + PTAA-22 blok B -> blok yang dipakai B, abaikan TL001).
 AWALAN_KOMPONEN_DIABAIKAN = ("TL",)
 # Prefix bundle yang SKU dasarnya didapat dengan membuang prefix ini (mis. "BD-MX-5054-2" ->
 # "MX-5054-2") - dipakai saat baris pesanan si bundle sendiri tidak py Rak sama sekali (belum
@@ -157,98 +158,70 @@ AWALAN_BUNDLE_SKU_DASAR = ("BD-",)
 
 def _rak_dominan_per_sku(df: pd.DataFrame) -> dict[str, str]:
     """SKU -> rak yang paling sering dipakai SKU itu, diagregasi dari SEMUA baris Excel (lintas
-    pesanan) - dipakai grup_rak_per_pesanan() sebagai fallback kedua utk bundle yang baris
+    pesanan) - dipakai blok_per_pesanan() sebagai fallback kedua utk bundle yang baris
     pesanannya sendiri tidak py Rak (mis. "BD-MX-5054-2" tidak py Rak, tapi SKU dasarnya
     "MX-5054-2" muncul dgn Rak asli di pesanan lain)."""
     return df.groupby("SKU")["Rak"].agg(_rak_dominan).to_dict()
 
 
-def _grup_dari_rak(rak, grup_rak: list[str]) -> str | None:
-    if pd.isna(rak) or rak in ("", "-"):
+# Rak gudang diberi nomor per BLOK (A, B, C, D), mis. "A1-1-1 /1" atau "C2-5-6 /9": huruf pertama =
+# blok (dikonfirmasi dari data Jubelio 09-12-2026; format lama berawalan nomor lantai "2A-B1-1" sudah
+# tidak dipakai). Urutan BLOK_RAK = urutan pembuatan picklist.
+BLOK_RAK = ["A", "B", "C", "D"]
+POLA_BLOK = re.compile(r"^\s*([A-Z])\d", re.IGNORECASE)
+
+
+def blok_rak(rak) -> str | None:
+    """Blok (huruf di BLOK_RAK) dari satu nomor rak; None kalau kosong atau bukan format blok."""
+    if rak is None or pd.isna(rak):
         return None
-    prefix = str(rak).split("-", 1)[0]
-    return prefix if prefix in grup_rak else None
+    m = POLA_BLOK.match(str(rak))
+    blok = m.group(1).upper() if m else None
+    return blok if blok in BLOK_RAK else None
 
 
-def _klasifikasi_per_pesanan(df: pd.DataFrame, klasifikasi,
-                             rak_dominan_sku: dict[str, str] | None = None) -> dict[str, str]:
-    """Inti bersama grup_rak_per_pesanan() & lantai_per_pesanan(): untuk tiap pesanan, abaikan
-    komponen berawalan AWALAN_KOMPONEN_DIABAIKAN (TL) kalau ada komponen lain, lalu
-    klasifikasikan Rak tiap baris yang tersisa lewat `klasifikasi(rak) -> key | None`. Kalau
-    baris yang dipakai kompak 1 key -> pakai key itu; kalau tidak ada key sama sekali (mis. SKU
-    bundle sendiri belum dialokasikan Jubelio) -> coba klasifikasikan rak dominan SKU dasarnya
-    (strip AWALAN_BUNDLE_SKU_DASAR) lewat `klasifikasi` yang sama; kalau masih ambigu (>1 key
-    beda) atau tidak ketemu -> pesanan itu TIDAK dimasukkan ke hasil (biar pemanggil pakai
-    fallback lain / LAINNYA). `rak_dominan_sku`: hasil rak_dominan_per_sku(df) kalau pemanggil
-    sudah menghitungnya sendiri (mis. main.py memanggil grup_rak_per_pesanan() DAN
-    lantai_per_pesanan() untuk df yang sama) - dihitung ulang kalau tidak diberikan."""
-    if rak_dominan_sku is None:
-        rak_dominan_sku = _rak_dominan_per_sku(df)
+def kunci_rak(rak) -> list:
+    """Kunci urut nomor rak: angka dibandingkan sebagai angka ("A1-2-1" sebelum "A1-10-1"), spasi
+    diabaikan - supaya urutan SKU spesial mengikuti jalur picker."""
+    bagian = re.split(r"(\d+)", re.sub(r"\s+", "", str(rak)).upper())
+    return [int(b) if i % 2 else b for i, b in enumerate(bagian)]
+
+
+def blok_per_pesanan(df: pd.DataFrame) -> dict[str, str]:
+    """"No pesanan" -> blok (lihat blok_rak()) dari kolom Rak Excel. Dipakai proses_label.py sebagai
+    fallback khusus SKU bundling: API live Jubelio selalu melaporkan location_id -1 (lokasi virtual,
+    bukan rak fisik) untuk item bundle, padahal kolom Rak di Excel ini tetap berisi rak fisik asli tiap
+    komponennya (ditemukan 03-10-2026). Komponen berawalan AWALAN_KOMPONEN_DIABAIKAN (TL) diabaikan
+    kalau ada komponen lain. Baris yang dipakai kompak 1 blok -> pakai blok itu; tidak ada blok sama
+    sekali -> coba rak dominan SKU dasarnya (buang AWALAN_BUNDLE_SKU_DASAR); ambigu (>1 blok) atau
+    tidak ketemu -> pesanan TIDAK dimasukkan (pemanggil pakai fallback lain / LAINNYA)."""
+    rak_dominan_sku = _rak_dominan_per_sku(df)
     hasil = {}
     for no, grup_df in df.groupby("No pesanan"):
         tanpa_diabaikan = grup_df[~grup_df["SKU"].astype(str).str.upper()
                                   .str.startswith(AWALAN_KOMPONEN_DIABAIKAN)]
         baris = tanpa_diabaikan if not tanpa_diabaikan.empty else grup_df
 
-        kunci = {kk for kk in (klasifikasi(r) for r in baris["Rak"]) if kk}
-        if len(kunci) == 1:
-            hasil[str(no)] = next(iter(kunci))
-            continue
-        if kunci:
-            continue   # >1 key beda tanpa cara membedakan lagi -> ambigu, jangan ditebak
-
-        kunci_dasar = set()
-        for sku in baris["SKU"].astype(str):
-            dasar = sku[len(aw):] if (aw := next((a for a in AWALAN_BUNDLE_SKU_DASAR
-                                                  if sku.upper().startswith(a)), None)) else sku
-            kk = klasifikasi(rak_dominan_sku.get(dasar))
-            if kk:
-                kunci_dasar.add(kk)
-        if len(kunci_dasar) == 1:
-            hasil[str(no)] = next(iter(kunci_dasar))
+        blok = {b for b in (blok_rak(r) for r in baris["Rak"]) if b}
+        if not blok:
+            for sku in baris["SKU"].astype(str):
+                awalan = next((a for a in AWALAN_BUNDLE_SKU_DASAR if sku.upper().startswith(a)), "")
+                if dasar := blok_rak(rak_dominan_sku.get(sku[len(awalan):])):
+                    blok.add(dasar)
+        if len(blok) == 1:
+            hasil[str(no)] = next(iter(blok))
     return hasil
-
-
-def rak_dominan_per_sku(df: pd.DataFrame) -> dict[str, str]:
-    """Versi publik _rak_dominan_per_sku() - panggil SEKALI lalu teruskan ke
-    grup_rak_per_pesanan()/lantai_per_pesanan() lewat parameter `rak_dominan_sku` kalau
-    keduanya dipanggil untuk df yang sama (mis. main.py) - supaya agregasi groupby("SKU")
-    penuh tidak dihitung ulang."""
-    return _rak_dominan_per_sku(df)
-
-
-def grup_rak_per_pesanan(df: pd.DataFrame, grup_rak: list[str],
-                         rak_dominan_sku: dict[str, str] | None = None) -> dict[str, str]:
-    """"No pesanan" -> grup rak (prefix sebelum '-' pertama di kolom Rak Excel). Dipakai
-    proses_label.py sebagai fallback penentu grup rak khusus SKU bundling: API live Jubelio
-    selalu melaporkan location_id -1 (lokasi virtual, bukan rak fisik) untuk item bundle,
-    padahal kolom Rak di Excel ini tetap berisi rak fisik asli tiap komponennya (ditemukan
-    03-10-2026 - lihat catatan di proses_label.py). Lihat _klasifikasi_per_pesanan() untuk
-    aturan abaikan-TL/fallback-rak-dominan-SKU-dasarnya & parameter `rak_dominan_sku`."""
-    return _klasifikasi_per_pesanan(df, lambda rak: _grup_dari_rak(rak, grup_rak), rak_dominan_sku)
-
-
-def lantai_per_pesanan(df: pd.DataFrame, lantai_list: list[str],
-                       rak_dominan_sku: dict[str, str] | None = None) -> dict[str, str]:
-    """"No pesanan" -> lantai (digit pertama Rak Excel). Sama alasan & aturan dengan
-    grup_rak_per_pesanan() (lihat _klasifikasi_per_pesanan()) - cuma granularitas lebih
-    longgar: "2A" dan "2B" dianggap SAMA (lantai "2"). Dipakai fallback bagian kombinasi
-    reguler (proses_label.py) yang lazim tersebar di >1 rak dalam 1 lantai yang sama."""
-    def klasifikasi(rak):
-        lt = _lantai(rak)
-        return lt if lt in lantai_list else None
-    return _klasifikasi_per_pesanan(df, klasifikasi, rak_dominan_sku)
 
 
 def sku_bundle_per_pesanan(df: pd.DataFrame) -> dict[str, str]:
     """"No pesanan" -> SKU, utk pesanan yang kolom Rak-nya KOSONG di Excel (ciri khas SKU
-    bundle - lihat grup_rak_per_pesanan(): Excel cuma punya 1 baris SKU bundle itu sendiri,
+    bundle - lihat blok_per_pesanan(): Excel cuma punya 1 baris SKU bundle itu sendiri,
     tidak pernah meledak jadi baris komponen seperti di picklist fisik, jadi kolom Rak-nya
     tidak pernah terisi lewat jalur manapun - fallback _rak_dominan_per_sku()/AWALAN_BUNDLE_
-    SKU_DASAR di _klasifikasi_per_pesanan() pun ikut gagal kalau SKU bundle itu TIDAK berawalan
+    SKU_DASAR di blok_per_pesanan() pun ikut gagal kalau SKU bundle itu TIDAK berawalan
     salah satu AWALAN_BUNDLE_SKU_DASAR, mis. "T01-PTAA-66"/"T01-PTAA-77", ditemukan 03-10-2026).
 
-    Dipakai proses_label.grup_rak_bundle_live()/lantai_bundle_live() sebagai daftar kandidat
+    Dipakai proses_label.blok_bundle_live() sebagai daftar kandidat
     SKU yang perlu dicoba diresolusi lewat API live Jubelio (variations/v2/,
     v2/inventory/items/) - fallback yang LEBIH DIUTAMAKAN daripada Excel utk SKU bundling,
     karena menemukan rak fisik komponen langsung dari master data, bukan menebak dari baris
@@ -290,11 +263,10 @@ def hitung_sku_spesial(df: pd.DataFrame, nilai_pesanan: dict[str, float] | None 
     per_sku = f4.groupby("SKU").size().rename("Jumlah Resi").reset_index()
     rak_per_sku = f4.groupby("SKU")["Rak"].agg(_rak_dominan).rename("No Rak").reset_index()
     per_sku = per_sku.merge(rak_per_sku, on="SKU", how="left")
-    tabel = (
-        per_sku[per_sku["Jumlah Resi"] >= MIN_RESI]
-        .sort_values(["No Rak", "SKU"], ascending=[True, True])
-        .reset_index(drop=True)[["No Rak", "SKU", "Jumlah Resi"]]
-    )
+    tabel = per_sku[per_sku["Jumlah Resi"] >= MIN_RESI]
+    urutan = sorted(zip(tabel["No Rak"], tabel["SKU"], tabel.index),
+                    key=lambda x: (kunci_rak(x[0]), x[1]))
+    tabel = tabel.loc[[x[2] for x in urutan]].reset_index(drop=True)[["No Rak", "SKU", "Jumlah Resi"]]
 
     resi_spesial = f4[f4["SKU"].isin(tabel["SKU"])]
     # Pengaman: tidak boleh ada resi multi-baris yang lolos
@@ -321,16 +293,12 @@ def hitung_sku_spesial(df: pd.DataFrame, nilai_pesanan: dict[str, float] | None 
 
 
 # ---------------------------------------------------------------- 3. PDF
-WARNA_LANTAI = {
-    "1": colors.HexColor("#dbe9f6"),   # biru soft
-    "2": colors.HexColor("#dcefdc"),   # hijau soft
-    "3": colors.HexColor("#fdecd2"),   # oranye soft
+WARNA_BLOK = {
+    "A": colors.HexColor("#dbe9f6"),   # biru soft
+    "B": colors.HexColor("#dcefdc"),   # hijau soft
+    "C": colors.HexColor("#fdecd2"),   # oranye soft
+    "D": colors.HexColor("#eadcf4"),   # ungu soft
 }
-
-
-def _lantai(rak: str) -> str:
-    rak = str(rak).strip()
-    return rak[0] if rak and rak[0].isdigit() else ""
 
 
 def buat_pdf(tabel: pd.DataFrame, ringkasan: dict, out: Path, waktu: datetime) -> None:
@@ -362,7 +330,7 @@ def buat_pdf(tabel: pd.DataFrame, ringkasan: dict, out: Path, waktu: datetime) -
         ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
     ]
     for i, rak in enumerate(tabel["No Rak"], start=1):     # baris 1..n = baris data (0 = header)
-        warna = WARNA_LANTAI.get(_lantai(rak))
+        warna = WARNA_BLOK.get(blok_rak(rak))
         if warna:
             gaya_tabel.append(("BACKGROUND", (0, i), (-1, i), warna))
     t.setStyle(TableStyle(gaya_tabel))

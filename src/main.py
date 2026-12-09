@@ -12,7 +12,7 @@ Proses sampai label pengiriman (proses_label.py):
     python src/main.py --label --kurir spx --sku T01-BSBI-5 --jalankan
     python src/main.py --label --kurir spx --tanpa-reguler --jalankan   # spesial saja, tanpa reguler
     python src/main.py --lanjut PICK-000154839 --jalankan   # lanjutkan picklist yang terhenti
-    python src/main.py --lanjut PICK-000157269 --nama KOMBINASI-REGULER-LANTAI2 \
+    python src/main.py --lanjut PICK-000157269 --nama KOMBINASI-REGULER-BLOKB \
         --subfolder KOMBINASI --sesi 2026-10-06/11 --jalankan
         # nama file/subfolder/folder sesi sama dengan alur asalnya - perintah lengkap ini
         # sudah tercantum di Catatan TERHENTI (riwayat & blok PERHATIAN), tinggal disalin
@@ -29,7 +29,7 @@ PERTAMA di tiap TIPE proses-harian.bat (sebelum urgent). Berdiri sendiri lewat -
 Picklist urgent (proses_label.py): TIDAK bagian dari alur "--label --jalankan" (menu 3 di
 menu.bat cuma untuk kurir J&T/SPX). 3 skenario: channel Lazada (1 picklist gabungan), dan
 kurir GTL/SiCepat (lintas channel - baik dari Tokopedia asli maupun "Shop | Tokopedia"/TikTok,
-urgent-nya ditentukan kurir bukan channel), dipecah per LANTAI rak gudang (1/2/3/LAINNYA) sama
+urgent-nya ditentukan kurir bukan channel), dipecah per BLOK rak gudang (A/B/C/D/LAINNYA) sama
 pola dengan bagian kombinasi picklist sisa reguler; terakhir kurir JNE/LEX (1 picklist gabungan
 lintas channel, tanpa jam tunda). Berdiri sendiri lewat --urgent (sampai
 label PDF juga), boleh dibatasi 1 skenario saja lewat --channel:
@@ -58,7 +58,7 @@ Mode EVENT (hari 10.10/11.11/12.12 dst, lihat docs/jadwal-proses.md; proses-even
 SPX Hemat, dan SPX Standard dipisah SEPANJANG HARI. Berdiri sendiri dari alur harian. J&T dan SPX Hemat: spesial, satuan, kombinasi
 (penentuan SKU spesial dihitung per kurir) lewat --event + --kurir jnt|jnt-ndd|spx-hemat
 (jnt = J&T Standard+Hemat TANPA NEXT-DAY DELIVERY; jnt-ndd = hanya J&T NEXT-DAY DELIVERY);
-SPX Standard: hanya dipecah per lantai (1/2/3/LAINNYA) lewat --spx-standard. Versi Shopee Pagi
+SPX Standard: hanya dipecah per blok (A/B/C/D/LAINNYA) lewat --spx-standard. Versi Shopee Pagi
 (jam pesan s.d. 12:00, folder hasil TERPISAH): --kurir spx-hemat-pagi dan --spx-standard --pagi:
     python src/main.py --label --event --kurir jnt --tanpa-reguler --jalankan
     python src/main.py --label --event --kurir jnt-ndd --tanpa-reguler --jalankan
@@ -69,14 +69,14 @@ SPX Standard: hanya dipecah per lantai (1/2/3/LAINNYA) lewat --spx-standard. Ver
 
 Picklist Shopee Pagi (proses_label.py): dijalankan MANUAL 1x sehari (mis. jam 13:00), BUKAN
 bagian alur otomatis --label --jalankan. Semua pesanan channel Shopee yang jam pesannya (WIB)
-maksimal jam 12 siang hari ini, dipecah per LANTAI rak gudang (1/2/3/LAINNYA) - sama pola
+maksimal jam 12 siang hari ini, dipecah per BLOK rak gudang (A/B/C/D/LAINNYA) - sama pola
 dengan bagian kombinasi picklist sisa reguler/urgent GTL-SiCepat:
     python src/main.py --shopee-pagi                      # MODE UJI: hanya tampilkan rencana
     python src/main.py --shopee-pagi --jalankan
 
 Picklist J&T Resi Siang (proses_label.py): dijalankan MANUAL 1x sehari (mis. jam 15:00), BUKAN
 bagian alur otomatis --label --jalankan. Semua pesanan channel TikTok Shop, kurir J&T, yang
-jam pesannya (WIB) maksimal jam 15 siang hari ini, dipecah per LANTAI rak gudang (1/2/3/
+jam pesannya (WIB) maksimal jam 15 siang hari ini, dipecah per BLOK rak gudang (A/B/C/D/
 LAINNYA, sama pola dengan Shopee Pagi di atas) - aturan bisnis J&T: wajib keluar TikTok Shop
 paling lambat jam 15.00, lihat docs/jadwal-proses.md:
     python src/main.py --jnt-siang                        # MODE UJI: hanya tampilkan rencana
@@ -129,8 +129,7 @@ import transfer_stok
 import util_umum
 import wajib_cek
 from proses_label import durasi
-from sku_spesial import (baca_excel, buat_pdf, grup_rak_per_pesanan, hitung_sku_spesial,
-                         lantai_per_pesanan, rak_dominan_per_sku, resi_kandidat,
+from sku_spesial import (baca_excel, blok_per_pesanan, buat_pdf, hitung_sku_spesial, resi_kandidat,
                          sku_bundle_per_pesanan)
 
 ROOT = Path(__file__).resolve().parent.parent   # root project, bukan folder src/ ini
@@ -542,7 +541,7 @@ def _main() -> int:
                         "urgent; tanpa --jalankan = mode uji)")
     ap.add_argument("--urgent", action="store_true",
                     help="hanya buat picklist urgent (channel Lazada, kurir GTL/SiCepat lintas "
-                        "channel - GTL/SiCepat dipecah per lantai rak gudang; kurir JNE/LEX 1 "
+                        "channel - GTL/SiCepat dipecah per blok rak gudang; kurir JNE/LEX 1 "
                         "picklist gabungan) sampai label "
                         "PDF, tanpa proses SKU spesial (tanpa --jalankan = mode uji)")
     ap.add_argument("--channel", choices=["lazada", "gtl-sicepat-spesial", "gtl-sicepat", "jne-lex"],
@@ -580,27 +579,27 @@ def _main() -> int:
                         "dibuang (NDD punya langkah sendiri). Tanpa --event perilaku harian")
     ap.add_argument("--spx-standard", action="store_true",
                     help="hanya buat picklist SPX Standard (mode event): semua pesanan SPX "
-                        "Standard, TANPA dipisah spesial/satuan/kombinasi, dipecah per lantai "
-                        "rak gudang (1/2/3/LAINNYA) sampai label PDF (tanpa --jalankan = mode "
+                        "Standard, TANPA dipisah spesial/satuan/kombinasi, dipecah per blok "
+                        "rak gudang (A/B/C/D/LAINNYA) sampai label PDF (tanpa --jalankan = mode "
                         "uji)")
     ap.add_argument("--pagi", action="store_true",
                     help="dipakai bersama --spx-standard: versi Shopee Pagi (hanya Shopee, jam "
                         "pesan s.d. 12:00 WIB hari ini, folder hasil SPX_PAGI)")
     ap.add_argument("--shopee-pagi", action="store_true",
                     help="hanya buat picklist Shopee Pagi (channel Shopee, jam pesan s.d. "
-                        "12:00 WIB hari ini, dipecah per lantai rak gudang) sampai label PDF "
+                        "12:00 WIB hari ini, dipecah per blok rak gudang) sampai label PDF "
                         "- dijalankan manual 1x sehari, BUKAN bagian alur otomatis --label "
                         "(tanpa --jalankan = mode uji)")
     ap.add_argument("--spesial-saja", action="store_true",
                     help="dipakai bersama --shopee-pagi, --jnt-siang atau --spx-standard: HANYA SKU spesial (>= 3 "
                         "pesanan/SKU; folder SPX-PAGI-SPESIAL / JNT-SIANG-SPESIAL); tanpa flag ini "
-                        "langkah itu hanya membuat picklist per lantai")
+                        "langkah itu hanya membuat picklist per blok")
     ap.add_argument("--satuan-saja", action="store_true",
-                    help="dipakai bersama --jnt-siang: HANYA satuan (1 qty) per grup rak, folder "
+                    help="dipakai bersama --jnt-siang: HANYA satuan (1 qty) per blok rak, folder "
                         "JNTSIANG_SATUAN (dipilah bersama satuan J&T lain lewat pilah_satuan)")
     ap.add_argument("--jnt-siang", action="store_true",
                     help="hanya buat picklist J&T Resi Siang (channel TikTok Shop, kurir "
-                        "J&T, jam pesan s.d. 15:00 WIB hari ini, dipecah per lantai rak "
+                        "J&T, jam pesan s.d. 15:00 WIB hari ini, dipecah per blok rak "
                         "gudang) sampai label PDF - dijalankan manual 1x sehari, BUKAN "
                         "bagian alur otomatis --label (tanpa --jalankan = mode uji)")
     ap.add_argument("--recheck-stok", action="store_true",
@@ -666,7 +665,7 @@ def _main() -> int:
                     help="lanjutkan picklist yang prosesnya terhenti")
     ap.add_argument("--nama", metavar="LABEL",
                     help="dipakai bersama --lanjut: nama label di nama file PDF & kolom SKU "
-                        "riwayat (mis. KOMBINASI-REGULER-LANTAI2, atau SKU-nya utk SKU spesial)")
+                        "riwayat (mis. KOMBINASI-REGULER-BLOKB, atau SKU-nya utk SKU spesial)")
     ap.add_argument("--tag", metavar="TAG",
                     help="dipakai bersama --lanjut: penanda SKU spesial (SPESIAL/JNT_SPESIAL/"
                         "SPX_SPESIAL/SPXHEMAT_SPESIAL/SPXHEMATPAGI_SPESIAL) - disisipkan di nama file & jadi subfolder")
@@ -795,25 +794,23 @@ def _main() -> int:
         return 1
 
 
-def _lengkapi_fallback_bundle(k, df, grup_dari_excel: dict, lantai_dari_excel: dict) -> tuple[dict, dict]:
-    """Lengkapi fallback Excel (grup_rak_per_pesanan()/lantai_per_pesanan(), selalu gagal utk
-    SKU bundling - lihat catatan di situ) dengan fallback live API (proses_label.
-    grup_rak_bundle_live()/lantai_bundle_live(), lewat master data Jubelio - lihat
-    sku_spesial.sku_bundle_per_pesanan()). Live LEBIH DIUTAMAKAN (menang kalau ada hasil),
-    Excel tetap jadi fallback terakhir utk kasus lain yang bukan bundling."""
+def _lengkapi_fallback_bundle(k, df, blok_dari_excel: dict) -> dict:
+    """Lengkapi fallback Excel (blok_per_pesanan(), selalu gagal utk SKU bundling - lihat catatan di
+    situ) dengan fallback live API (proses_label.blok_bundle_live(), lewat master data Jubelio - lihat
+    sku_spesial.sku_bundle_per_pesanan()). Live LEBIH DIUTAMAKAN (menang kalau ada hasil), Excel tetap
+    jadi fallback terakhir utk kasus lain yang bukan bundling."""
     import proses_label
 
     sku_bundle = sku_bundle_per_pesanan(df)
     if not sku_bundle:
-        return grup_dari_excel, lantai_dari_excel
+        return blok_dari_excel
     proses_label.FILE_CACHE_RAK_BUNDLE = ROOT / "data" / "cache-rak-bundle.json"
     mulai = time.monotonic()
-    grup_live = proses_label.grup_rak_bundle_live(k, sku_bundle, proses_label.GRUP_RAK)
-    lantai_live = proses_label.lantai_bundle_live(k, sku_bundle, proses_label.LANTAI_RAK)
+    blok_live = proses_label.blok_bundle_live(k, sku_bundle)
     logging.getLogger("sku-spesial").info("Fallback rak SKU bundle: %d SKU, %d pesanan dalam %s",
                                    len(set(sku_bundle.values())), len(sku_bundle),
                                    durasi(time.monotonic() - mulai))
-    return {**grup_dari_excel, **grup_live}, {**lantai_dari_excel, **lantai_live}
+    return {**blok_dari_excel, **blok_live}
 
 
 def proses_label_sku(log: logging.Logger, token: str, df, tabel, ringkasan: dict, args,
@@ -834,12 +831,9 @@ def proses_label_sku(log: logging.Logger, token: str, df, tabel, ringkasan: dict
     # Fallback khusus SKU bundling utk picklist 1qty reguler (lihat proses_reguler()):
     # live API Jubelio selalu melaporkan location_id -1/virtual utk item bundle, padahal kolom
     # Rak di Excel ini tetap berisi rak fisik asli komponennya (ditemukan 03-10-2026).
-    rak_dominan_sku = rak_dominan_per_sku(df)
-    grup_dari_excel = grup_rak_per_pesanan(df, proses_label.GRUP_RAK, rak_dominan_sku)
-    lantai_dari_excel = lantai_per_pesanan(df, proses_label.LANTAI_RAK, rak_dominan_sku)
+    blok_dari_excel = blok_per_pesanan(df)
     mulai_bundle = time.monotonic()
-    grup_dari_excel, lantai_dari_excel = _lengkapi_fallback_bundle(
-        k, df, grup_dari_excel, lantai_dari_excel)
+    blok_dari_excel = _lengkapi_fallback_bundle(k, df, blok_dari_excel)
     lama_daftar += time.monotonic() - mulai_bundle      # dulu tidak terhitung di "Total waktu"
     if not args.jalankan:
         if not resi_per_sku:
@@ -850,8 +844,7 @@ def proses_label_sku(log: logging.Logger, token: str, df, tabel, ringkasan: dict
         if not args.sku and not args.tanpa_reguler:
             resi_spesial_semua = {no for daftar in ringkasan["resi_per_sku"].values() for no in daftar}
             proses_label.rencana_reguler(k, resi_spesial_semua, kurir=args.kurir,
-                                         grup_dari_excel=grup_dari_excel,
-                                         lantai_dari_excel=lantai_dari_excel, batas=batas)
+                                         blok_dari_excel=blok_dari_excel, batas=batas)
         return 0
 
     # Gelombang bersama: semua picklist (spesial dulu, lalu reguler) dibuat SERIAL di sini, tapi
@@ -887,7 +880,7 @@ def proses_label_sku(log: logging.Logger, token: str, df, tabel, ringkasan: dict
             log.info("MEMPROSES picklist sisa reguler (TikTok Shop & Shopee, bukan SKU spesial)")
             hasil_reguler = proses_label.proses_reguler(
                 k, resi_spesial_semua, FILE_RIWAYAT, FOLDER_LABEL_SESI, kurir=args.kurir,
-                grup_dari_excel=grup_dari_excel, lantai_dari_excel=lantai_dari_excel,
+                blok_dari_excel=blok_dari_excel,
                 batas=batas, gelombang=gelombang)
     finally:
         gelombang.tunggu()      # catat riwayat/PICKLIST.xlsx semua picklist, walau ada error
@@ -1049,23 +1042,18 @@ def reguler_picklist(log: logging.Logger, args) -> int:
     # Fallback khusus SKU bundling utk picklist 1qty reguler (lihat proses_reguler()):
     # live API Jubelio selalu melaporkan location_id -1/virtual utk item bundle, padahal kolom
     # Rak di Excel ini tetap berisi rak fisik asli komponennya (ditemukan 03-10-2026).
-    rak_dominan_sku = rak_dominan_per_sku(df)
-    grup_dari_excel = grup_rak_per_pesanan(df, proses_label.GRUP_RAK, rak_dominan_sku)
-    lantai_dari_excel = lantai_per_pesanan(df, proses_label.LANTAI_RAK, rak_dominan_sku)
+    blok_dari_excel = blok_per_pesanan(df)
 
     k = proses_label.Klien(token)
     batas = proses_label.batas_untuk_kurir(args.kurir)      # None kecuali spx-hemat-pagi
-    grup_dari_excel, lantai_dari_excel = _lengkapi_fallback_bundle(
-        k, df, grup_dari_excel, lantai_dari_excel)
+    blok_dari_excel = _lengkapi_fallback_bundle(k, df, blok_dari_excel)
     if not args.jalankan:
         log.info("MODE UJI - tidak ada perubahan di Jubelio. Tambahkan --jalankan untuk memproses.")
         proses_label.rencana_reguler(k, resi_spesial_semua, args.bagian, args.kurir,
-                                     grup_dari_excel=grup_dari_excel,
-                                     lantai_dari_excel=lantai_dari_excel, batas=batas)
+                                     blok_dari_excel=blok_dari_excel, batas=batas)
         return 0
     hasil = proses_label.proses_reguler(k, resi_spesial_semua, FILE_RIWAYAT, FOLDER_LABEL_SESI,
-                                        args.bagian, args.kurir, grup_dari_excel=grup_dari_excel,
-                                        lantai_dari_excel=lantai_dari_excel, batas=batas)
+                                        args.bagian, args.kurir, blok_dari_excel=blok_dari_excel, batas=batas)
     gagal = cetak_bermasalah(hasil)
     log.info("SELESAI reguler: %d picklist dibuat%s", len(hasil) - len(gagal),
              f", {len(gagal)} bermasalah" if gagal else "")

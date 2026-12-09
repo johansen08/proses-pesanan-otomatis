@@ -94,21 +94,20 @@ def uji_grup_kurir_tidak_peka_huruf_besar_kecil_dan_awalan():
 
 def uji_urutan_tabel_no_rak_naik_lalu_sku_naik():
     baris = []
-    for sku, rak in [("B-SKU", "2A"), ("A-SKU", "1A"), ("C-SKU", "1A")]:
+    for sku, rak in [("E-SKU", "B1-1-1 /1"), ("B-SKU", "A1-10-1 /1"), ("A-SKU", "A1-2-1 /1"), ("C-SKU", "A1-2-1 /1")]:
         baris += [(f"{sku}-{i}", sku, 1, "SPX Hemat", rak) for i in range(3)]
-    df = _df(baris)
-    tabel, _ = ss.hitung_sku_spesial(df)
-    assert list(tabel["SKU"]) == ["A-SKU", "C-SKU", "B-SKU"], tabel
-    assert list(tabel["No Rak"]) == ["1A", "1A", "2A"], tabel
-    print("  urutan tabel: No Rak naik dulu, lalu SKU A-Z (bukan Jumlah Resi turun)")
+    tabel, _ = ss.hitung_sku_spesial(_df(baris))
+    assert list(tabel["SKU"]) == ["A-SKU", "C-SKU", "B-SKU", "E-SKU"], tabel
+    assert list(tabel["No Rak"]) == ["A1-2-1 /1", "A1-2-1 /1", "A1-10-1 /1", "B1-1-1 /1"], tabel
+    print("  urutan tabel: No Rak naik (angka sebagai angka: A1-2 sebelum A1-10), lalu SKU A-Z")
 
 
 def uji_rak_dominan_pakai_rak_paling_sering_dipakai():
-    baris = [(f"R{i}", "X", 1, "SPX Hemat", "1A") for i in range(3)] + \
-            [("R3", "X", 1, "SPX Hemat", "1B")]
+    baris = [(f"R{i}", "X", 1, "SPX Hemat", "A1-1-1 /1") for i in range(3)] + \
+            [("R3", "X", 1, "SPX Hemat", "B1-1-1 /1")]
     df = _df(baris)
     tabel, _ = ss.hitung_sku_spesial(df)
-    assert tabel.loc[tabel["SKU"] == "X", "No Rak"].iat[0] == "1A", tabel
+    assert tabel.loc[tabel["SKU"] == "X", "No Rak"].iat[0] == "A1-1-1 /1", tabel
     print("  rak dominan: rak yang paling sering muncul untuk SKU itu yang dipakai")
 
 
@@ -119,65 +118,51 @@ def uji_rak_dominan_kosong_jadi_strip():
     print("  rak kosong untuk semua resi SKU itu: No Rak jadi '-'")
 
 
-def uji_grup_rak_per_pesanan_kompak_satu_grup():
+def uji_blok_rak_dari_format_baru():
+    assert [ss.blok_rak(r) for r in ("A1-1-1 /1", "B3-8-5 /6", "C9-9-9/9", "d1-1-1 /1")] == ["A", "B", "C", "D"]
+    assert all(ss.blok_rak(r) is None for r in ("2A-B1-1", "E1-1-1", "-", "", None, "BAWAH"))
+    assert set(ss.WARNA_BLOK) == set(ss.BLOK_RAK), "tiap blok punya warna di PDF SKU spesial"
+    print("  blok_rak: huruf pertama (diikuti angka) = blok A-D; format lama/kosong -> None")
+
+
+def uji_blok_per_pesanan_satu_blok_atau_diabaikan():
     df = _df([
-        ("A", "PTAA-47", 1, "SPX Hemat", "1B-A4-2"),
-        ("A", "TL003", 1, "SPX Hemat", "1B-A5-2"),
-        ("B", "MX-5054-7", 3, "J&T Express Hemat", "2B-A1-2"),
+        ("A", "PTAA-47", 1, "SPX Hemat", "A1-4-2 /1"),
+        ("A", "MX-1", 1, "SPX Hemat", "A2-5-2 /1"),      # beda baris rak, blok sama
+        ("B", "MX-5054-7", 3, "J&T Express Hemat", "B2-1-2 /1"),
+        ("C", "X", 1, "SPX Hemat", "A1-1-1 /1"),
+        ("C", "Y", 1, "SPX Hemat", "B1-1-1 /1"),         # beda blok -> ambigu
+        ("D", "Z", 1, "SPX Hemat", "4C-X-1"),            # bukan format blok
+        ("E", "W", 1, "SPX Hemat", None),
     ])
-    hasil = ss.grup_rak_per_pesanan(df, ["2A", "3A", "1B", "2B", "3B"])
-    assert hasil == {"A": "1B", "B": "2B"}, hasil
-    print("  grup_rak_per_pesanan: komponen bundle beda rak tapi 1 grup -> grup itu terdeteksi")
+    assert ss.blok_per_pesanan(df) == {"A": "A", "B": "B"}, ss.blok_per_pesanan(df)
+    print("  blok_per_pesanan: 1 blok terdeteksi; campur blok, tak dikenal, rak kosong -> diabaikan")
 
 
-def uji_grup_rak_per_pesanan_konflik_atau_tidak_dikenal_diabaikan():
+def uji_blok_per_pesanan_abaikan_komponen_tl():
+    # TL diabaikan kalau ada komponen lain; kalau sendirian tetap dipakai
     df = _df([
-        ("C", "X", 1, "SPX Hemat", "1B-A1-1"),
-        ("C", "Y", 1, "SPX Hemat", "2A-B1-1"),     # beda grup -> konflik, diabaikan
-        ("D", "Z", 1, "SPX Hemat", "4C-X-1"),      # prefix di luar grup_rak -> diabaikan
-        ("E", "W", 1, "SPX Hemat", None),          # tidak ada rak -> diabaikan
+        ("F", "TL001", 1, "SPX Hemat", "A1-5-2 /1"),
+        ("F", "PTAA-22", 1, "SPX Hemat", "B2-6-3 /1"),
+        ("G", "TL005", 1, "SPX Hemat", "C1-1-1 /1"),
     ])
-    hasil = ss.grup_rak_per_pesanan(df, ["2A", "3A", "1B", "2B", "3B"])
-    assert hasil == {}, hasil
-    print("  grup_rak_per_pesanan: beda grup dalam 1 pesanan, prefix tak dikenal, atau rak "
-          "kosong -> tidak dimasukkan (biar fallback lain yg menentukan)")
+    assert ss.blok_per_pesanan(df) == {"F": "B", "G": "C"}, ss.blok_per_pesanan(df)
+    print("  blok_per_pesanan: komponen TL diabaikan kecuali sendirian")
 
 
-def uji_grup_rak_per_pesanan_abaikan_komponen_tl_pada_konflik():
-    # PTAA-71: TL001 (1B) + PTAA-22 (2B) - beda grup, tapi TL diabaikan -> pakai grup PTAA-22
+def uji_blok_per_pesanan_fallback_sku_dasar_bundle_bd():
     df = _df([
-        ("F", "TL001", 1, "SPX Hemat", "1B-A5-2"),
-        ("F", "PTAA-22", 1, "SPX Hemat", "2B-B6-3"),
+        ("H", "BD-MX-5054-2", 1, "SPX Hemat", None),                # bundle sendiri blm py rak
+        ("I", "MX-5054-2", 2, "J&T Express Hemat", "D2-1-2 /1"),    # SKU dasar di pesanan lain
     ])
-    hasil = ss.grup_rak_per_pesanan(df, ["2A", "3A", "1B", "2B", "3B"])
-    assert hasil == {"F": "2B"}, hasil
-    print("  grup_rak_per_pesanan: komponen TL diabaikan saat beda grup dgn komponen lain "
-          "(PTAA-22) -> pakai grup komponen non-TL")
-
-
-def uji_grup_rak_per_pesanan_hanya_komponen_tl_tetap_dipakai():
-    df = _df([("G", "TL005", 1, "SPX Hemat", "3A-C1-1")])
-    hasil = ss.grup_rak_per_pesanan(df, ["2A", "3A", "1B", "2B", "3B"])
-    assert hasil == {"G": "3A"}, hasil
-    print("  grup_rak_per_pesanan: kalau cuma ada komponen TL sendirian (tidak ada komponen "
-          "lain), tetap dipakai raknya")
-
-
-def uji_grup_rak_per_pesanan_fallback_sku_dasar_bundle_bd():
-    df = _df([
-        ("H", "BD-MX-5054-2", 1, "SPX Hemat", None),            # bundle sendiri blm py rak
-        ("I", "MX-5054-2", 2, "J&T Express Hemat", "2B-A1-2"),  # SKU dasar di pesanan lain
-    ])
-    hasil = ss.grup_rak_per_pesanan(df, ["2A", "3A", "1B", "2B", "3B"])
-    assert hasil == {"H": "2B", "I": "2B"}, hasil
-    print("  grup_rak_per_pesanan: bundle \"BD-\" tanpa rak sendiri -> fallback ke rak dominan "
-          "SKU dasarnya (dari pesanan lain)")
+    assert ss.blok_per_pesanan(df) == {"H": "D", "I": "D"}, ss.blok_per_pesanan(df)
+    print("  blok_per_pesanan: bundle \"BD-\" tanpa rak -> blok rak dominan SKU dasarnya")
 
 
 def uji_sku_bundle_per_pesanan_hanya_rak_kosong_dan_tidak_ambigu():
     df = _df([
         ("A", "T01-PTAA-66", 1, "SPX Hemat", None),       # bundle, Rak kosong -> kandidat
-        ("B", "X", 1, "SPX Hemat", "1B-A1-1"),            # Rak terisi -> bukan kandidat
+        ("B", "X", 1, "SPX Hemat", "A1-1-1 /1"),          # Rak terisi -> bukan kandidat
         ("C", "SKU1", 1, "SPX Hemat", None),
         ("C", "SKU2", 1, "SPX Hemat", None),               # 2 SKU beda, Rak sama2 kosong -> ambigu
     ])
@@ -185,40 +170,6 @@ def uji_sku_bundle_per_pesanan_hanya_rak_kosong_dan_tidak_ambigu():
     assert hasil == {"A": "T01-PTAA-66"}, hasil
     print("  sku_bundle_per_pesanan: hanya pesanan Rak kosong & 1 SKU yang diambil "
           "(bukan terisi, bukan ambigu >1 SKU)")
-
-
-def uji_lantai_per_pesanan_longgar_beda_zona_sama_lantai():
-    df = _df([
-        ("A", "X", 1, "SPX Hemat", "2A-B1-1"),
-        ("A", "Y", 1, "SPX Hemat", "2B-C2-2"),   # beda grup rak (2A vs 2B) tapi SAMA lantai
-    ])
-    hasil = ss.lantai_per_pesanan(df, ["1", "2", "3"])
-    assert hasil == {"A": "2"}, hasil
-    print("  lantai_per_pesanan: beda grup rak (2A vs 2B) tapi 1 lantai -> tetap terdeteksi "
-          "(lebih longgar dari grup_rak_per_pesanan)")
-
-
-def uji_lantai_per_pesanan_beda_lantai_diabaikan():
-    df = _df([
-        ("B", "X", 1, "SPX Hemat", "1B-A1-1"),
-        ("B", "Y", 1, "SPX Hemat", "2A-B1-1"),   # beda lantai -> ambigu
-    ])
-    hasil = ss.lantai_per_pesanan(df, ["1", "2", "3"])
-    assert hasil == {}, hasil
-    print("  lantai_per_pesanan: beda lantai dalam 1 pesanan -> tidak dimasukkan (ambigu)")
-
-
-def uji_lantai_per_pesanan_abaikan_tl_dan_fallback_sku_dasar():
-    df = _df([
-        ("C", "TL001", 1, "SPX Hemat", "1B-A5-2"),
-        ("C", "PTAA-22", 1, "SPX Hemat", "2B-B6-3"),
-        ("D", "BD-MX-5054-2", 1, "SPX Hemat", None),
-        ("E", "MX-5054-2", 2, "J&T Express Hemat", "2B-A1-2"),
-    ])
-    hasil = ss.lantai_per_pesanan(df, ["1", "2", "3"])
-    assert hasil == {"C": "2", "D": "2", "E": "2"}, hasil
-    print("  lantai_per_pesanan: aturan abaikan-TL dan fallback bundle \"BD-\" tetap berlaku "
-          "di granularitas lantai")
 
 
 def uji_sku_dikecualikan_tidak_pernah_spesial():

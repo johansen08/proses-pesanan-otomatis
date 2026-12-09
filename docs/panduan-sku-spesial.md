@@ -168,8 +168,8 @@ PDF **hanya** berisi (sesuai implementasi saat ini di `sku_spesial.py::buat_pdf`
    | **Total SKU Spesial** | | **n** |
    | **Total Resi Spesial** | | **n** |
 
-   Baris data diberi warna latar per lantai gudang (digit pertama `No Rak`: `1`→biru,
-   `2`→hijau, `3`→oranye, lainnya tanpa warna) — murni bantuan visual, tidak mengubah
+   Baris data diberi warna latar per blok gudang (huruf pertama `No Rak`: `A`→biru,
+   `B`→hijau, `C`→oranye, `D`→ungu, lainnya tanpa warna) — murni bantuan visual, tidak mengubah
    aturan bisnis R1–R4.
 
 Tanpa judul, nama file sumber, keterangan syarat, atau ringkasan penyaringan
@@ -305,5 +305,5 @@ Hasil: **X = 3 resi → spesial**, Z = 2 resi → tidak spesial. Total SKU spesi
 | Mode hitung kurir | per kurir | `kurir_hitung` (`main.py` selalu memberikannya dari `--kurir`) |
 | Kolom wajib | `No pesanan, SKU, qty, Kurir` | `KOLOM_WAJIB` |
 | Urutan tabel/PDF | No Rak naik, lalu SKU naik | `hitung_sku_spesial()` (`sort_values`) |
-| Warna latar per lantai (kosmetik) | lantai 1/2/3 → biru/hijau/oranye | `WARNA_LANTAI` |
+| Warna latar per blok (kosmetik) | blok A/B/C/D → biru/hijau/oranye/ungu | `WARNA_BLOK` |
 | Batas baris pencarian header | 30 baris pertama | `_cari_baris_header()` |

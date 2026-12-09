@@ -9,21 +9,21 @@ subfolder terkait jenis yang dipilih lewat --jenis (lihat JENIS_LABEL):
                         proses_label.py), HANYA file bertanda `_SPESIAL_` yang ikut
                         (mis. PICK-000155621_SPESIAL_TRC1_2026-10-01_080302.pdf).
   --jenis gtl-sicepat -> subfolder URGENT (Alur 2), HANYA file GTL-SiCepat yang ikut (nama
-                        file mengandung `_GTL-SICEPAT`, mis. GTL-SICEPAT-LANTAI1). Label
+                        file mengandung `_GTL-SICEPAT`, mis. GTL-SICEPAT-BLOKA). Label
                         Lazada di subfolder yang sama TIDAK ikut (jenis `lazada` sendiri).
   --jenis lazada     -> subfolder URGENT, HANYA file Lazada (PICK-..._LAZADA_...). Dicetak
                         dengan SKALA 68% (lihat SKALA_LAZADA) - berlaku untuk SEMUA jalur cetak
                         file Lazada (jenis ini, --file dari UI desktop, --ulang, lanjut sebagian).
   --jenis satuan     -> subfolder SATUAN/JNT_SATUAN/SPX_SATUAN (Alur 3 bagian "1qty"),
-                        SEMUA PDF ikut (mis. 1QTY-REGULER-2A).
+                        SEMUA PDF ikut (mis. 1QTY-REGULER-BLOKA).
   --jenis kombinasi  -> subfolder KOMBINASI/JNT_KOMBINASI/SPX_KOMBINASI (Alur 3
                         bagian "kombinasi"), SEMUA PDF ikut (mis.
-                        KOMBINASI-REGULER-LANTAI2).
+                        KOMBINASI-REGULER-BLOKB).
   --jenis spesial-jnt / spesial-spx / satuan-jnt / satuan-spx / kombinasi-jnt /
   kombinasi-spx -> sama dengan tiga jenis di atas, tapi HANYA subfolder kurir itu
                         (JNT_SPESIAL, SPX_SATUAN, dst - hasil --kurir jnt/spx).
-  --jenis spx-pagi   -> subfolder SPX_PAGI (--shopee-pagi), SEMUA PDF ikut (SHOPEE-PAGI-LANTAI*).
-  --jenis jnt-siang  -> subfolder JNT_SIANG (--jnt-siang), SEMUA PDF ikut (JNT-SIANG-LANTAI*).
+  --jenis spx-pagi   -> subfolder SPX_PAGI (--shopee-pagi), SEMUA PDF ikut (SHOPEE-PAGI-BLOK*).
+  --jenis jnt-siang  -> subfolder JNT_SIANG (--jnt-siang), SEMUA PDF ikut (JNT-SIANG-BLOK*).
   Mode EVENT (proses-event.bat, lihat docs/jadwal-proses.md) - jenis TERPISAH, tidak ikut
   jenis gabungan di atas (spesial/satuan/kombinasi tetap hanya folder harian):
   --jenis spesial-jnt-ndd / satuan-jnt-ndd / kombinasi-jnt-ndd -> subfolder JNTNDD_SPESIAL /
@@ -35,7 +35,7 @@ subfolder terkait jenis yang dipilih lewat --jenis (lihat JENIS_LABEL):
   --jenis spesial-spx-hemat-pagi / satuan-spx-hemat-pagi / kombinasi-spx-hemat-pagi -> subfolder
                         SPXHEMATPAGI_* (--event --kurir spx-hemat-pagi, Shopee Pagi s.d. 12:00).
   --jenis spx-standard -> subfolder SPX_STANDARD (--spx-standard), SEMUA PDF ikut
-                        (SPX-STANDARD-LANTAI*). Versi Shopee Pagi-nya (--spx-standard --pagi)
+                        (SPX-STANDARD-BLOK*). Versi Shopee Pagi-nya (--spx-standard --pagi)
                         masuk SPX_PAGI, tercetak lewat --jenis spx-pagi.
 Beberapa jenis bisa dicetak dalam SATU sesi (printer dipilih sekali, konfirmasi sekali):
   --jenis spesial-jnt,satuan-jnt,kombinasi-jnt   (daftar jenis dipisah koma, dicetak berurutan)
@@ -172,8 +172,8 @@ POLA_SPESIAL = re.compile(
 SUBFOLDER_SPESIAL = [TAG_SPESIAL] + [f"{v}_{TAG_SPESIAL}" for v in KURIR_LABEL_FILE.values()]
 
 # Pola generik untuk jenis selain `spesial`: label gtl-sicepat/satuan/kombinasi TIDAK
-# punya tag unik di nama file (variatif: GTL-SiCepat-LANTAI1, 1QTY-REGULER-2A,
-# KOMBINASI-REGULER-LANTAI2, dst - lihat proses_label.py), jadi keanggotaan "ikut dicetak
+# punya tag unik di nama file (variatif: GTL-SiCepat-BLOKA, 1QTY-REGULER-BLOKA,
+# KOMBINASI-REGULER-BLOKB, dst - lihat proses_label.py), jadi keanggotaan "ikut dicetak
 # jenis ini" ditentukan LOKASI SUBFOLDER (lihat JENIS_LABEL & daftar_label() di bawah),
 # ditambah FILTER_NAMA untuk subfolder yang dipakai bersama - pola ini cuma dipakai
 # mengekstrak nomor PICK di awal nama file (selalu ada di semua label, lihat _nama_file()
@@ -245,7 +245,7 @@ _HEMAT = ["spesial-spx-hemat", "satuan-spx-hemat", "kombinasi-spx-hemat"]
 _HEMAT_PAGI = ["spesial-spx-hemat-pagi", "satuan-spx-hemat-pagi", "kombinasi-spx-hemat-pagi"]
 _STANDARD = ["spx-pagi", "spx-standard"]
 _PILAH = ["spesial-satuan", "sisa-satuan"]
-# Urgent GTL/SiCepat + J&T Resi Siang (langkah event yang bukan per kurir): spesial dulu, lalu satuan, lalu per lantai
+# Urgent GTL/SiCepat + J&T Resi Siang (langkah event yang bukan per kurir): spesial dulu, lalu satuan, lalu per blok
 _E_URGENT_SIANG = ["gtl-spesial", "gtl-sicepat", "jnt-siang-spesial", "satuan-jnt-siang", "jnt-siang"]
 PAKET: dict[str, tuple[str, list[str]]] = {
     "pilah-satuan": ("Hasil pilah satuan (SPESIAL-SATUAN + SISA-SATUAN)", _PILAH),
@@ -255,7 +255,7 @@ PAKET: dict[str, tuple[str, list[str]]] = {
     "spx-hemat": ("Semua SPX Hemat (spesial + satuan + kombinasi)", _HEMAT),
     "spx-hemat-pagi": ("Semua SPX Hemat Pagi (spesial + satuan + kombinasi)", _HEMAT_PAGI),
     "spx-standard": ("SPX Standard (pagi + seharian)", _STANDARD),
-    "event-urgent-siang": ("Urgent GTL & SiCepat + J&T Resi Siang (spesial -> satuan -> per lantai)", _E_URGENT_SIANG),
+    "event-urgent-siang": ("Urgent GTL & SiCepat + J&T Resi Siang (spesial -> satuan -> per blok)", _E_URGENT_SIANG),
     "event-semua": ("SEMUA EVENT berurutan: J&T -> J&T NDD -> SPX Hemat Pagi -> SPX Hemat -> SPX Standard",
                     _JNT + _JNT_NDD + _HEMAT_PAGI + _HEMAT + _STANDARD),
 }
@@ -277,12 +277,12 @@ MENU: list[tuple[str, list[tuple[str, list[str]]]]] = [
         ("SPX SATUAN / 1 QTY REGULER", ["satuan-spx"]),
         ("SPX KOMBINASI", ["kombinasi-spx"]),
         ("GTL & SICEPAT SPESIAL (per SKU)", ["gtl-spesial"]),
-        ("GTL & SICEPAT (per lantai)", ["gtl-sicepat"]),
+        ("GTL & SICEPAT (per blok)", ["gtl-sicepat"]),
         ("SHOPEE PAGI SPESIAL (SPX s.d. 12.00, per SKU)", ["spx-pagi-spesial"]),
-        ("SHOPEE PAGI (SPX s.d. 12.00, per lantai)", ["spx-pagi"]),
+        ("SHOPEE PAGI (SPX s.d. 12.00, per blok)", ["spx-pagi"]),
         ("J&T RESI SIANG SPESIAL (s.d. 15.00, per SKU)", ["jnt-siang-spesial"]),
-        ("J&T RESI SIANG SATUAN (s.d. 15.00, per rak)", ["satuan-jnt-siang"]),
-        ("J&T RESI SIANG (s.d. 15.00, per lantai)", ["jnt-siang"]),
+        ("J&T RESI SIANG SATUAN (s.d. 15.00, per blok)", ["satuan-jnt-siang"]),
+        ("J&T RESI SIANG (s.d. 15.00, per blok)", ["jnt-siang"]),
         _paket("pilah-satuan"),
     ]),
     ("EVENT (J&T / J&T NDD / SPX Hemat / SPX Standard dipisah)", [
