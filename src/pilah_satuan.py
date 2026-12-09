@@ -19,8 +19,10 @@ picklist/resi baru. Alurnya:
      urut sesi/picklist asal) + ringkasan Excel per resi (untuk menarik label cetak fisik).
 Hasil di `<folder tanggal>/SPESIAL-SATUAN-<sesi>-<JNT|SPX>/` (mis. SPESIAL-SATUAN-1-2-3-JNT): PDF per SKU dan
 `detail-resi-spesial-satuan-<sesi>-<JNT|SPX>.xlsx` (format sama persis dengan detail-resi-spesial.xlsx: 1 sheet, 4 kolom).
-Halaman yang TIDAK terpilih jadi spesial masuk `<folder tanggal>/SISA-SATUAN-<sesi>-<JNT|SPX|LAIN>/`: PDF per kelompok rak
-asal (1QTY-REGULER-BLOK-A/B/C/D/LAINNYA, gabungan lintas sesi/picklist, urut nomor PICK).
+Halaman yang TIDAK terpilih jadi spesial masuk `<folder tanggal>/SISA-SATUAN-<sesi>-<JNT|SPX|LAIN>/`: PDF per sub-blok
+rak (1QTY-REGULER-BLOK-A1/A2/.../LAINNYA, gabungan lintas sesi/picklist, urut nomor PICK).
+Nama PDF satuan asal diperiksa dulu (skema_pdf): yang sudah per sub-blok dipakai apa adanya; yang masih gabungan
+(BLOK-A), LAINNYA, atau skema rak lama (2A, 1B, ...) dipecah per halaman memakai rak master SKU (kelompok_dari_rak()).
 
 Pemakaian:
   python src/pilah_satuan.py --tanggal 2026-10-13 [--sesi 1-2-3]   (tanpa --sesi: semua sesi)
@@ -46,7 +48,9 @@ from pypdf import PdfReader, PdfWriter
 import kurasi_satuan
 import nama_sesi as pola_sesi
 import proses_label
-from sku_spesial import KURIR_DIIZINKAN, MIN_RESI, kunci_rak, sku_dikecualikan_spesial
+from sku_spesial import (AWALAN_KOMPONEN_DIABAIKAN, BLOK_RAK, KURIR_DIIZINKAN, LABEL_RAK_LAINNYA, MIN_RESI,
+                         PECAH_SATUAN_PER_SUB_BLOK, blok_induk, kunci_rak, label_sub_blok, sku_dikecualikan_spesial,
+                         sub_blok_rak)
 
 ROOT = Path(__file__).resolve().parent.parent
 FOLDER_LABEL = ROOT / "label-pengiriman"
@@ -215,6 +219,9 @@ def item_picklist(k, nomor: int) -> list[dict]:
     p = k.get(f"sales/picklists/{nomor}")
     items = [i for i in p.get("items") or [] if i.get("wms_status") != "CANCELED"]
     jumlah = Counter(str(i.get("salesorder_no") or "") for i in items)
+    sku_pesanan: dict[str, list[str]] = defaultdict(list)
+    for i in items:
+        sku_pesanan[str(i.get("salesorder_no") or "")].append(str(i.get("item_code") or ""))
     hasil = []
     for i in items:
         pesanan = str(i.get("salesorder_no") or "")
@@ -222,7 +229,7 @@ def item_picklist(k, nomor: int) -> list[dict]:
                  and _angka(i.get("qty_ordered")) == 1)
         hasil.append({"sku": str(i.get("item_code") or ""), "pesanan": pesanan,
                       "resi": str(i.get("tracking_no") or ""), "kurir": str(i.get("shipper") or ""),
-                      "boleh_spesial": boleh})
+                      "boleh_spesial": boleh, "sku_pesanan": sku_pesanan[pesanan]})
     return hasil
 
 
@@ -300,9 +307,71 @@ def kelompokkan(baris: list[dict], min_resi: int = MIN_RESI) -> tuple[dict[str, 
     return layak, sisa
 
 
+def skema_pdf(pdf: Path) -> str:
+    """Skema kelompok rak di nama PDF satuan: "sub-blok" (BLOK-A1), "blok" (gabungan per blok, BLOK-A),
+    "lainnya", atau "lama" (grup rak/lantai sebelum 2026-12-09: 2A, 1B, ...)."""
+    kode = _kode_kelompok(nama_kelompok(pdf)).upper()
+    if kode == LABEL_RAK_LAINNYA:
+        return "lainnya"
+    m = re.fullmatch(rf"BLOK-([{''.join(BLOK_RAK)}])(\d*)", kode)
+    if not m:
+        return "lama"
+    return "sub-blok" if m.group(2) else "blok"
+
+
+def perlu_pecah(pdf: Path) -> bool:
+    return PECAH_SATUAN_PER_SUB_BLOK and skema_pdf(pdf) != "sub-blok"
+
+
+def kelompok_dari_rak(pdf: Path, skus: list[str], rak: dict[str, str]) -> str:
+    """Kelompok satu halaman dari PDF gabungan/skema lama, berdasarkan rak master semua barang pesanannya
+    (komponen TL diabaikan kalau ada barang lain). PDF blok (BLOK-A) hanya boleh turun ke sub-blok blok yang
+    sama; rak tidak lengkap/di luar blok itu -> tetap BLOK-A. PDF LAINNYA/skema lama: rak tidak diketahui atau
+    lintas blok -> LAINNYA."""
+    asal = _kode_kelompok(nama_kelompok(pdf)).upper()
+    induk = asal.removeprefix("BLOK-") if skema_pdf(pdf) == "blok" else None
+    utama = [s for s in skus if not s.upper().startswith(AWALAN_KOMPONEN_DIABAIKAN)] or skus
+    sub, lengkap = set(), bool(utama)
+    for s in utama:
+        for segmen in str(rak.get(s) or "").split(" - "):
+            if b := sub_blok_rak(segmen):
+                sub.add(b)
+            else:
+                lengkap = False
+    label = label_sub_blok(sub) if lengkap and sub else None
+    if induk:
+        kode = f"BLOK-{label}" if label and blok_induk(label) == induk else asal
+    else:
+        kode = f"BLOK-{label}" if label and blok_induk(label) in BLOK_RAK else LABEL_RAK_LAINNYA
+    return f"1QTY-REGULER-{kode}"
+
+
+def pasang_kelompok(k, baris: list[dict]) -> None:
+    """Isi b["kelompok"] tiap halaman: dari nama PDF asal, kecuali PDF gabungan/skema lama yang dipecah
+    memakai rak master (READ-ONLY, hanya untuk SKU di PDF seperti itu)."""
+    pecah = [b for b in baris if perlu_pecah(b["pdf"])]
+    skus = sorted({s for b in pecah for s in b["sku_pesanan"]})
+    if skus:
+        log.info("PDF satuan gabungan/skema lama: mencari rak %d SKU untuk %d halaman", len(skus), len(pecah))
+    rak = proses_label._rak_per_sku(k, skus)
+    for b in baris:
+        b["kelompok"] = (kelompok_dari_rak(b["pdf"], b["sku_pesanan"], rak) if perlu_pecah(b["pdf"])
+                         else nama_kelompok(b["pdf"]))
+
+
+def kelompok_baris(b: dict) -> str:
+    return b.get("kelompok") or nama_kelompok(b["pdf"])
+
+
+def belum_terpecah(baris: list[dict]) -> int:
+    """Halaman PDF gabungan/skema lama yang tetap tidak bisa ditentukan sub-bloknya (PDF LAINNYA tidak
+    dihitung: tetap LAINNYA memang wajar)."""
+    return sum(1 for b in baris if perlu_pecah(b["pdf"]) and skema_pdf(b["pdf"]) != "lainnya" and not re.search(r"BLOK-[A-Z]\d+$", kelompok_baris(b)))
+
+
 def kelompok_sisa(baris: list[dict], layak: dict[str, list[dict]]) -> dict[str, list[dict]]:
-    """Halaman yang TIDAK dipindah ke SPESIAL-SATUAN, dikelompokkan per kelompok rak asalnya
-    (token di nama file, mis. "1QTY-REGULER-BLOK-A"), urut nomor PICK lalu halaman. Resi dobel
+    """Halaman yang TIDAK dipindah ke SPESIAL-SATUAN, dikelompokkan per kelompok rak (b["kelompok"], mis.
+    "1QTY-REGULER-BLOK-A1"; tanpa itu token di nama file), urut nomor PICK lalu halaman. Resi dobel
     hanya diambil sekali."""
     dipakai = {b["resi"] or b["pesanan"] for bs in layak.values() for b in bs}
     per_kelompok: dict[str, list[dict]] = defaultdict(list)
@@ -311,7 +380,7 @@ def kelompok_sisa(baris: list[dict], layak: dict[str, list[dict]]) -> dict[str, 
         if kunci in dipakai:
             continue
         dipakai.add(kunci)
-        per_kelompok[nama_kelompok(b["pdf"])].append(b)
+        per_kelompok[kelompok_baris(b)].append(b)
     return dict(per_kelompok)
 
 
@@ -351,8 +420,8 @@ def _kode_kelompok(kelompok: str) -> str:
 
 
 def rak_dominan(baris: list[dict]) -> str:
-    """Kelompok rak (BLOK-A/B/C/D/LAINNYA) tempat paling banyak halaman SKU itu berasal."""
-    hitung = Counter(_kode_kelompok(nama_kelompok(b["pdf"])) for b in baris)
+    """Kelompok rak (BLOK-A1/.../LAINNYA) tempat paling banyak halaman SKU itu berasal."""
+    hitung = Counter(_kode_kelompok(kelompok_baris(b)) for b in baris)
     return sorted(hitung.items(), key=lambda kv: (-kv[1], kv[0]))[0][0]
 
 
@@ -407,8 +476,8 @@ def baca_cache(cache: Path | None, folder_tanggal: Path, pdfs: list[Path]) -> tu
             return None
         if not 0 <= time.time() - float(d.get("dibuat", 0)) <= UMUR_CACHE_MAKS_S:
             return None   # kedaluwarsa (atau tanpa cap waktu): pesanan bisa sudah batal
-        if any("boleh_spesial" not in b for b in d["baris"]):
-            return None   # cache dari versi lama (belum menyimpan syarat bundle/multi-item/qty)
+        if any("boleh_spesial" not in b or "kelompok" not in b for b in d["baris"]):
+            return None   # cache dari versi lama (belum menyimpan syarat bundle/multi-item/qty atau kelompok rak)
         return [{**b, "pdf": folder_tanggal / b["pdf"]} for b in d["baris"]], int(d["tak_cocok"])
     except (OSError, ValueError, KeyError, TypeError):
         return None
@@ -440,6 +509,7 @@ def kumpulkan(k, folder_tanggal: Path, pdfs: list[Path], cache: Path | None = No
         semua += baris
         log.info("%s: %d halaman dipetakan%s", pdf.name, len(baris),
                  f", {tak_cocok} halaman TIDAK cocok" if tak_cocok else "")
+    pasang_kelompok(k, semua)
     if cache:
         try:
             simpan_cache(cache, folder_tanggal, pdfs, semua, tak_cocok_total)
@@ -621,7 +691,8 @@ def pilah(k, folder_tanggal: Path, min_resi: int = MIN_RESI, buat_pdf: bool = Tr
              "kurir_lain": sum(1 for b in semua if not kurir_diizinkan(b.get("kurir"))),
              "layak": layak, "sisa_sku": sisa_sku, "file": [], "sesi": label_sesi,
              "lanjutan_dari": lanjutan_dari, "sudah_spesial": dikecualikan,
-             "sisa": sisa_halaman, "salah_kurir": salah_kurir, "folder": [], "folder_sisa": []}
+             "sisa": sisa_halaman, "salah_kurir": salah_kurir, "folder": [], "folder_sisa": [],
+             "skema": dict(Counter(skema_pdf(f) for f in pdfs)), "belum_terpecah": belum_terpecah(semua)}
     hasil["terlompat"] = nomor_terlompat_satuan(pdfs)
     hasil["bentrok"] = kurasi_satuan.bentrok(pdfs, label_sesi)
     if lanjutan_dari:   # PDF sesi lama memang bertanda dikurasi ke hasil putaran sebelumnya: itu disengaja
@@ -694,7 +765,9 @@ def ringkasan_json(h: dict) -> dict:
             "tanpa_pdf": not any(f.suffix == ".pdf" for f in h["file"]) and bool(h["file"]),
             "spesial": spesial,
             "salah_kurir": [teks_salah_kurir(b) for b in h.get("salah_kurir", [])],
-            "sisa": {kurir: {_kode_kelompok(k): len(b) for k, b in per.items()} for kurir, per in h["sisa"].items()},
+            "sisa": {kurir: {_kode_kelompok(k): len(b) for k, b in sorted(per.items(), key=lambda kv: kunci_rak(kv[0]))}
+                     for kurir, per in h["sisa"].items()},
+            "skema": h.get("skema", {}), "belum_terpecah": h.get("belum_terpecah", 0),
             "folder": [f.name for f in (*h.get("folder", []), *h.get("folder_sisa", []))],
             "file": len(h["file"]), "n_pdf": sum(f.suffix == ".pdf" for f in h["file"])}
 
@@ -742,6 +815,10 @@ def main() -> int:
         return 1
     print(f"\n{h['pdf']} PDF satuan, {h['halaman']} halaman dipetakan ke SKU"
           f" ({h['tak_cocok']} halaman tak cocok)")
+    print("Skema PDF satuan asal: " + ", ".join(f"{n} PDF {s}" for s, n in sorted(h["skema"].items())))
+    if h["belum_terpecah"]:
+        print(f"PERINGATAN: {h['belum_terpecah']} halaman dari PDF gabungan/skema lama tidak bisa ditentukan "
+              "sub-bloknya (rak SKU tidak diketahui/lintas rak) - tetap di blok asal atau LAINNYA")
     if h.get("lanjutan_dari"):
         print(f"LANJUTAN dari {h['lanjutan_dari']} + sesi {'-'.join(sesi)}: {h['sudah_spesial']} halaman sudah jadi "
               f"SPESIAL-SATUAN sebelumnya (dikecualikan) -> hasil {h['sesi']}")

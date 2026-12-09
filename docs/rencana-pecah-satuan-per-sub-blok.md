@@ -76,8 +76,8 @@ non-satuan, SPX Standard, semua jalur SKU spesial.
   bila tim belum siap.
 - Lebih banyak picklist = proses TIPE lebih lama (belum diukur) dan lebih banyak baris Excel.
 - Request filter rak naik dari 4 menjadi sekitar 11 per langkah (berjalan paralel).
-- Hari peralihan: `pilah_satuan` bisa memuat label `BLOK-A` lama dan `BLOK-A1` baru sekaligus; tetap
-  jalan, hanya jadi kelompok sisa terpisah.
+- Hari peralihan: `pilah_satuan` bisa memuat label `BLOK-A` lama dan `BLOK-A1` baru sekaligus.
+  Sudah ditangani: halaman PDF yang belum per sub-blok dipecah menurut rak master SKU.
 
 ## 7. Keputusan
 

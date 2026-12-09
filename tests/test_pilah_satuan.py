@@ -741,6 +741,43 @@ def uji_pilah_lanjutan_dari_hasil_versi_lama():
     print("  pilah lanjutan membaca hasil versi lama (gabungan) dan menulis hasil per kurir")
 
 
+def uji_pdf_gabungan_dan_skema_lama_dipecah_per_sub_blok():
+    rak = {"A": "A1-2-1 /1", "B": "A2-1-1 /1", "C": "B3-1-1 /1", "D": "A1-9-9 /1", "TL003": "C2-1-1 /1"}
+    with tempfile.TemporaryDirectory() as d:
+        tmp = Path(d)
+        (tmp / "1" / "JNT_SATUAN").mkdir(parents=True)
+        data = {}
+        for nomor, token, isi in (
+                (10, "BLOK-A", ["A", "B", "C", "?"]),   # gabungan: C pindah rak ke B, ? tanpa rak -> tetap BLOK-A
+                (11, "BLOK-A1", ["D"]),                 # sudah sub-blok: apa adanya
+                (12, "2A", ["C", "?"]),                 # skema lama
+                (13, "LAINNYA", ["A", "?"])):
+            baris = [(s, f"O{nomor}-{i}", f"R{nomor}x{i}", "J&T Express") for i, s in enumerate(isi)]
+            data[nomor] = baris
+            _pdf_label(tmp / "1" / "JNT_SATUAN" / f"PICK-0000000{nomor}_JNT-1QTY-REGULER-{token}_2026-12-09_081500.pdf",
+                       [(o, r) for _, o, r, _ in baris])
+        dicari = []
+        asli = proses_label._rak_per_sku
+        proses_label._rak_per_sku = lambda k, skus: dicari.extend(skus) or {s: rak[s] for s in skus if s in rak}
+        try:
+            h = ps.pilah(KlienCampur(data), tmp, min_resi=99)
+        finally:
+            proses_label._rak_per_sku = asli
+        hasil = {kel.replace("1QTY-REGULER-", ""): [b["resi"] for b in bs] for kel, bs in h["sisa"]["JNT"].items()}
+        assert hasil == {"BLOK-A1": ["R10x0", "R11x0", "R13x0"], "BLOK-A2": ["R10x1"], "BLOK-A": ["R10x2", "R10x3"],
+                         "BLOK-B3": ["R12x0"], "LAINNYA": ["R12x1", "R13x1"]}, hasil
+        assert sorted(dicari) == ["?", "A", "B", "C"], "rak hanya dicari untuk PDF yang belum per sub-blok"
+        assert h["skema"] == {"blok": 1, "sub-blok": 1, "lama": 1, "lainnya": 1} and h["belum_terpecah"] == 3, h["skema"]
+        assert list(ps.ringkasan_json(h)["sisa"]["JNT"]) == ["BLOK-A", "BLOK-A1", "BLOK-A2", "BLOK-B3", "LAINNYA"]
+        assert (tmp / "SISA-SATUAN-1-JNT" / "SISA-SATUAN_JNT_1QTY-REGULER-BLOK-A2_1resi.pdf").exists()
+    # bundle: komponen TL diabaikan; komponen tersebar satu blok -> blok induk, lintas blok -> LAINNYA
+    lama = Path("PICK-000000012_JNT-1QTY-REGULER-2A_x.pdf")
+    assert ps.kelompok_dari_rak(lama, ["A", "TL003"], rak) == "1QTY-REGULER-BLOK-A1"
+    assert ps.kelompok_dari_rak(lama, ["A", "B"], rak) == "1QTY-REGULER-BLOK-A"
+    assert ps.kelompok_dari_rak(lama, ["A", "C"], rak) == "1QTY-REGULER-LAINNYA"
+    print("  PDF gabungan (BLOK-A) & skema lama dipecah per sub-blok lewat rak SKU; sub-blok apa adanya")
+
+
 if __name__ == "__main__":
     for nama, f in list(globals().items()):
         if nama.startswith("uji_"):

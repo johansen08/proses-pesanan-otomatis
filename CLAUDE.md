@@ -173,7 +173,7 @@ project secara umum, root tidak boleh berisi file `.py`):
   di teks label, lalu SKU dengan >= `MIN_RESI` resi (lintas sesi, per kurir) dibuatkan PDF per SKU
   di `label-pengiriman/<tanggal>/`. Tidak membuat picklist/resi baru. Halaman tak cocok = umumnya pesanan batal
   setelah dicetak. Hasil: `SPESIAL-SATUAN-<sesi>-<JNT|SPX|LAIN>/` (PDF per SKU + `detail-resi-spesial-satuan-<sesi>-<K>.xlsx`) dan
-  `SISA-SATUAN-<sesi>-<K>/` (sisa per kelompok rak BLOK-A/B/C/D/LAINNYA). Label di `JNT*_SATUAN`/`SPX*_SATUAN` yang kurir Jubelio-nya kini beda dengan folder asal (kurir diganti setelah label dibuat; `pisah_salah_kurir()`)
+  `SISA-SATUAN-<sesi>-<K>/` (sisa per sub-blok rak BLOK-A1/A2/.../LAINNYA). Nama PDF satuan asal diperiksa dulu (`skema_pdf()`): yang sudah sub-blok dipakai apa adanya; `BLOK-A` gabungan, `LAINNYA`, dan skema lama (2A/1B) dipecah per halaman lewat rak master SKU (`kelompok_dari_rak()`; gabungan blok tidak boleh pindah blok, rak tak diketahui = tetap di asal/LAINNYA, jumlahnya diperingatkan). Label di `JNT*_SATUAN`/`SPX*_SATUAN` yang kurir Jubelio-nya kini beda dengan folder asal (kurir diganti setelah label dibuat; `pisah_salah_kurir()`)
   dikeluarkan dari semua hasil & diperingatkan (CLI + UI, `salah_kurir`). Folder versi lama tanpa akhiran kurir tetap dikenali
   (`kurasi_satuan.folder_hasil_ada()`/`label_folder()`), dan yang sudah (sebagian) tercetak tidak boleh dibuat ulang per kurir (`KurasiBentrok`); `--sesi 1-2-3`, `--analisis-saja`, `--cache`, `--json`.
   Syarat spesial SAMA dengan spesial biasa (15-10-2026): awalan `C225-UB` dikecualikan, bundle (`bundle_item_id`; BD dst,

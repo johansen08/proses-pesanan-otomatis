@@ -951,7 +951,7 @@ let pilahT=null;
 const pilahPoll=()=>{clearInterval(pilahT);pilahT=setInterval(tickPilah,1000);tickPilah()};
 function petaHasil(h){
   const sisa=h.sisa;   // {kurir:{rak:n}}
-  return {spesial:h.spesial,sisa,batal:h.tak_cocok,sudahSpesial:h.sudah_spesial||0,bentrok:h.bentrok||{},terlompat:h.terlompat||[],salahKurir:h.salah_kurir||[],resiSpesial:h.spesial.reduce((a,x)=>a+x.n,0),resiSisa:jumlahSisa(sisa),nPdf:h.n_pdf};
+  return {spesial:h.spesial,sisa,batal:h.tak_cocok,sudahSpesial:h.sudah_spesial||0,bentrok:h.bentrok||{},terlompat:h.terlompat||[],skema:h.skema||{},belumPecah:h.belum_terpecah||0,salahKurir:h.salah_kurir||[],resiSpesial:h.spesial.reduce((a,x)=>a+x.n,0),resiSisa:jumlahSisa(sisa),nPdf:h.n_pdf};
 }
 async function tickPilah(){
   try{
@@ -976,7 +976,9 @@ async function bukaDiCetak(){
 const layakSesi=t=>{const l=pilahHari(t).filter(s=>s.layak!==false).map(sk);return l.filter(k=>!l.includes(k+'P'))};   // N-PEMULIHAN menggantikan sesi asalnya
 //   // aturan sama dengan pilah_satuan.periksa_sesi
 const bentrokAda=h=>!P.tanpaPdf&&h.bentrok&&Object.keys(h.bentrok).length>0;
-const kelH=h=>[...new Set([...PKEL,...Object.values(h.sisa).flatMap(Object.keys)])];
+// urut A1, A2, ..., A (tak terpecah), B1, ..., LAINNYA; angka dibandingkan sebagai angka
+const urutKel=r=>/^BLOK-[A-D]\d*$/.test(r)?r[5]+String(+r.slice(6)||999).padStart(3,'0'):'Z'+r;
+const kelH=h=>{const k=[...new Set(Object.values(h.sisa).flatMap(o=>Object.keys(o).filter(r=>o[r])))];return (k.length?k:[...PKEL]).sort((a,b)=>urutKel(a).localeCompare(urutKel(b)))};
 const nKur=(h,k,r)=>(h.sisa[k]||{})[r]||0;
 const totKur=(h,k)=>kelH(h).reduce((a,r)=>a+nKur(h,k,r),0);
 // kurir yang punya hasil; sebelum analisis: J&T & SPX
@@ -1004,7 +1006,7 @@ function gambarPilah(){
      <div class="bar" style="margin-bottom:10px"><div class="seg"><button data-tab="spesial" class="${P.tab==='spesial'?'on':''}">Spesial baru &middot; ${h.spesial.length}</button><button data-tab="sisa" class="${P.tab==='sisa'?'on':''}">Sisa satuan &middot; ${h.resiSisa}</button></div><div class="sp"></div>
       ${P.tab==='spesial'?'<input type="search" id="pCari" placeholder="Cari SKU…" value="'+esc(P.cari)+'" style="min-width:180px">':''}</div>
      <div class="card" style="padding:6px 8px">${P.tab==='spesial'?
-      `<div class="nol" style="padding:6px 10px 2px">Urut cetak: kurir, lalu blok rak (A, B, C, D, lainnya), lalu SKU.</div><table class="tbl"><thead><tr><th>Kurir</th><th>SKU</th><th>Rak</th><th class="num">Resi</th><th>Asal sesi</th></tr></thead><tbody>${sp.map(x=>`
+      `<div class="nol" style="padding:6px 10px 2px">Urut cetak: kurir, lalu sub-blok rak (A1, A2, …, lainnya), lalu SKU.</div><table class="tbl"><thead><tr><th>Kurir</th><th>SKU</th><th>Rak</th><th class="num">Resi</th><th>Asal sesi</th></tr></thead><tbody>${sp.map(x=>`
         <tr class="dt" data-sku="${esc(x.kurir+'|'+x.sku)}"><td>${PKUR[x.kurir]||esc(x.kurir)}</td><td class="sku">${esc(x.sku)}</td><td><span class="rk ${PWARNA[x.rak]||''}">${x.rak}</span></td><td class="num">${x.n}</td><td>${Object.entries(x.sesi).filter(e=>e[1]).map(([s,n])=>'S'+s+'&times;'+n).join(' &middot; ')}</td></tr>
         ${P.buka.has(x.kurir+'|'+x.sku)?`<tr class="dtl"><td colspan="5">Label dikumpulkan dalam satu PDF: <b>SPESIAL-SATUAN_${esc(x.kurir)}_${esc(x.rak)}_${esc(x.sku)}_${x.n}resi.pdf</b>. Nomor pesanan &amp; resi ada di Excel detail.</td></tr>`:''}`).join('')||'<tr><td colspan="5" class="kosong">Tidak ada SKU yang cocok</td></tr>'}</tbody></table>`:
       `<table class="tbl"><thead><tr><th>Kelompok rak</th>${kurs.map(k=>`<th class="num">${PKUR[k]}</th>`).join('')}<th></th></tr></thead><tbody>${kelH(h).map(r=>`<tr><td><b>${r}</b> <span style="color:var(--faint)">&middot; 1QTY-REGULER-${r}</span></td>${kurs.map(k=>`<td class="num">${nKur(h,k,r)}</td>`).join('')}<td><div class="bar2"><i style="width:${Math.round(totRak(r)/maks*100)}%"></i></div></td></tr>`).join('')}</tbody></table>
@@ -1032,9 +1034,10 @@ function gambarPilah(){
       <div style="color:var(--mut)">${P.sesi.size?'Hasil ke folder label-pengiriman/'+P.tgl:'Pilih minimal satu sesi'}</div>
       <div style="margin-top:12px">
         ${kurSpesial(h).map(k=>`<div class="fold">${ic('folder')}<span><b>SPESIAL-SATUAN-${nm||'…'}-${k}</b><small>${P.tanpaPdf?'':'PDF per SKU (urut rak) + '}detail-resi-spesial-satuan-${nm||'…'}-${k}.xlsx</small></span></div>`).join('')}
-        ${P.tanpaPdf?'':kurSisa(h).map(k=>`<div class="fold">${ic('folder')}<span><b>SISA-SATUAN-${nm||'…'}-${k}</b><small>PDF per blok rak (A, B, C, D)</small></span></div>`).join('')}
+        ${P.tanpaPdf?'':kurSisa(h).map(k=>`<div class="fold">${ic('folder')}<span><b>SISA-SATUAN-${nm||'…'}-${k}</b><small>PDF per sub-blok rak (A1, A2, &hellip;)</small></span></div>`).join('')}
       </div>
       ${h&&h.sudahSpesial?`<div class="note" style="margin-top:6px">${h.sudahSpesial} label sudah jadi spesial di SPESIAL-SATUAN-${esc(P.lanjut)} &mdash; tidak ikut dihitung lagi.</div>`:''}
+      ${h&&h.skema&&(h.skema.blok||h.skema.lama)?`<div class="note" style="margin-top:6px">${(h.skema.blok||0)+(h.skema.lama||0)} PDF satuan asal masih gabungan/skema lama: halamannya (juga dari LAINNYA) dipecah per sub-blok menurut rak SKU.${h.belumPecah?' <b>'+h.belumPecah+' label tidak bisa dipecah</b> (rak tidak diketahui/lintas rak) &mdash; tetap di blok asal atau LAINNYA.':''}</div>`:''}
       ${h&&h.batal?`<div class="note" style="margin-top:6px">${h.batal} label dilewati &mdash; pesanannya sudah dibatalkan di Jubelio.</div>`:''}
       ${h&&h.salahKurir&&h.salahKurir.length?`<div class="note" style="margin-top:6px;background:var(--badbg);color:var(--bad)"><b>${h.salahKurir.length} label dikeluarkan: kurirnya sudah berganti.</b> Tidak ada di folder hasil mana pun &mdash; jangan kirim dengan label lama, cetak ulang dari Jubelio.<ul style="margin:6px 0 0;padding-left:18px;max-height:180px;overflow:auto">${h.salahKurir.map(x=>'<li>'+esc(x)+'</li>').join('')}</ul></div>`:''}
       ${h&&bentrokAda(h)?`<div class="note" style="margin-top:6px;background:var(--badbg);color:var(--bad)">${Object.entries(h.bentrok).map(([k,n])=>n+' PDF sudah dikurasi ke SPESIAL-SATUAN-'+esc(k)+' / SISA-SATUAN-'+esc(k)).join('; ')}. Hapus folder hasil itu dulu atau pilih sesi yang persis sama &mdash; atau pakai &ldquo;Hanya Excel&rdquo;.</div>`:''}
