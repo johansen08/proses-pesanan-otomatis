@@ -368,7 +368,7 @@ memakai kunci "2", dibiarkan karena tes.)
    SPX kilat; jumlah per kelompok masuk akal terhadap angka di web Jubelio.
 3. Di hari event jalankan lagi `bat\proses-event-uji.bat` dulu, baru `bat\proses-event.bat`. Setelah
    langkah pertama selesai, cek folder `label-pengiriman/<tanggal>/<sesi>/` dan hasil cetaknya
-   (`cetak-label-*-spx-hemat.bat` dst) sebelum meneruskan sesi berikutnya.
+   (`bat\cetak-label.bat`, grup EVENT -> SPX Hemat dst) sebelum meneruskan sesi berikutnya.
 4. Cadangan: `bat\proses-harian.bat` tidak berubah dan tetap bisa dipakai kapan saja.
 
 ## Jadwal harian (sudah berjalan pakai program)

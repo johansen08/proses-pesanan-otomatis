@@ -34,6 +34,7 @@ bat\jalankan.bat --label --sku <SKU> --jalankan
 .venv\Scripts\python tests\test_resi_tercetak.py # catatan cetak per resi + peringatan cetak dobel
 .venv\Scripts\python tests\test_sku_spesial.py
 .venv\Scripts\python tests\test_jubelio.py
+.venv\Scripts\python tests\test_iresis.py # upload IRESIS (requests ditiru)
 .venv\Scripts\python tests\test_main.py
 .venv\Scripts\python tests\test_rekap_master_excel.py
 .venv\Scripts\python tests\test_server_ui.py
@@ -77,13 +78,13 @@ di catatan lama atau folder sesi lama = skema sebelumnya.
 
 ## Arsitektur
 
-Lima modul di `src/` (snake_case wajib — lihat
+Modul di `src/` (snake_case wajib — lihat
 [docs/standar-struktur-proyek.md](docs/standar-struktur-proyek.md) untuk aturan penamaan
 project secara umum, root tidak boleh berisi file `.py`):
 
 - `src/jubelio.py` — login API Jubelio & download Excel laporan (HTTP langsung dengan cookie
   `JB_OMNI_ACCESS_TOKEN`, bukan browser). Kalau Jubelio mengubah alurnya dan download gagal,
-  rekam ulang lewat `sniff/run_sniff_jubel.bat` untuk menemukan endpoint baru.
+  rekam ulang lewat `bat\rekam-jubelio.bat` untuk menemukan endpoint baru.
 - `src/sku_spesial.py` — baca Excel hasil download, hitung mana SKU yang "spesial"
   (lihat [docs/panduan-sku-spesial.md](docs/panduan-sku-spesial.md) untuk aturan bisnisnya),
   buat PDF ringkasan.
@@ -438,6 +439,9 @@ project secara umum, root tidak boleh berisi file `.py`):
   `main.py --upload-iresis [--jalankan]` — langkah paling akhir tiap TIPE `bat\proses-harian.bat`. Mengunggah 2 file: faktur (`reference=invoice`, 2 hari) lalu pesanan (`reference=order`, 4 hari; sniff 2026-10-07 14:12).
   Sesudah upload, `ambil_total_picklist()` mengambil laporan "Total Picklist" IRESIS (sniff 2026-10-09) lalu `rekap_master_excel.isi_scan()` mengisi kolom P (SCAN) `PICKLIST.xlsx` folder sesi hari-hari terakhir, dicocokkan lewat nomor picklist di kolom L. Kegagalan tidak menghentikan TIPE (cetak_bermasalah + rekap waktu). Butuh `IRESIS_USERNAME`/
   `IRESIS_PASSWORD` di `.env`.
+- `src/jurnal_peringatan.py` (jurnal JSONL + blok cetak bersama modul `peringatan_*`), `src/util_umum.py`
+  (tulis JSON atomik, setup logging), `src/resi_dilepas.py` (pesanan SKU spesial yang tidak jadi picklist
+  spesial, disimpan di `logs/resi_dilepas.json` supaya proses `--reguler` terpisah tetap mengambilnya).
 - `src/main.py` — satu-satunya entry point CLI (`argparse`), merutekan ke alur yang sesuai
   berdasarkan flag (`--label`, `--urgent`, `--reguler`, `--shopee-pagi`, `--jnt-siang`,
   `--lanjut`). `ROOT = Path(__file__).resolve().parent.parent` dihitung di sini supaya folder

@@ -26,8 +26,8 @@ PERTAMA di tiap TIPE proses-harian.bat (sebelum urgent). Berdiri sendiri lewat -
     python src/main.py --sampel                          # MODE UJI: hanya tampilkan rencana
     python src/main.py --sampel --jalankan
 
-Picklist urgent (proses_label.py): TIDAK bagian dari alur "--label --jalankan" (menu 3 di
-menu.bat cuma untuk kurir J&T/SPX). 3 skenario: channel Lazada (1 picklist gabungan), dan
+Picklist urgent (proses_label.py): TIDAK bagian dari alur "--label --jalankan" (`--label`
+hanya untuk kurir J&T/SPX). 3 skenario: channel Lazada (1 picklist gabungan), dan
 kurir GTL/SiCepat (lintas channel - baik dari Tokopedia asli maupun "Shop | Tokopedia"/TikTok,
 urgent-nya ditentukan kurir bukan channel), dipecah per BLOK rak gudang (A/B/C/D/LAINNYA) sama
 pola dengan bagian kombinasi picklist sisa reguler; terakhir kurir JNE/LEX (1 picklist gabungan
@@ -144,9 +144,8 @@ MASA_SIMPAN_LAPORAN_HARI = 3   # laporan unduhan lebih tua dari ini dihapus otom
 
 # Folder sesi aktif di dalam FOLDER_LABEL, mis. "label-pengiriman/2026-09-30/4" (folder
 # tanggal berisi subfolder bernomor per sesi). Diisi sekali oleh main() lewat
-# folder_label_sesi() sebelum menu mana pun dijalankan, supaya semua pilihan menu.bat (1-7)
-# dalam 1x jalan menu.bat menyimpan label ke folder sesi yang sama - baru ganti sesi saat
-# menu.bat ditutup & dijalankan ulang (lihat menu.bat: LABEL_SESI_DIR).
+# folder_label_sesi(). Semua langkah dalam satu TIPE (menu_konsol.py / jalankan_harian.py)
+# memakai folder sesi yang sama lewat environment variable LABEL_SESI_DIR.
 FOLDER_LABEL_SESI = FOLDER_LABEL
 
 
@@ -202,8 +201,8 @@ def rentang_laporan_iresis(args, hari_ini) -> tuple:
 
 def folder_label_sesi() -> Path:
     """Folder sesi label aktif: pakai LABEL_SESI_DIR dari environment kalau ada (diset
-    sekali oleh menu.bat saat mulai), kalau tidak buat sesi baru (mis. dipanggil langsung
-    tanpa menu.bat)."""
+    menu_konsol.py / jalankan_harian.py), kalau tidak buat sesi baru (mis. main.py dipanggil
+    langsung)."""
     nama = os.environ.get("LABEL_SESI_DIR") or sesi_label_baru()
     folder = FOLDER_LABEL / nama
     folder.mkdir(parents=True, exist_ok=True)

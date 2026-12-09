@@ -4,7 +4,7 @@ Disarikan dari seluruh rekaman `sniff/sniff_output/` (26 rekaman, 2026-09-26 s/d
 rekaman lama dihapus. Hanya endpoint **unik** (id/token/uuid dinormalkan jadi `{id}`/`{token}`/`{hex}`)
 yang dicatat, lengkap dengan parameter request dan bentuk response. Nilai sensitif (password, token,
 cookie, isi alamat/nama pembeli) sengaja TIDAK disertakan. Kalau Jubelio mengubah alurnya, rekam ulang
-lewat `sniff/run_sniff_jubel.bat`.
+lewat `bat\rekam-jubelio.bat`.
 
 Host yang relevan:
 

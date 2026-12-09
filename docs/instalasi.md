@@ -82,7 +82,7 @@ Ini akan menginstall 6 library dari `requirements.txt`:
 
 ## 4. (Opsional) Setup Playwright untuk folder `sniff/`
 
-Hanya diperlukan jika Anda akan menjalankan `sniff\run_sniff_jubel.bat` (alat
+Hanya diperlukan jika Anda akan menjalankan `bat\rekam-jubelio.bat` (alat
 perekam ulang alur Jubelio, dipakai kalau Jubelio mengubah tampilan/API-nya).
 **Tidak diperlukan** untuk pemakaian normal lewat `bat\proses-harian.bat`.
 

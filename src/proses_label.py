@@ -113,8 +113,8 @@ from sku_spesial import (AWALAN_JNT_NDD, AWALAN_KOMPONEN_DIABAIKAN, BLOK_RAK, KU
 HOST_REPORT = ("report.jubelio.com", "report-prod.jubelio.com")
 HOST_REPORT_UTAMA = HOST_REPORT[0]
 KURIR_FILTER = ["j&t", "spx"]           # nilai filter kurir di web Jubelio
-# Pemisahan J&T/SPX saat proses (dipakai TIPE 2 & TIPE 3 - lihat proses-harian.bat/
-# JADWAL-PROSES.md): nilai --kurir CLI ("jnt"/"spx") -> nilai filter kurir Jubelio.
+# Pemisahan J&T/SPX saat proses (dipakai TIPE 2 & TIPE 3 - lihat src/alur.py &
+# docs/jadwal-proses.md): nilai --kurir CLI ("jnt"/"spx") -> nilai filter kurir Jubelio.
 # Alur harian SELALU memakai "jnt" atau "spx" (J&T & SPX dipisah, main.py mewajibkan --kurir);
 # kurir=None (keduanya) hanya untuk pemanggil internal/tes.
 #

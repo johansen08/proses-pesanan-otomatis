@@ -1,9 +1,9 @@
 @echo off
 setlocal
-cd /d "%~dp0"
+cd /d "%~dp0.."
 
 rem --- pakai Python di .venv proyek (sudah berisi Playwright) ---
-set "PY=%~dp0..\.venv\Scripts\python.exe"
+set "PY=.venv\Scripts\python.exe"
 if not exist "%PY%" (
     echo [ERROR] %PY% tidak ditemukan.
     echo         Buat dulu di folder proyek: python -m venv .venv
@@ -25,7 +25,7 @@ if errorlevel 1 (
 
 echo [run] Menjalankan sniff_jubel_v2.py ...
 echo [run] Setelah aksi selesai, kembali ke jendela ini dan tekan ENTER (jangan Ctrl+C).
-"%PY%" sniff_jubel_v2.py %*
+"%PY%" sniff\sniff_jubel_v2.py %*
 
 echo.
 echo [selesai] Program berhenti.

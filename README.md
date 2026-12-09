@@ -106,7 +106,7 @@ Aturan SKU spesial dan data uji: lihat [docs/panduan-sku-spesial.md](docs/pandua
 | `bat\proses-harian-uji.bat` | Menu interaktif MODE UJI (klik 2x), struktur sama seperti `bat\proses-harian.bat` - tidak ada perubahan di Jubelio |
 | `bat\proses-malam.bat` / `bat\proses-malam-uji.bat` | Proses malam tanpa menu (urgent + J&T & SPX terpisah, tanpa IRESIS), sungguhan / mode uji — `src\menu_konsol.py malam [--uji]` |
 | `.env` | Email & password Jubelio (`JUBELIO_EMAIL`, `JUBELIO_PASSWORD`) + akun IRESIS (`IRESIS_USERNAME`, `IRESIS_PASSWORD`) |
-| `sniff/` | Perekam alur Jubelio (`run_sniff_jubel.bat`) untuk analisa jika Jubelio berubah |
+| `sniff/` | Perekam alur Jubelio (dijalankan lewat `bat\rekam-jubelio.bat`) untuk analisa jika Jubelio berubah |
 | `docs/` | Dokumentasi tambahan (instalasi, jadwal, panduan SKU spesial, analisa alur label, cetak bulk label) |
 
 Hasil: Excel di `data/laporan-siap-proses/`, PDF ringkasan SKU spesial di `data/laporan-sku-spesial/`,
@@ -157,7 +157,7 @@ dikeluarkan dicatat di log. Resi yang nilainya tidak ditemukan di API juga dikel
 Cara download (dari rekaman sniff): URL laporan dari API `ready-to-pick-list` diubah path-nya
 dari `/` menjadi `/xlsx/`, lalu diunduh langsung dengan cookie `JB_OMNI_ACCESS_TOKEN` = token login.
 Jika suatu saat Jubelio mengubah alurnya dan download gagal, rekam ulang dengan
-`sniff\run_sniff_jubel.bat`.
+`bat\rekam-jubelio.bat`.
 
 ## 0. Picklist sampel (`--sampel`)
 

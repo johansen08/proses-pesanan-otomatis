@@ -12,7 +12,7 @@ Supaya root tidak berantakan, hanya boleh berisi:
 - `.env`, `.gitignore` — file konfigurasi
 - `proses-pesanan.bat` — satu-satunya `.bat` di root (tombol buka app, dulu `buka-app.bat`).
   SEMUA `.bat` lain (`proses-harian`, `proses-malam`, `cetak-label`, `jalankan` — juga dipanggil
-  Windows Task Scheduler —, `instalasi`, varian `-uji`, `proses-event*`, pintasan `cetak-label-*`)
+  Windows Task Scheduler —, `instalasi`, varian `-uji`, `proses-event*`, pintasan `cetak-label-*`, `rekam-jubelio`)
   ada di folder **`bat/`**; barisnya `cd /d "%~dp0.."` (naik ke root), bukan
   `cd /d "%~dp0"` seperti `proses-pesanan.bat`
 - `README.md` — halaman utama
@@ -124,10 +124,11 @@ proses-pesanan-otomatis/
 ├─ proses-pesanan.bat             # satu-satunya .bat di root (buka app)
 ├─ bat/                           # semua .bat lain (proses-harian, jalankan, instalasi, varian -uji, ...)
 ├─ src/                           # semua kode, snake_case
-│  ├─ main.py
-│  ├─ jubelio.py
-│  ├─ sku_spesial.py
-│  └─ proses_label.py
+│  ├─ main.py                  # entry point CLI
+│  ├─ jubelio.py, iresis.py, jaringan.py                      # akses server
+│  ├─ proses_label.py, sku_spesial.py, pilah_satuan.py, ...   # proses pesanan
+│  ├─ alur.py, menu_konsol.py, jalankan_harian.py, server_ui.py  # menu & UI
+│  └─ print_spesial.py, peringatan_*.py, ...                  # cetak & pengawasan
 ├─ docs/                          # dokumentasi lain, semua kebab-case
 │  ├─ standar-struktur-proyek.md  # dokumen ini
 │  ├─ instalasi.md
@@ -136,6 +137,9 @@ proses-pesanan-otomatis/
 │  ├─ panduan-sku-spesial.md
 │  ├─ referensi-implementasi-sku-spesial-awal.md
 │  ├─ analisa-alur-cetak-label.md
+│  ├─ desain-pecah-per-blok-rak.md
+│  ├─ panduan-sinkron-google-drive.md
+│  ├─ referensi-api-jubelio.md
 │  ├─ cetak-bulk-label.md
 │  └─ pep-8.md
 ├─ tests/                         # kasus uji
