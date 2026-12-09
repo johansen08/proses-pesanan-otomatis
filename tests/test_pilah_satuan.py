@@ -778,6 +778,39 @@ def uji_pdf_gabungan_dan_skema_lama_dipecah_per_sub_blok():
     print("  PDF gabungan (BLOK-A) & skema lama dipecah per sub-blok lewat rak SKU; sub-blok apa adanya")
 
 
+def uji_label_lebih_dari_satu_halaman_dipindah_utuh():
+    def tulis(tujuan, halaman):
+        c = canvas.Canvas(str(tujuan))
+        for baris in halaman:
+            for i, teks in enumerate(baris):
+                c.drawString(50, 700 - 20 * i, teks)
+            c.showPage()
+        c.save()
+
+    def awal(n):
+        return ["Penerima", "No Pesanan", f": O{n}", f"No Resi: R{n}"]
+
+    with tempfile.TemporaryDirectory() as d:
+        tmp = Path(d)
+        (tmp / "1" / "SATUAN").mkdir(parents=True)
+        # O1: lanjutan tanpa nomor; O2: lanjutan memuat resi sama; O3 satu halaman; O4: sisa 2 halaman
+        tulis(tmp / "1" / "SATUAN" / "PICK-000000010_1QTY-REGULER-BLOK-B1_2026-12-09_081500.pdf",
+              [awal(1), ["Lanjutan barang O1"], awal(2), ["No Resi: R2", "Lanjutan O2"], awal(3),
+               awal(4), ["Lanjutan barang O4"]])
+        k = KlienPalsu({10: [(s, f"O{n}", f"R{n}", "OK") for n, s in ((1, "X"), (2, "X"), (3, "X"), (4, "Y"))]})
+        cache = tmp / "cache.json"
+        ps.pilah(k, tmp, tulis=False, cache=cache)
+        h = ps.pilah(None, tmp, cache=cache)
+        assert h["tak_cocok"] == 0 and h["halaman"] == 4 and len(h["layak"]["SPX"]["X"]) == 3, h
+        x = tmp / "SPESIAL-SATUAN-1-SPX" / "SPESIAL-SATUAN_SPX_BLOK-B1_X_3resi.pdf"
+        assert len(PdfReader(str(x)).pages) == 5
+        isi = [p.extract_text() for p in PdfReader(str(x)).pages]
+        assert "Lanjutan barang O1" in isi[1] and "Lanjutan O2" in isi[3] and "R3" in isi[4], isi
+        sisa = tmp / "SISA-SATUAN-1-SPX" / "SISA-SATUAN_SPX_1QTY-REGULER-BLOK-B1_1resi.pdf"
+        assert len(PdfReader(str(sisa)).pages) == 2
+    print("  label > 1 halaman dipindah utuh & berurutan, dihitung 1 resi")
+
+
 if __name__ == "__main__":
     for nama, f in list(globals().items()):
         if nama.startswith("uji_"):

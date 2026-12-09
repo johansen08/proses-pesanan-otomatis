@@ -14,7 +14,8 @@ Program ini READ-ONLY terhadap Jubelio (hanya GET `sales/picklists/{id}`) dan TI
 picklist/resi baru. Alurnya:
   1. Cari PDF di subfolder SATUAN (dan JNT_SATUAN/SPX_SATUAN dst) semua sesi di folder tanggal.
   2. Tiap PDF -> nomor picklist dari nama file -> API Jubelio: SKU, nomor pesanan, resi per item.
-  3. Tiap halaman PDF dicocokkan ke item lewat "No Resi" (cadangan: "No Pesanan") di teks label.
+  3. Tiap label PDF dicocokkan ke item lewat "No Resi" (cadangan: "No Pesanan") di teks label. Label lebih dari
+     satu halaman (aturan resi_tercetak.kunci_halaman()) dipindah utuh dan dihitung satu resi.
   4. SKU dengan >= MIN_RESI halaman dikumpulkan: PDF label baru per SKU (halaman yang sama,
      urut sesi/picklist asal) + ringkasan Excel per resi (untuk menarik label cetak fisik).
 Hasil di `<folder tanggal>/SPESIAL-SATUAN-<sesi>-<JNT|SPX>/` (mis. SPESIAL-SATUAN-1-2-3-JNT): PDF per SKU dan
@@ -48,6 +49,7 @@ from pypdf import PdfReader, PdfWriter
 import kurasi_satuan
 import nama_sesi as pola_sesi
 import proses_label
+import resi_tercetak
 from sku_spesial import (AWALAN_KOMPONEN_DIABAIKAN, BLOK_RAK, KURIR_DIIZINKAN, LABEL_RAK_LAINNYA, MIN_RESI,
                          PECAH_SATUAN_PER_SUB_BLOK, blok_induk, kunci_rak, label_sub_blok, sku_dikecualikan_spesial,
                          sub_blok_rak)
@@ -234,18 +236,27 @@ def item_picklist(k, nomor: int) -> list[dict]:
 
 
 def petakan_halaman(pdf: Path, items: list[dict]) -> tuple[list[dict], int]:
-    """Cocokkan tiap halaman PDF ke item (resi dulu, lalu nomor pesanan).
-    Mengembalikan (baris per halaman yang cocok, jumlah halaman tak cocok)."""
+    """Cocokkan tiap label PDF ke item (resi dulu, lalu nomor pesanan). Halaman lanjutan satu label ikut di
+    baris halaman pertamanya (b["lanjutan"]). Mengembalikan (baris per label yang cocok, jumlah halaman tak
+    cocok)."""
     per_resi = {i["resi"]: i for i in items if i["resi"]}
     per_pesanan = {i["pesanan"]: i for i in items if i["pesanan"]}
     baris, tak_cocok = [], 0
-    for no, halaman in enumerate(PdfReader(str(pdf)).pages):
-        resi, pesanan = kunci_halaman(halaman.extract_text() or "")
+    teks = [h.extract_text() or "" for h in PdfReader(str(pdf)).pages]
+    kunci = resi_tercetak.kunci_halaman(teks)
+    label: list[list[int]] = []
+    for no, k in enumerate(kunci):
+        if label and k and k == kunci[no - 1]:
+            label[-1].append(no)
+        else:
+            label.append([no])
+    for halaman in label:
+        resi, pesanan = kunci_halaman(teks[halaman[0]])
         item = per_resi.get(resi) or per_pesanan.get(pesanan)
         if not item:
-            tak_cocok += 1
+            tak_cocok += len(halaman)
             continue
-        baris.append({**item, "pdf": pdf, "halaman": no})
+        baris.append({**item, "pdf": pdf, "halaman": halaman[0], "lanjutan": halaman[1:]})
     return baris, tak_cocok
 
 
@@ -407,7 +418,8 @@ def tulis_pdf(folder: Path, sku: str, baris: list[dict], awalan: str = "SPESIAL-
     sumber: dict[Path, PdfReader] = {}
     for b in baris:
         rd = sumber.setdefault(b["pdf"], PdfReader(str(b["pdf"])))
-        w.add_page(rd.pages[b["halaman"]])
+        for no in (b["halaman"], *b.get("lanjutan", ())):
+            w.add_page(rd.pages[no])
     nama = re.sub(r'[\\/:*?"<>|\s]+', "_", sku)
     tujuan = folder / (f"{awalan}_{rak}_{nama}_{len(baris)}resi.pdf" if rak else f"{awalan}_{nama}_{len(baris)}resi.pdf")
     with open(tujuan, "wb") as f:
@@ -476,8 +488,8 @@ def baca_cache(cache: Path | None, folder_tanggal: Path, pdfs: list[Path]) -> tu
             return None
         if not 0 <= time.time() - float(d.get("dibuat", 0)) <= UMUR_CACHE_MAKS_S:
             return None   # kedaluwarsa (atau tanpa cap waktu): pesanan bisa sudah batal
-        if any("boleh_spesial" not in b or "kelompok" not in b for b in d["baris"]):
-            return None   # cache dari versi lama (belum menyimpan syarat bundle/multi-item/qty atau kelompok rak)
+        if any(kunci not in b for b in d["baris"] for kunci in ("boleh_spesial", "kelompok", "lanjutan")):
+            return None   # cache dari versi lama (syarat bundle/qty, kelompok rak, atau halaman lanjutan)
         return [{**b, "pdf": folder_tanggal / b["pdf"]} for b in d["baris"]], int(d["tak_cocok"])
     except (OSError, ValueError, KeyError, TypeError):
         return None
@@ -507,7 +519,7 @@ def kumpulkan(k, folder_tanggal: Path, pdfs: list[Path], cache: Path | None = No
         baris, tak_cocok = petakan_halaman(pdf, item_picklist(k, nomor))
         tak_cocok_total += tak_cocok
         semua += baris
-        log.info("%s: %d halaman dipetakan%s", pdf.name, len(baris),
+        log.info("%s: %d label dipetakan%s", pdf.name, len(baris),
                  f", {tak_cocok} halaman TIDAK cocok" if tak_cocok else "")
     pasang_kelompok(k, semua)
     if cache:
@@ -813,7 +825,7 @@ def main() -> int:
     except KurasiBentrok as e:
         print(f"DITOLAK: {e}")
         return 1
-    print(f"\n{h['pdf']} PDF satuan, {h['halaman']} halaman dipetakan ke SKU"
+    print(f"\n{h['pdf']} PDF satuan, {h['halaman']} label dipetakan ke SKU"
           f" ({h['tak_cocok']} halaman tak cocok)")
     print("Skema PDF satuan asal: " + ", ".join(f"{n} PDF {s}" for s, n in sorted(h["skema"].items())))
     if h["belum_terpecah"]:
