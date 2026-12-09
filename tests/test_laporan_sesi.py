@@ -329,6 +329,24 @@ def uji_perbarui_jadi_lancar_ganti_butir_gagal_baru_dan_laporan_belum_ada():
     print("  perbarui: tinggal butir Drive -> 'lancar'; gagal lagi = butir diganti (tidak menumpuk); tidak ada laporan = None")
 
 
+def uji_versi_whatsapp_ringkas_txt_tetap_lengkap():
+    sumber = _sumber(tanpa_resi=[f"1 pesanan picklist PICK-{i} (SKU A) belum dapat resi: SO{i}. Kemungkinan cancel"
+                                 for i in range(14)])
+    with tempfile.TemporaryDirectory() as tmp:
+        f = _tulis(tmp, sumber=sumber)
+        lengkap = f.read_text("utf-8")
+        wa = (f.parent / "laporan-sesi-1-wa.txt").read_text("utf-8")
+        assert ls.nama_file_wa("2026-12-03/3-PEMULIHAN") == "laporan-sesi-3-PEMULIHAN-wa.txt"
+        # lancar -> versi WA juga ada
+        g = _tulis(tmp, sesi="2026-12-03/2")
+        assert "Proses berjalan lancar" in (g.parent / "laporan-sesi-2-wa.txt").read_text("utf-8")
+    assert lengkap.splitlines()[0] == "PERLU TINDAKAN:" and "- SO9" in lengkap and "dan 4 lainnya" in lengkap
+    assert wa.startswith("*LAPORAN SESI 1*") and "*14 pesanan belum dapat resi" in wa, wa
+    assert "- SO2" in wa and "- SO3" not in wa and "dan 11 lainnya" in wa, wa
+    assert "Tindakan:" not in wa and len(wa.splitlines()) < len(lengkap.splitlines()), wa
+    print("  versi WhatsApp: ringkas (maks 3 nomor, tindakan 1 kalimat); txt tetap lengkap; lancar juga ada")
+
+
 if __name__ == "__main__":
     for nama, f in list(globals().items()):
         if nama.startswith("uji_"):

@@ -161,6 +161,59 @@ def _butir_tak_tersentuh(pesan_list: list[str]) -> list[str]:
     return hasil
 
 
+def nama_file_wa(sesi: str) -> str:
+    """`2026-12-03/1` -> `laporan-sesi-1-wa.txt` (versi ringkas untuk dikirim lewat WhatsApp)."""
+    return f"laporan-sesi-{Path(sesi.replace(chr(92), '/')).name}-wa.txt"
+
+
+MAKS_WA = 3                             # nomor per butir di versi WhatsApp
+
+
+def _urai_butir(butir: str) -> tuple[str, list[str], str]:
+    """Butir teks lengkap -> (judul 1 baris, daftar nomor, tindakan). Judul = baris sampai yang berakhir . : !"""
+    judul, nomor, tindakan, mode = [], [], [], "judul"
+    for baris in butir.split("\n"):
+        isi = baris.strip()
+        if isi.startswith("Tindakan:"):
+            mode = "tindakan"
+            tindakan.append(isi[len("Tindakan:"):].strip())
+        elif mode == "tindakan":
+            tindakan.append(isi)
+        elif isi.startswith("- "):
+            mode = "daftar"
+            nomor.append(isi[2:])      # "dan N lainnya" ikut sebagai elemen terakhir
+        elif mode == "judul":
+            judul.append(isi)
+            if isi[-1:] in ".:!":
+                mode = "rincian"
+    return " ".join(judul).rstrip(":").rstrip("."), nomor, " ".join(tindakan)
+
+
+def susun_wa(butir: list[str], judul: str, sesi: str, waktu: datetime | None = None,
+             dibuat: str | None = None) -> str:
+    """Versi ringkas untuk WhatsApp (tanpa penyebab/rincian, nomor maks MAKS_WA, tindakan 1 kalimat).
+    Isi lengkap tetap di laporan-sesi-N.txt."""
+    waktu = waktu or datetime.now()
+    nama = Path(sesi.replace("\\", "/")).name
+    isi = [f"*LAPORAN SESI {nama}* ({judul})", dibuat or format(waktu, "%d-%m-%Y %H.%M")]
+    if not butir:
+        return "\n".join(isi + ["", "✅ Proses berjalan lancar."]) + "\n"
+    isi += ["", f"⚠️ *PERLU TINDAKAN ({len(butir)})*"]
+    for i, b in enumerate(butir, 1):
+        ju, nomor, tin = _urai_butir(b)
+        isi.append(f"{i}. *{ju}*")
+        sisa = [x for x in nomor if x.startswith("dan ") and x.endswith("lainnya")]
+        nomor = [x for x in nomor if x not in sisa]
+        isi += [f"   - {x}" for x in nomor[:MAKS_WA]]
+        angka = len(nomor) - MAKS_WA if len(nomor) > MAKS_WA else 0
+        angka += sum(int(re.search(r"\d+", x).group()) for x in sisa if re.search(r"\d+", x))
+        if angka:
+            isi.append(f"   - dan {angka} lainnya (lihat laporan lengkap)")
+        if tin:
+            isi.append("   ➜ " + re.split(r"\. |; | \(", tin, maxsplit=1)[0].rstrip("."))
+    return "\n".join(isi) + "\n"
+
+
 def kumpulkan(awal: float, langkah_gagal: list[str] | None = None, wajib: dict | None = None,
               jaringan_gangguan: list[dict] | None = None) -> list[str]:
     """Daftar butir tindakan (teks, belum bernomor) untuk TIPE yang mulai pada `awal` (epoch). Kosong =
@@ -303,6 +356,8 @@ def perbarui_butir_gdrive(sesi: str, hasil: dict | None = None, folder_label: Pa
         teks = susun_teks(baru, isi["judul"] or "-", sesi, waktu, dibuat=isi["dibuat"],
                           diperbarui=f"{waktu:%d-%m-%Y %H.%M} (status Google Drive setelah unggah ulang)")
         tulis_atomik(file, teks)
+        tulis_atomik(file.with_name(nama_file_wa(sesi)),
+                     susun_wa(baru, isi["judul"] or "-", sesi, waktu, dibuat=isi["dibuat"]))
         metrik.catat("laporan", "perbarui_gdrive", None, sesi=sesi, dihapus=ringkas["dihapus"],
                      ditambah=ringkas["ditambah"], butir=len(baru), lancar=not baru)
         return ringkas
@@ -335,12 +390,14 @@ def tulis(judul: str, awal: float, sesi: str | None = None, langkah_gagal: list[
         sesi = sesi.replace("\\", "/").strip("/")
         file = (folder_label or FOLDER_LABEL) / sesi / nama_file(sesi)
         tulis_atomik(file, susun_teks(butir, judul, sesi))
+        tulis_atomik(file.with_name(nama_file_wa(sesi)), susun_wa(butir, judul, sesi))
         metrik.catat("laporan", "tulis", None, judul=judul, sesi=sesi, butir=len(butir),
                      lancar=not butir, file=str(file))
     except Exception as e:      # noqa: BLE001 - laporan hanya pelengkap, jangan menggagalkan TIPE
         cetak(f"Laporan sesi gagal ditulis: {e}")
         return None
     cetak(f"Laporan sesi: {file}")
+    cetak(f"Versi WhatsApp: {file.with_name(nama_file_wa(sesi))}")
     cetak(f"  {KALIMAT_MASALAH if butir else KALIMAT_LANCAR}"
           + (f" {len(butir)} hal (lihat file)." if butir else ""))
     return file
