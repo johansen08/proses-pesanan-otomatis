@@ -3180,6 +3180,37 @@ def uji_pesanan_baru_di_tengah_pengambilan_tidak_menutupi_yang_tersembunyi():
     print("  pesanan baru di tengah pengambilan tidak menutupi hitungan pesanan tersembunyi")
 
 
+def uji_tag_spesial_dari_kurir_pesanan():
+    t = pl.tag_spesial_dari_kurir
+    assert t(["J&T Express", "J&T EZ"], []) == "JNT_SPESIAL"
+    assert t(["SPX Standard", "SPX Hemat"], ["JNT_SPESIAL"]) == "SPX_SPESIAL"
+    assert t(["J&T Express Next-Day Delivery"], []) == "JNT_SPESIAL"            # harian: NDD ikut J&T
+    assert t(["J&T Express Next-Day Delivery"], ["SPXHEMAT_SPESIAL"]) == "JNTNDD_SPESIAL"
+    assert t(["SPX Hemat"], ["JNTNDD_SPESIAL"]) == "SPXHEMAT_SPESIAL"
+    assert t(["SPX Hemat"], ["SPXHEMATPAGI_SPESIAL"]) == "SPXHEMATPAGI_SPESIAL"
+    for tak_pasti in ([], [None, ""], ["J&T Express", "SPX Hemat"], ["JNE Reguler"]):
+        assert t(tak_pasti, ["JNT_SPESIAL"]) == "SPESIAL", tak_pasti
+    print("  tag_spesial_dari_kurir: J&T/SPX/varian event; tak pasti -> SPESIAL polos")
+
+
+def uji_pulihkan_spesial_cek_kurir_masuk_folder_kurirnya():
+    j = JubelioPalsu(_html_label())
+    k = pl.Klien("TKN", sesi=j, tidur=lambda s: None)
+    ids = [9068214, 9068180, 9068161, 9067835]
+    _picklist_selesai(j, ids)
+    for i in j.picklist["items"]:
+        i["shipper"] = "SPX Standard"
+    with tempfile.TemporaryDirectory() as d:
+        pulih = Path(d) / "label" / "2026-10-19" / "11-PEMULIHAN"
+        pl.pulihkan_picklist(k, "PICK-000154839", pulih, Path(d) / "riwayat.xlsx",
+                             nama=SKU, tag="SPESIAL", cek_kurir=["JNT_SPESIAL"])
+        pl.tutup_riwayat()
+        assert len(list((pulih / "SPX_SPESIAL").glob("PICK-000154839_SPX_SPESIAL_*.pdf"))) == 1
+        assert not (pulih / "JNT_SPESIAL").exists() and not (pulih / "SPESIAL").exists()
+        assert (pulih / "detail-resi-spesial-spx.xlsx").exists()
+    print("  pulihkan_picklist cek_kurir: label & detail resi spesial SPX tidak masuk folder J&T")
+
+
 if __name__ == "__main__":
     import logging
     logging.basicConfig(level=logging.WARNING)

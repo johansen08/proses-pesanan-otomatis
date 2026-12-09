@@ -149,18 +149,19 @@ MASA_SIMPAN_LAPORAN_HARI = 3   # laporan unduhan lebih tua dari ini dihapus otom
 FOLDER_LABEL_SESI = FOLDER_LABEL
 
 
-def sesi_label_baru() -> str:
+def sesi_label_baru(buat: bool = True) -> str:
     """Cari nomor sesi terbesar untuk tanggal hari ini di FOLDER_LABEL/<tanggal>, lalu buat
-    folder sesi berikutnya (mis. sudah ada 2026-09-30/1..2026-09-30/3 -> buat 2026-09-30/4)."""
+    folder sesi berikutnya (mis. sudah ada 2026-09-30/1..2026-09-30/3 -> buat 2026-09-30/4).
+    `buat` False (mode uji): hanya mengembalikan namanya, tidak membuat folder apa pun."""
     tanggal = datetime.now().strftime("%Y-%m-%d")
     folder_tanggal = FOLDER_LABEL / tanggal
-    folder_tanggal.mkdir(parents=True, exist_ok=True)
     urutan_terbesar = 0
-    for item in folder_tanggal.iterdir():
+    for item in folder_tanggal.iterdir() if folder_tanggal.is_dir() else []:
         if item.is_dir() and (nomor := nama_sesi.nomor_sesi(item.name)) is not None:
             urutan_terbesar = max(urutan_terbesar, nomor)
     nama = f"{tanggal}/{urutan_terbesar + 1}"
-    (FOLDER_LABEL / nama).mkdir(parents=True, exist_ok=True)
+    if buat:
+        (FOLDER_LABEL / nama).mkdir(parents=True, exist_ok=True)
     return nama
 
 
@@ -199,13 +200,14 @@ def rentang_laporan_iresis(args, hari_ini) -> tuple:
             hari_ini - timedelta(days=max(hari_pesanan, 1) - 1), hari_ini)
 
 
-def folder_label_sesi() -> Path:
+def folder_label_sesi(buat: bool = True) -> Path:
     """Folder sesi label aktif: pakai LABEL_SESI_DIR dari environment kalau ada (diset
     menu_konsol.py / jalankan_harian.py), kalau tidak buat sesi baru (mis. main.py dipanggil
-    langsung)."""
-    nama = os.environ.get("LABEL_SESI_DIR") or sesi_label_baru()
+    langsung). `buat` False (mode uji): folder tidak dibuat."""
+    nama = os.environ.get("LABEL_SESI_DIR") or sesi_label_baru(buat)
     folder = FOLDER_LABEL / nama
-    folder.mkdir(parents=True, exist_ok=True)
+    if buat:
+        folder.mkdir(parents=True, exist_ok=True)
     return folder
 
 
@@ -721,8 +723,10 @@ def _main() -> int:
                  datetime.now().strftime("%H.%M"))
         return 0
     global FOLDER_LABEL_SESI
-    FOLDER_LABEL_SESI = FOLDER_LABEL / args.sesi if args.sesi else folder_label_sesi()
-    FOLDER_LABEL_SESI.mkdir(parents=True, exist_ok=True)
+    # mode uji tidak menulis label, jadi tidak membuat folder sesi (folder kosong menggeser "sesi terbaru")
+    FOLDER_LABEL_SESI = FOLDER_LABEL / args.sesi if args.sesi else folder_label_sesi(args.jalankan)
+    if args.jalankan:
+        FOLDER_LABEL_SESI.mkdir(parents=True, exist_ok=True)
     log.info("Folder sesi label: %s", FOLDER_LABEL_SESI)
     if atur_catatan_non_wajib(args):
         log.info("Catatan kolom U PICKLIST.xlsx: %s", TEKS_NON_WAJIB)
@@ -1260,8 +1264,9 @@ def pulihkan_sesi_cli(log: logging.Logger, args) -> int:
             total, ada = proses_label.cek_picklist(k, no)
             return {"total": total, "ada": ada}
         log.info("=== Pulihkan %s (%s)", no, v["nama"])
-        return proses_label.pulihkan_picklist(k, no, tujuan, FILE_RIWAYAT, nama=v["nama"], tag=v["tag"],
-                                              subfolder=v["subfolder"], tulis=False)
+        return proses_label.pulihkan_picklist(
+            k, no, tujuan, FILE_RIWAYAT, nama=v["nama"], tag=v["tag"], subfolder=v["subfolder"], tulis=False,
+            **({"cek_kurir": v["cek_kurir"]} if "cek_kurir" in v else {}))
 
     urut = list(daftar)
     selesai: dict[str, dict | Exception] = {}

@@ -60,11 +60,23 @@ KODE_KURIR = ("SPXHEMATPAGI", "SPXHEMAT", "SPXSTD", "JNTNDD", "JNT", "SPX")
 POLA_KURIR_BAGIAN = re.compile(rf"^({'|'.join(KODE_KURIR)})-(1QTY-REGULER|KOMBINASI-REGULER)")
 
 
+# Kolom T PICKLIST.xlsx memakai nama TAMPILAN kurir (KURIR_LABEL di proses_label.py: "J&T-...", "SPX-HEMAT-..."),
+# nama file/jurnal memakai KODE di atas ("JNT-...", "SPXHEMAT-..."). "SPX" sama di keduanya.
+KODE_DARI_TAMPILAN = {"J&T-NDD": "JNTNDD", "J&T": "JNT", "SPX-HEMAT-PAGI": "SPXHEMATPAGI", "SPX-HEMAT": "SPXHEMAT"}
+POLA_KURIR_TAMPILAN = re.compile(rf"^({'|'.join(KODE_DARI_TAMPILAN)})-(?=1QTY-REGULER|KOMBINASI-REGULER)",
+                                 re.IGNORECASE)
+
+
+def nama_label_file(nama: str) -> str:
+    """"J&T-1QTY-REGULER-BLOK-A" -> "JNT-1QTY-REGULER-BLOK-A" (bentuk nama file); selain itu apa adanya."""
+    return POLA_KURIR_TAMPILAN.sub(lambda m: f"{KODE_DARI_TAMPILAN[m.group(1).upper()]}-", nama or "")
+
+
 def kelas_jenis(nama: str) -> str:
     """Jenis picklist dari nama/label di kolom T PICKLIST.xlsx (= nama file PDF). Satuan/kombinasi per kurir
     dikembalikan sebagai "satuan-<KODE>"/"kombinasi-<KODE>" (folder `<KODE>_SATUAN`/`<KODE>_KOMBINASI`,
     lihat bawaan_jenis())."""
-    n = (nama or "").upper()
+    n = nama_label_file(nama).upper()
     if (m := POLA_KURIR_BAGIAN.match(n)):
         return f"{'satuan' if m.group(2).startswith('1QTY') else 'kombinasi'}-{m.group(1)}"
     if n.startswith("SHOPEE-PAGI-SPX-STANDARD-SPESIAL-"):
@@ -116,8 +128,13 @@ def dari_excel(folder_sesi: Path, tahu: dict[str, dict]) -> dict[str, dict]:
     Menangkap picklist yang TIDAK punya PDF (belum ada resi sama sekali, mis. spesial yang resinya 0) dan
     tidak tercatat di jurnal (jurnal ada di PC lain / sesi lama). Baris "PICKLIST CANCEL" (nomor terlompat)
     dilewati. Tag/subfolder ditebak dari jenisnya, memakai contoh `tahu` (picklist sejenis yang sudah diketahui
-    di sesi ini, mis. tag kurir JNT_SPESIAL) lebih dulu, baru nilai BAWAAN_JENIS."""
+    di sesi ini, mis. folder satuan per kurir) lebih dulu, baru nilai BAWAAN_JENIS.
+    SKU spesial DIKECUALIKAN dari contoh: kolom T hanya berisi SKU, jadi J&T/SPX tidak bisa dibedakan. Baris itu
+    diberi kunci "cek_kurir" (tag spesial yang diketahui di sesi ini) supaya pulihkan_picklist() menentukannya
+    dari kurir pesanan di Jubelio. Sesi lama yang spesialnya digabung (hanya tag "SPESIAL") tetap digabung."""
     contoh: dict[str, tuple] = {}
+    tag_spesial = sorted({v["tag"] for v in tahu.values()
+                          if v.get("tag") and kelas_jenis(v.get("nama")) == "spesial"})
     for v in tahu.values():
         contoh.setdefault(kelas_jenis(v.get("nama")), (v.get("tag"), v.get("subfolder")))
     hasil = {}
@@ -125,8 +142,16 @@ def dari_excel(folder_sesi: Path, tahu: dict[str, dict]) -> dict[str, dict]:
         jenis = x.get("jenis")
         if not jenis or jenis.strip().upper() == "PICKLIST CANCEL":
             continue
-        tag, subfolder = contoh.get(kelas_jenis(jenis)) or bawaan_jenis(kelas_jenis(jenis))
-        hasil[f"PICK-{angka:09d}"] = {"nama": jenis.strip(), "tag": tag, "subfolder": subfolder}
+        nama = nama_label_file(jenis.strip())
+        kelas = kelas_jenis(nama)
+        if kelas == "spesial":
+            data = {"nama": nama, "tag": "SPESIAL", "subfolder": None}
+            if tag_spesial != ["SPESIAL"]:
+                data["cek_kurir"] = tag_spesial
+        else:
+            tag, subfolder = contoh.get(kelas) or bawaan_jenis(kelas)
+            data = {"nama": nama, "tag": tag, "subfolder": subfolder}
+        hasil[f"PICK-{angka:09d}"] = data
     return hasil
 
 

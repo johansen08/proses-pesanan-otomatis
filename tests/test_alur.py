@@ -319,18 +319,29 @@ def uji_nama_langkah_aman_untuk_konsol():
     print("  nama langkah: tanda kurang-dari-sama-dengan diganti '<=' di banner & rekap (konsol Windows cp1252/cp437)")
 
 
-def uji_main_argumen_dan_sesi_dihitung_sekali():
+def uji_main_buka_menu_lalu_keluar_tidak_membuat_sesi():
     with mock.patch.object(m, "sesi_label_baru", return_value="2026-10-12/9") as sesi, \
             mock.patch("builtins.input", side_effect=["0"]):
         assert mk.main(["harian", "--uji"]) == 0
-    assert sesi.call_count == 1
+    assert sesi.call_count == 0
     try:
         mk.main(["tidak-ada"])
     except SystemExit as e:
         assert e.code == 2
     else:
         raise AssertionError("mode tak dikenal harus ditolak argparse")
-    print("  main(): sesi label dihitung sekali per peluncuran (TIPE pertama), mode tak dikenal ditolak")
+    print("  main(): buka menu lalu keluar tidak membuat sesi, mode tak dikenal ditolak")
+
+
+def uji_menu_tanpa_sesi_awal_membuat_sesi_saat_tipe_dijalankan():
+    for uji, buat in ((False, True), (True, False)):
+        papan = Papan("1", "", "0") if uji else Papan("1", "Y", "", "0")     # mode uji tanpa konfirmasi
+        with mock.patch.object(m, "sesi_label_baru", return_value="2026-10-12/4") as sesi:
+            mk.menu("harian", uji, masukan=papan.masukan, cetak=papan.cetak, dalam_jam=lambda kunci: True,
+                    jalankan=papan.jalankan, sekarang=iter(range(1000, 9999)).__next__)
+        assert sesi.call_args_list == [mock.call(buat)], (uji, sesi.call_args_list)
+        assert {env["LABEL_SESI_DIR"] for _, env in papan.panggilan} == {"2026-10-12/4"}
+    print("  menu: sesi dibuat saat TIPE dijalankan; mode uji tidak membuat foldernya")
 
 
 if __name__ == "__main__":

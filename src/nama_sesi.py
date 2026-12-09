@@ -47,3 +47,9 @@ def folder_dari_kode(kode: str) -> str:
 def urutan_kode(kode: str) -> tuple[int, int]:
     m = POLA_KODE.match(kode)
     return (int(m.group(1)), 1 if m.group(2) else 0) if m else (0, 0)
+
+
+def punya_label(folder) -> bool:
+    """True kalau folder sesi (Path) berisi minimal satu PDF. Folder kosong (TIPE tanpa pesanan, proses gagal
+    sebelum label) tidak boleh dianggap "sesi terbaru" oleh cetak."""
+    return next(folder.rglob("*.pdf"), None) is not None

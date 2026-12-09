@@ -120,16 +120,18 @@ def cek_jam(judul: str, teks_jam: str, masukan=_input, cetak=print, dalam_jam=No
     return _ya(masukan("Apakah anda tidak salah memilih menu? (Y/N): "))
 
 
-def _sesi_baru() -> str:
+def _sesi_baru(buat: bool = True) -> str:
     from main import sesi_label_baru
-    return sesi_label_baru()
+    return sesi_label_baru(buat)
 
 
-def menu(mode: str, uji: bool, sesi: str, masukan=_input, cetak=print, bersihkan_layar=None,
-         dalam_jam=None, sesi_baru=_sesi_baru, **kw) -> None:
-    """Loop menu `harian` atau `event` sampai pengguna memilih 0. `sesi` dipakai untuk TIPE
-    pertama yang dijalankan; tiap TIPE berikutnya (cmd tidak ditutup) mendapat sesi baru lewat
-    `sesi_baru()` - jangan memakai ulang sesi (TIPE 1 jam 07.00 + TIPE 1 jam 08.15 harus 2 sesi)."""
+def menu(mode: str, uji: bool, sesi: str | None = None, masukan=_input, cetak=print, bersihkan_layar=None,
+         dalam_jam=None, sesi_baru=None, **kw) -> None:
+    """Loop menu `harian` atau `event` sampai pengguna memilih 0. Folder sesi baru dibuat saat sebuah TIPE
+    benar-benar dijalankan (membuka menu lalu keluar tidak meninggalkan folder kosong); tiap TIPE mendapat sesi
+    sendiri - jangan memakai ulang sesi (TIPE 1 jam 07.00 + TIPE 1 jam 08.15 harus 2 sesi). `sesi`: kalau diisi,
+    dipakai untuk TIPE pertama."""
+    sesi_baru = sesi_baru or (lambda: _sesi_baru(not uji))
     sesi_terpakai = False
     butir = alur.MENU_HARIAN if mode == "harian" else alur.MENU_EVENT
     judul_menu = ("PROSES PESANAN OTOMATIS (NON EVENT)" if mode == "harian"
@@ -159,7 +161,7 @@ def menu(mode: str, uji: bool, sesi: str, masukan=_input, cetak=print, bersihkan
             continue
         if not konfirmasi(judul, catatan, uji, masukan, cetak):
             continue
-        if sesi_terpakai:
+        if sesi is None or sesi_terpakai:
             sesi = sesi_baru()
             cetak(f"Sesi label: {sesi}")
         sesi_terpakai = True
@@ -167,7 +169,7 @@ def menu(mode: str, uji: bool, sesi: str, masukan=_input, cetak=print, bersihkan
         masukan("Tekan Enter untuk kembali ke menu...")
 
 
-def malam(uji: bool, sesi: str, masukan=_input, cetak=print, **kw) -> None:
+def malam(uji: bool, sesi: str | None = None, masukan=_input, cetak=print, **kw) -> None:
     """Proses MALAM (harian): urgent + J&T & SPX (dipisah), tanpa menu dan tanpa IRESIS."""
     cetak("=" * 66)
     cetak(f"  PROSES MALAM ({'MODE UJI - tidak mengubah data' if uji else 'SUNGGUHAN'})")
@@ -181,6 +183,9 @@ def malam(uji: bool, sesi: str, masukan=_input, cetak=print, **kw) -> None:
         cetak("PERHATIAN: proses SUNGGUHAN di Jubelio.")
         ok = _ya(masukan("Lanjutkan proses malam? (Y/N): "))
     if ok:
+        if sesi is None:
+            sesi = _sesi_baru(not uji)
+            cetak(f"Sesi label: {sesi}")
         jalankan_tipe("MALAM", uji, sesi, cetak=cetak, **kw)
         masukan("Tekan Enter untuk menutup...")
 
@@ -195,14 +200,11 @@ def main(argv: list[str] | None = None) -> int:
             s.reconfigure(errors="replace")
         except (AttributeError, ValueError):
             pass
-    from main import sesi_label_baru       # dihitung SEKALI per sesi menu ini (seperti .bat dulu)
-    sesi = sesi_label_baru()
-    print(f"Sesi label: {sesi}")
     bersihkan = (lambda: os.system("cls")) if sys.stdout.isatty() and os.name == "nt" else None
     if args.mode == "malam":
-        malam(args.uji, sesi)
+        malam(args.uji)
     else:
-        menu(args.mode, args.uji, sesi, bersihkan_layar=bersihkan)
+        menu(args.mode, args.uji, bersihkan_layar=bersihkan)
     return 0
 
 

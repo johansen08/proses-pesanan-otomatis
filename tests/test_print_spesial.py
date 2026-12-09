@@ -1304,6 +1304,25 @@ def uji_peringatan_nonaktif_lewat_env_tidak_membuat_thread():
     print("  Peringatan: CETAK_TANPA_PERINGATAN -> tidak ada pop up/suara/thread, hanya log")
 
 
+def uji_folder_sesi_terbaru_lewati_sesi_kosong():
+    with tempfile.TemporaryDirectory() as tmp:
+        label = Path(tmp)
+        berisi = label / "2026-10-01" / "2" / "SATUAN"
+        berisi.mkdir(parents=True)
+        (berisi / "PICK-000000001_1QTY-REGULER-BLOK-A_2026-10-01_080000.pdf").write_bytes(b"x")
+        for kosong in ("2026-10-01/3", "2026-10-02/1"):
+            (label / kosong / "SATUAN").mkdir(parents=True)
+        assert ps.folder_sesi_terbaru(label) == label / "2026-10-01" / "2"
+        # folder hasil pilah menempel ke sesi terakhir yang BERISI, bukan ke sesi kosong sesudahnya
+        hasil = label / "2026-10-01" / "SISA-SATUAN-2-SPX"
+        hasil.mkdir()
+        (hasil / "SISA-SATUAN_SPX_BLOK-A_1resi.pdf").write_bytes(b"x")
+        awalan = ps.kurasi_satuan.AWALAN_SISA
+        assert len(ps.kurasi_satuan.daftar_hasil(label / "2026-10-01" / "2", awalan)) == 1
+        assert ps.kurasi_satuan.daftar_hasil(label / "2026-10-01" / "3", awalan) == []
+    print("  folder_sesi_terbaru: sesi tanpa PDF dilewati; hasil pilah ikut sesi terakhir yang berisi")
+
+
 if __name__ == "__main__":
     for nama, f in list(globals().items()):
         if nama.startswith("uji_"):

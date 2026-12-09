@@ -346,7 +346,8 @@ def uji_pulihkan_sesi_picklist_tanpa_pdf_dan_jurnal_ikut_dari_picklist_xlsx():
         wb.save(sesi / "PICKLIST.xlsx")
         d = ps.daftar_picklist(None, sesi, "2026-10-19/11")
         assert list(d) == [f"PICK-{n:09d}" for n in (10, 11, 12, 13, 14, 16, 17)], list(d)      # 15 = PICKLIST CANCEL
-        assert d["PICK-000000011"] == {"nama": "BBB", "tag": "JNT_SPESIAL", "subfolder": None}, d["PICK-000000011"]
+        assert d["PICK-000000011"] == {"nama": "BBB", "tag": "SPESIAL", "subfolder": None,      # J&T/SPX dipastikan
+                                       "cek_kurir": ["JNT_SPESIAL"]}, d["PICK-000000011"]     # dari Jubelio
         assert d["PICK-000000014"] == {"nama": "1QTY-REGULER-BLOK-C", "tag": None, "subfolder": "SATUAN"}
         assert d["PICK-000000016"] == {"nama": "LAZADA", "tag": None, "subfolder": "URGENT"}
         assert d["PICK-000000017"]["subfolder"] == "KOMBINASI"
@@ -983,6 +984,52 @@ def uji_reguler_mengembalikan_pesanan_yang_dilepas_dari_spesial():
                 p.stop()
             rd.atur_folder(None)
     print("  reguler: pesanan bundle yang dilepas dari spesial kembali masuk picklist reguler")
+
+
+def uji_kelas_jenis_mengenali_label_tampilan_kolom_t():
+    """Kolom T berisi nama TAMPILAN kurir ("J&T-...", "SPX-HEMAT-..."), bukan kode nama file."""
+    import proses_label as pl
+    import pulihkan_sesi as ps
+    for kurir in pl.KURIR_LABEL:
+        if kurir == "spx-standard":       # tidak punya satuan/kombinasi
+            continue
+        for dasar, bagian in (("1QTY-REGULER-BLOK-A1", "satuan"), ("KOMBINASI-REGULER-BLOK-AB", "kombinasi")):
+            tampil, berkas = pl._label_kurir(dasar, kurir), pl._label_kurir_file(dasar, kurir)
+            assert ps.nama_label_file(tampil) == berkas, (kurir, tampil, ps.nama_label_file(tampil))
+            kelas = ps.kelas_jenis(tampil)
+            assert kelas == f"{bagian}-{pl.KURIR_KODE_FILE_SEMUA[kurir]}", (tampil, kelas)
+    assert ps.nama_label_file("SPX-STANDARD-BLOK-B") == "SPX-STANDARD-BLOK-B"
+    assert ps.nama_label_file("T01-PTAA-5") == "T01-PTAA-5"
+    print("  kelas_jenis: label tampilan J&T/SPX Hemat di kolom T dikenali sebagai satuan/kombinasi per kurir")
+
+
+def uji_dari_excel_satuan_per_kurir_dan_spesial_minta_cek_kurir():
+    import pulihkan_sesi as ps
+    excel = {2: {"jenis": "J&T-1QTY-REGULER-BLOK-A1"}, 3: {"jenis": "SKU-MILIK-SPX"}}
+    tahu = {"PICK-000000001": {"nama": "SKU-MILIK-JNT", "tag": "JNT_SPESIAL", "subfolder": None}}
+    with mock.patch.object(ps, "_baca_excel_sesi", lambda folder: excel):
+        hasil = ps.dari_excel(Path("."), tahu)
+        satuan, spesial = hasil["PICK-000000002"], hasil["PICK-000000003"]
+        assert satuan == {"nama": "JNT-1QTY-REGULER-BLOK-A1", "tag": None, "subfolder": "JNT_SATUAN"}, satuan
+        assert spesial["tag"] == "SPESIAL" and spesial["cek_kurir"] == ["JNT_SPESIAL"], \
+            f"kurir spesial tidak boleh dipinjam dari SKU lain: {spesial}"
+        # sesi lama (spesial digabung): tetap satu folder, tidak perlu cek kurir
+        lama = ps.dari_excel(Path("."), {"PICK-000000001": {"nama": "A", "tag": "SPESIAL", "subfolder": None}})
+        assert "cek_kurir" not in lama["PICK-000000003"] and lama["PICK-000000003"]["tag"] == "SPESIAL", lama
+    print("  dari_excel: satuan ke folder kurirnya; SKU spesial tanpa PDF/jurnal ditandai cek_kurir")
+
+
+def uji_mode_uji_tidak_membuat_folder_sesi():
+    with tempfile.TemporaryDirectory() as tmp:
+        label = Path(tmp) / "label"
+        with mock.patch.object(m, "FOLDER_LABEL", label), mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("LABEL_SESI_DIR", None)
+            assert m.sesi_label_baru(buat=False).endswith("/1")
+            assert m.folder_label_sesi(buat=False).name == "1"
+            assert not label.exists(), "mode uji tidak boleh membuat folder apa pun"
+            os.environ["LABEL_SESI_DIR"] = "2026-10-12/7"
+            assert m.folder_label_sesi(buat=False).name == "7" and not label.exists()
+    print("  mode uji: nama sesi tetap ada, folder tidak dibuat")
 
 
 if __name__ == "__main__":

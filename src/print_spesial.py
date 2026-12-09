@@ -348,8 +348,9 @@ def siapkan_log() -> logging.Logger:
 def folder_sesi_terbaru(folder_label: Path = FOLDER_LABEL) -> Path:
     """Folder sesi (mis. `label-pengiriman/2026-10-01/3`) TERBARU: dibandingkan dari
     tanggal lalu nomor urut sesi di namanya (sejalan dengan sesi_label_baru() di
-    main.py yang membuatnya), BUKAN dari waktu modifikasi file/folder."""
-    terbaik: tuple | None = None
+    main.py yang membuatnya), BUKAN dari waktu modifikasi file/folder. Sesi tanpa PDF sama sekali dilewati
+    (kalau semuanya kosong, yang terbaru dikembalikan)."""
+    semua: list[tuple] = []
     for folder_tanggal in folder_label.iterdir() if folder_label.is_dir() else []:
         if not folder_tanggal.is_dir() or not POLA_TANGGAL_SESI.match(folder_tanggal.name):
             continue
@@ -357,12 +358,11 @@ def folder_sesi_terbaru(folder_label: Path = FOLDER_LABEL) -> Path:
             urutan = nama_sesi.urutan_sesi(item.name)
             if not item.is_dir() or urutan is None:
                 continue
-            kunci = (folder_tanggal.name, *urutan)
-            if terbaik is None or kunci > terbaik[0]:
-                terbaik = (kunci, item)
-    if terbaik is None:
+            semua.append(((folder_tanggal.name, *urutan), item))
+    if not semua:
         raise CetakError(f"Tidak ada folder sesi (YYYY-MM-DD/N) di {folder_label}")
-    return terbaik[1]
+    semua.sort(key=lambda x: x[0], reverse=True)
+    return next((f for _, f in semua if nama_sesi.punya_label(f)), semua[0][1])
 
 
 def daftar_folder_sesi(folder_label: Path = FOLDER_LABEL, hari: int = HARI_SEMUA_SESI,

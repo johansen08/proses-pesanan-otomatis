@@ -26,7 +26,7 @@ python -m venv .venv
 
 # Jalankan alur utama (lihat --help untuk semua opsi; lihat juga README.md per-alur)
 bat\jalankan.bat
-bat\jalankan.bat --label --sku <SKU> --jalankan
+bat\jalankan.bat --label --kurir jnt --sku <SKU> --jalankan
 
 # Uji tanpa akses internet (server Jubelio / requests ditiru di dalam test)
 .venv\Scripts\python tests\test_proses_label.py
@@ -120,7 +120,7 @@ project secara umum, root tidak boleh berisi file `.py`):
   parameter `--jenis`) label SPESIAL/GTL-SICEPAT/SATUAN/KOMBINASI yang sudah ada; tidak
   membuat picklist/label baru. Punya 29 jenis (termasuk `spesial-satuan`/`sisa-satuan` = hasil `pilah_satuan.py`, folder tingkat tanggal dilampirkan ke sesi TERAKHIR tanggal itu; paket `pilah-satuan`); `bat\cetak-label.bat` = MENU (grup HARIAN/EVENT/
   PER KURIR/satu jenis; `PAKET` = beberapa jenis berurutan dalam 1 sesi, printer dipilih sekali).
-  Default hanya mengambil folder sesi TERBARU; `--semua-sesi [--hari N]` (dan pertanyaan di menu)
+  Default hanya mengambil folder sesi TERBARU yang berisi PDF (sesi kosong dilewati); `--semua-sesi [--hari N]` (dan pertanyaan di menu)
   mencetak semua sesi N hari terakhir terlama→terbaru, dedupe lewat `logs/sudah_dicetak.txt`,
   nomor terlompat dicek per sesi. `--file PDF` (diulang) / `--file-dari DAFTAR.txt` mencetak file
   PDF TERTENTU saja (untuk UI pilih-per-file): path harus ada, `.pdf`, dan di dalam
@@ -270,7 +270,7 @@ project secara umum, root tidak boleh berisi file `.py`):
 - `src/menu_konsol.py` — menu konsol (`menu_konsol.py harian|event|malam [--uji]`) yang dipanggil SEMUA
   `bat\proses-harian/event/malam[-uji].bat` (kini peluncur tipis 1 baris, tanpa label/goto/daftar langkah).
   Tiap langkah = SATU proses `main.py` berurutan, langkah gagal tidak menghentikan berikutnya, rekap waktu di
-  akhir TIPE, `LABEL_SESI_DIR` dihitung per TIPE yang dijalankan (TIPE pertama memakai sesi saat peluncuran, TIPE berikutnya di cmd yang sama sesi BARU). Nama langkah memakai `<=` (bukan `≤`) di konsol.
+  akhir TIPE, `LABEL_SESI_DIR` dihitung per TIPE yang dijalankan (tiap TIPE sesi BARU, folder dibuat saat TIPE dijalankan - bukan saat menu dibuka; mode uji tidak membuat folder sesi). Nama langkah memakai `<=` (bukan `≤`) di konsol.
   Cek jam memakai `MENU_JAM` (EVENT - TIPE 2 memakai kunci "2", bukan "E2" — perilaku .bat lama dipertahankan).
 - `src/coba_ulang.py` — percobaan ulang OTOMATIS di akhir tiap TIPE (konsol `menu_konsol.py` & UI
   `jalankan_harian.py`): setelah semua langkah, SEBELUM `rekap_waktu.py`, tiap picklist TERHENTI/gagal unduh PDF
@@ -336,6 +336,9 @@ project secara umum, root tidak boleh berisi file `.py`):
   `GET /api/pulih/job` (kemajuan, hasil per picklist `OK/CEK/GAGAL`, folder tujuan). Mode uji membaca Jubelio lewat `proses_label.cek_picklist()` (perkiraan resi sekarang).
   **Paralel** (`--paralel N`, bawaan 5, maks 10): picklist dipulihkan bersamaan; Excel/riwayat ditulis berurutan nomor picklist lewat `proses_label.tulis_hasil_pulihan()` (hasil
   `pulihkan_picklist(tulis=False)`). Progress UI dibaca dari log main.py (`=== Pulihkan`, `[3|5|6] PICK-..`, `OK/GAGAL PICK-..`) — parser WAJIB menoleransi awalan log `YYYY-MM-DD HH:MM LEVEL`.
+  SKU spesial yang hanya ada di `PICKLIST.xlsx` (tanpa PDF/jurnal): folder J&T/SPX ditentukan dari kurir pesanan di Jubelio
+  (`cek_kurir` -> `proses_label.tag_spesial_dari_kurir()`; tak pasti = `SPESIAL` + peringatan), jangan dipinjam dari SKU lain.
+  Kolom T memakai nama tampilan kurir (`J&T-...`), diterjemahkan ke kode nama file oleh `pulihkan_sesi.nama_label_file()`.
   Tanpa `--jalankan` hanya melapor (folder tidak dibuat). Satu picklist gagal tidak menghentikan yang lain (exit 1 di akhir).
 - `src/peringatan_sisa.py` — penjaga "pesanan tak tersentuh" (insiden 2026-10-09: 2 resi wajib keluar,
   channel Tokopedia asli `TP-...` id 128 & kurir JNE, tidak pernah masuk picklist apa pun TANPA peringatan).

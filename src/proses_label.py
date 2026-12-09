@@ -2839,16 +2839,37 @@ def cek_picklist(k: Klien, picklist_no: str) -> tuple[int, int]:
     return len(ids), ada
 
 
+def tag_spesial_dari_kurir(shippers: list[str], dikenal: list[str]) -> str:
+    """Tag folder SKU spesial ("JNT_SPESIAL", "SPX_SPESIAL", ...) dari kurir pesanan picklist-nya. `dikenal`: tag
+    spesial lain di sesi yang sama - varian event (SPXHEMAT/SPXHEMATPAGI/JNTNDD) hanya dipakai kalau sesinya
+    memang sesi event. Kurir kosong/campur/di luar J&T-SPX = TAG_SPESIAL polos (tidak ditebak J&T atau SPX)."""
+    teks = [str(s).strip().upper() for s in shippers if str(s or "").strip()]
+    event = any(t.startswith(("SPXHEMAT", "JNTNDD")) for t in dikenal)
+    if teks and all(s.startswith("J&T") for s in teks):
+        kurir = "jnt-ndd" if event and all(s.startswith(AWALAN_JNT_NDD) for s in teks) else "jnt"
+    elif teks and all(s.startswith("SPX") for s in teks):
+        kurir = "spx"
+        if event and all(s.startswith("SPX HEMAT") for s in teks):
+            pagi_saja = _tag_spesial("spx-hemat-pagi") in dikenal and _tag_spesial("spx-hemat") not in dikenal
+            kurir = "spx-hemat-pagi" if pagi_saja else "spx-hemat"
+    else:
+        return TAG_SPESIAL
+    return _tag_spesial(kurir)
+
+
 def pulihkan_picklist(k: Klien, picklist_no: str, folder_label: Path, file_riwayat: Path,
                       nama: str | None = None, tag: str | None = None,
-                      subfolder: str | None = None, tulis: bool = True) -> dict:
+                      subfolder: str | None = None, tulis: bool = True,
+                      cek_kurir: list[str] | None = None) -> dict:
     """Pemulihan satu picklist yang SUDAH dibuat (tidak pernah membuat picklist baru): selesaikan
     picking kalau belum, minta resi untuk SEMUA pesanannya (termasuk yang labelnya sudah pernah
     diunduh - beda dari lanjutkan() yang hanya melihat Picking > Selesai belum-dicetak), unduh
     ulang PDF, lalu isi Excel (detail resi, PICKLIST.xlsx, riwayat). Semua keluaran ditulis ke
     `folder_label` = folder BARU `N-PEMULIHAN` (lihat pulihkan_sesi.py); sesi asal tidak disentuh.
     `tulis` False: hanya kerja Jubelio + PDF (aman dijalankan paralel); Excel/riwayat TIDAK ditulis -
-    pemanggil memanggil tulis_hasil_pulihan() berurutan nomor picklist supaya baris Excel rapi."""
+    pemanggil memanggil tulis_hasil_pulihan() berurutan nomor picklist supaya baris Excel rapi.
+    `cek_kurir` (bukan None): SKU spesial yang folder kurirnya tidak diketahui dari data lokal (lihat
+    pulihkan_sesi.dari_excel()) - `tag` ditentukan dari kurir pesanan lewat tag_spesial_dari_kurir()."""
     m = re.fullmatch(r"PICK-0*(\d+)", picklist_no.strip().upper())
     if not m:
         raise ProsesError(f"Format nomor picklist tidak dikenal: {picklist_no}")
@@ -2859,6 +2880,13 @@ def pulihkan_picklist(k: Klien, picklist_no: str, folder_label: Path, file_riway
     nama_file = nama or (skus[0] if len(skus) == 1 else "LANJUTAN")
     ids = sorted({i["salesorder_id"] for i in p["items"]})
     log.info("=== Pulihkan %s (SKU %s, %d pesanan)", picklist_no, sku, len(ids))
+    if cek_kurir is not None:
+        tag, subfolder = tag_spesial_dari_kurir([i.get("shipper") for i in p["items"]], cek_kurir), None
+        if tag == TAG_SPESIAL:
+            log.warning("  %s: kurir tidak bisa dipastikan - label disimpan di folder %s, pilah J&T/SPX manual",
+                        picklist_no, tag)
+        else:
+            log.info("  %s: folder %s (dari kurir pesanan)", picklist_no, tag)
     mulai = time.monotonic()
     log.info("  [3] Selesaikan picking %s", picklist_no)
     selesaikan_picking(k, p["picklist_id"])

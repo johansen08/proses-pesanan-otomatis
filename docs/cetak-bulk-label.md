@@ -203,7 +203,8 @@ Urutan kerja program (sama untuk semua jenis & paket):
 
 ### 3.3 Sesi menumpuk (mis. malam sampai pagi): `--semua-sesi`
 
-Secara default program hanya mengambil **satu** folder sesi, yang terbaru. Kalau sesi malam
+Secara default program hanya mengambil **satu** folder sesi, yang terbaru **dan berisi PDF**
+(folder sesi kosong dilewati). Kalau sesi malam
 (mis. `2026-10-07/5`, `/6`) belum sempat dicetak lalu pagi ada sesi baru (`2026-10-08/1`), sesi
 malam tidak ikut tercetak. Gunakan `--semua-sesi`:
 

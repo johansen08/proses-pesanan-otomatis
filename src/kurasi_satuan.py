@@ -103,12 +103,13 @@ def hapus(pdfs: list[Path], sesi: str, file: Path | None = None) -> None:
 
 
 def daftar_hasil(folder_sesi: Path, awalan: str) -> list[Path]:
-    """PDF folder hasil pilah `<awalan>-*` di tingkat TANGGAL, dilampirkan ke folder sesi TERAKHIR
-    tanggal itu (cetak bulk bekerja per folder sesi; dengan begitu satu folder hasil tidak muncul
+    """PDF folder hasil pilah `<awalan>-*` di tingkat TANGGAL, dilampirkan ke folder sesi TERAKHIR yang berisi
+    label tanggal itu (cetak bulk bekerja per folder sesi; dengan begitu satu folder hasil tidak muncul
     berulang di --semua-sesi). Urut kurir (semua J&T dulu, lalu SPX, lalu lain - tumpukan tidak berselang-seling
     antar putaran pilah), lalu nama folder & file. Kosong kalau bukan sesi terakhir / tidak ada."""
     folder_tanggal = folder_sesi.parent
     sesi = [d for d in folder_tanggal.iterdir() if d.is_dir() and nama_sesi.urutan_sesi(d.name) is not None]
+    sesi = [d for d in sesi if nama_sesi.punya_label(d)] or sesi
     if not sesi or folder_sesi.name != max(sesi, key=lambda d: nama_sesi.urutan_sesi(d.name)).name:
         return []
     hasil = []
