@@ -72,7 +72,7 @@ uji — pakai ini untuk mencoba perubahan sebelum menjalankan `bat\proses-harian
 ## Rak gudang = blok A-D (bukan lantai)
 
 Nomor rak berformat `A1-1-1 /1`: huruf pertama = **blok**. Semua picklist lintas SKU dipecah
-`BLOKA`..`BLOKD` + `LAINNYA` (sejak 2026-12-09); aturannya hanya di `sku_spesial.BLOK_RAK`/`blok_rak()`.
+`BLOKA`..`BLOKD` + `LAINNYA` (sejak 2026-12-09); bagian Kombinasi reguler juga per gabungan blok `BLOKAB`..`BLOKABCD`; aturannya hanya di `sku_spesial.BLOK_RAK`/`blok_rak()`.
 Detail: [docs/desain-pecah-per-blok-rak.md](docs/desain-pecah-per-blok-rak.md). Label `LANTAI*`/`2A`
 di catatan lama atau folder sesi lama = skema sebelumnya.
 

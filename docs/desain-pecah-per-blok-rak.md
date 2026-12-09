@@ -17,7 +17,10 @@ Satu-satunya sumber aturan: `BLOK_RAK` + `blok_rak()` di `src/sku_spesial.py`.
   Siang termasuk satuannya, SPX Standard) dipecah `BLOKA`, `BLOKB`, `BLOKC`, `BLOKD`, lalu
   `LAINNYA`; urutan itu = urutan pembuatan picklist. Blok kosong dilewati.
 - Label: mis. `JNT-1QTY-REGULER-BLOKA`, `KOMBINASI-REGULER-BLOKC`, `SHOPEE-PAGI-BLOKB`.
-- `LAINNYA`: rak kosong/tak dikenal, atau item tersebar di lebih dari satu blok.
+- **Bagian Kombinasi reguler** (J&T/SPX, harian & event): pesanan yang barangnya tersebar di >1 blok dapat
+  picklist per gabungan blok, sesudah `BLOKD`: `BLOKAB`, `BLOKAC`, `BLOKAD`, `BLOKBC`, `BLOKBD`, `BLOKCD`,
+  `BLOKABC`, `BLOKABD`, `BLOKACD`, `BLOKBCD`, `BLOKABCD` (`GABUNGAN_BLOK`). Gabungan kosong tidak dibuat.
+- `LAINNYA`: rak kosong/tak dikenal; di luar bagian Kombinasi juga item yang tersebar di lebih dari satu blok.
 - SKU spesial tidak dipecah; urutannya menurut nomor rak dengan angka dibandingkan sebagai angka
   (`A1-2` sebelum `A1-10`, `kunci_rak()`).
 
@@ -25,7 +28,7 @@ Satu-satunya sumber aturan: `BLOK_RAK` + `blok_rak()` di `src/sku_spesial.py`.
 
 1. `ambil_kombinasi_rak()` — paging `sales/v2/orders/zones-racks-combination` (`status=PAID`,
    `combination_type=racks`).
-2. `kelompokkan_kombinasi_per_blok()` — kombinasi masuk blok kalau semua segmennya satu blok.
+2. `kelompokkan_kombinasi_per_blok()` — kombinasi masuk blok/gabungan blok sesuai huruf semua segmennya.
 3. `ambil_id_per_blok()` — `ready-to-process?combination[]=...` per blok (maks 40 nilai per
    request), dibatasi channel/kurir skenarionya.
 4. `pisah_per_blok()` — partisi pesanan; SKU bundling (lokasi virtual di API) memakai cadangan
@@ -33,7 +36,7 @@ Satu-satunya sumber aturan: `BLOK_RAK` + `blok_rak()` di `src/sku_spesial.py`.
    `rak_bundle_live()`), keduanya mengabaikan komponen `TL`.
 
 Semua barang dalam satu pesanan ikut menentukan (sejak 2026-12-09; dulu barang biasa + bundle beda blok
-bisa masuk blok bundle-nya). Terbukti campur blok atau ada rak di luar A-D → `LAINNYA`, mengalahkan hasil
-API live. Ada barang yang raknya tidak diketahui → tidak ditebak: ikut API live, kalau tidak cocok `LAINNYA`.
+bisa masuk blok bundle-nya). Terbukti campur blok (gabungan blok) atau ada rak di luar A-D (`LAINNYA`)
+mengalahkan hasil API live. Campur blok tapi masih ada barang tanpa rak → `LAINNYA` (gabungan belum pasti). Ada barang yang raknya tidak diketahui → tidak ditebak: ikut API live, kalau tidak cocok `LAINNYA`.
 
 Kalau data rak gagal diambil, semua pesanan masuk `LAINNYA`/fallback Excel; proses tetap jalan.

@@ -8,6 +8,7 @@ import re
 import sys
 import warnings
 from datetime import datetime
+from itertools import combinations
 from pathlib import Path
 
 import pandas as pd
@@ -168,8 +169,11 @@ def _rak_dominan_per_sku(df: pd.DataFrame) -> dict[str, str]:
 # blok (dikonfirmasi dari data Jubelio 09-12-2026; format lama berawalan nomor lantai "2A-B1-1" sudah
 # tidak dipakai). Urutan BLOK_RAK = urutan pembuatan picklist.
 BLOK_RAK = ["A", "B", "C", "D"]
+# Gabungan blok ("AB" .. "ABCD") untuk pesanan yang barangnya tersebar di >1 blok - hanya jadi picklist
+# tersendiri di bagian Kombinasi reguler; alur lain memasukkannya ke LABEL_RAK_LAINNYA.
+GABUNGAN_BLOK = ["".join(c) for n in range(2, len(BLOK_RAK) + 1) for c in combinations(BLOK_RAK, n)]
 POLA_BLOK = re.compile(r"^\s*([A-Z])\d", re.IGNORECASE)
-LABEL_RAK_LAINNYA = "LAINNYA"       # rak kosong/tak dikenal, atau tersebar di >1 blok
+LABEL_RAK_LAINNYA = "LAINNYA"       # rak kosong/tak dikenal (dan campur blok di luar Kombinasi)
 
 
 def blok_rak(rak) -> str | None:
@@ -199,10 +203,12 @@ def sku_tanpa_rak(df: pd.DataFrame) -> list[str]:
 
 
 def blok_per_pesanan(df: pd.DataFrame, rak_bundle: dict[str, list] | None = None) -> dict[str, str]:
-    """"No pesanan" -> blok (lihat blok_rak()) atau LABEL_RAK_LAINNYA, dari SEMUA barang pesanan itu.
+    """"No pesanan" -> blok (lihat blok_rak()), gabungan blok (GABUNGAN_BLOK) atau LABEL_RAK_LAINNYA, dari
+    SEMUA barang pesanan itu.
     Dipakai proses_label.pisah_per_blok(): blok = cadangan kalau API live tidak mencocokkan pesanan (SKU
-    bundling selalu location_id -1/virtual di sana); LABEL_RAK_LAINNYA = terbukti campur blok/rak di luar
-    A-D, mengalahkan API live.
+    bundling selalu location_id -1/virtual di sana); gabungan blok / LABEL_RAK_LAINNYA = terbukti campur
+    blok / rak di luar A-D, mengalahkan API live. Campur blok tapi masih ada barang tanpa rak =
+    LABEL_RAK_LAINNYA (gabungannya belum pasti).
     Rak tiap baris: kolom Rak; kalau kosong, rak komponen bundle dari `rak_bundle` (SKU -> rack_no, lihat
     proses_label.rak_bundle_live()); kalau tetap tidak ada, rak dominan SKU dasarnya (buang
     AWALAN_BUNDLE_SKU_DASAR). Baris berawalan AWALAN_KOMPONEN_DIABAIKAN (TL) diabaikan kalau ada baris lain.
@@ -233,10 +239,10 @@ def blok_per_pesanan(df: pd.DataFrame, rak_bundle: dict[str, list] | None = None
                         blok.add(b)
                     else:
                         di_luar = True
-        if di_luar or len(blok) > 1:
+        if di_luar or (len(blok) > 1 and belum_tahu):
             hasil[str(no)] = LABEL_RAK_LAINNYA
         elif blok and not belum_tahu:
-            hasil[str(no)] = next(iter(blok))
+            hasil[str(no)] = "".join(sorted(blok))
     return hasil
 
 

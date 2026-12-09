@@ -936,7 +936,7 @@ class JubelioPalsuReguler:
         # Rak per pesanan 1qty (SO-3/4/5/8): SO-3 blok A, SO-4 blok B, SO-8 blok C, SO-5 rak format
         # lama (bukan blok A-D) -> LAINNYA. Blok D sengaja tanpa pesanan -> tanpa picklist.
         self.rak = {3: "A1-1-1 /1", 4: "B1-2-2 /1", 5: "4C-D3-3", 8: "C2-4-4 /2",
-                    # SO-6 (kombinasi): 2 rak beda tapi SAMA blok A -> BLOKA. SO-7: blok A & B -> LAINNYA.
+                    # SO-6 (kombinasi): 2 rak beda tapi SAMA blok A -> BLOKA. SO-7: blok A & B -> BLOKAB.
                     6: "A1-1-1 /2 - A2-2-2 /1", 7: "A1-3-3 /1 - B1-4-4 /1"}
         self.kombinasi_rak = list(self.rak.values()) + ["A2-5-5 /1", "D1-6-6 /1"]
         self.picklist_no = 0
@@ -1018,10 +1018,11 @@ def uji_blok_dari_kombinasi_format_rak_baru():
                       ("C9-9-9/9", "C"), ("D1-2-3 /4", "D"), ("A1-1-1 /1-2", "A"), ("a2-1-1 /1", "A")]:
         assert pl.blok_dari_kombinasi(rak) == blok, rak
     assert pl.blok_dari_kombinasi("A1-1-1 /1 - A2-4-1 /5") == "A", "gabungan 1 blok"
-    assert pl.blok_dari_kombinasi("A1-1-1 /1 - C2-4-1 /5") is None, "campur blok"
+    assert pl.blok_dari_kombinasi("C2-4-1 /5 - A1-1-1 /1") == "AC", "campur blok -> gabungan urut abjad"
+    assert pl.blok_dari_kombinasi("D1-1-1 /1 - B1-1-1 /1 - A1-1-1 /1 - C1-1-1 /1") == "ABCD"
     for rak in ("", "-", "2A-B1-1", "E1-1-1 /1", "AKSESORIS", "A1-1-1 /1 - 2A-B1-1"):
         assert pl.blok_dari_kombinasi(rak) is None, rak
-    print("  blok_dari_kombinasi: huruf pertama = blok A-D; campur blok / format lama / tak dikenal -> None")
+    print("  blok_dari_kombinasi: huruf pertama = blok A-D; campur blok -> gabungan; format lama / tak dikenal -> None")
 
 
 def uji_kelompokkan_kombinasi_per_blok():
@@ -1031,7 +1032,11 @@ def uji_kelompokkan_kombinasi_per_blok():
     assert list(hasil) == pl.BLOK_RAK == ["A", "B", "C", "D"], hasil
     assert hasil == {"A": ["A1-1-1 /1", "A2-1-1 /3 - A1-2-1 /3"], "B": ["B3-8-2 /1"], "C": ["C2-4-3 /6"],
                      "D": ["D1-1-1 /1"]}, hasil
-    print("  kelompokkan_kombinasi_per_blok: urutan A-D, campur blok & tak dikenal diabaikan")
+    gabung = pl.kelompokkan_kombinasi_per_blok(kombinasi, gabungan=True)
+    assert list(gabung) == ["A", "B", "C", "D", "AB", "AC", "AD", "BC", "BD", "CD",
+                            "ABC", "ABD", "ACD", "BCD", "ABCD"], gabung
+    assert gabung["AB"] == ["A1-1-1 /1 - B1-4-2 /1"] and gabung["A"] == hasil["A"], gabung
+    print("  kelompokkan_kombinasi_per_blok: urutan A-D (+ gabungan blok kalau diminta), tak dikenal diabaikan")
 
 
 class JubelioPalsuGrupRak:
@@ -1087,6 +1092,25 @@ def uji_pisah_per_blok():
     campur = pl.pisah_per_blok([{"salesorder_id": 1, "salesorder_no": "SO-1"}], {"C": {1}}, {"SO-1": "LAINNYA"})
     assert [o["salesorder_no"] for o in campur["LAINNYA"]] == ["SO-1"] and not campur["C"], campur
     print("  pisah_per_blok: live API prioritas, Excel fallback, sisa LAINNYA, urutan A-D + LAINNYA")
+
+
+def uji_pisah_per_blok_gabungan_kombinasi():
+    # SO-1: gabungan dari live; SO-2: Excel gabungan mengalahkan live 1 blok; SO-3: hanya Excel;
+    # SO-4: Excel LAINNYA mengalahkan live gabungan
+    pesanan = [{"salesorder_id": i, "salesorder_no": f"SO-{i}"} for i in (1, 2, 3, 4)]
+    live = {"AB": {1, 4}, "A": {2}}
+    excel = {"SO-2": "AC", "SO-3": "BCD", "SO-4": "LAINNYA"}
+    hasil = pl.pisah_per_blok(pesanan, live, excel, gabungan=True)
+    assert {b: [o["salesorder_no"] for o in v] for b, v in hasil.items() if v} == {
+        "AB": ["SO-1"], "AC": ["SO-2"], "BCD": ["SO-3"], "LAINNYA": ["SO-4"]}, hasil
+    # tanpa gabungan (satuan, Shopee Pagi, dst) campur blok tetap ke LAINNYA
+    biasa = pl.pisah_per_blok(pesanan, {"A": {2}}, excel)
+    assert [o["salesorder_no"] for o in biasa["LAINNYA"]] == ["SO-1", "SO-2", "SO-3", "SO-4"], biasa
+
+    k = pl.Klien("TKN", sesi=JubelioPalsuGagalRak(), tidur=lambda s: None)  # rak gagal -> pakai Excel
+    kelompok = pl._kelompok_per_blok(k, pesanan, excel, gabungan=True)
+    assert list(kelompok) == ["BLOKA", "BLOKB", "BLOKC", "BLOKD", "BLOKAC", "BLOKBCD", "LAINNYA"], kelompok
+    print("  pisah_per_blok gabungan: BLOKAB..BLOKABCD di bagian Kombinasi, yang kosong tidak dibuat")
 
 
 class JubelioPalsuBundleLive:
@@ -1239,16 +1263,16 @@ def uji_reguler_keluarkan_spesial_dan_pisah_1qty_kombinasi():
     assert per_label["1QTY-REGULER-LAINNYA"]["Total Pesanan"] == 1, per_label
     assert "1QTY-REGULER-BLOKD" not in per_label, "blok tanpa pesanan tidak boleh bikin picklist"
     assert per_label["KOMBINASI-REGULER-BLOKA"]["Total Pesanan"] == 1, per_label
-    assert per_label["KOMBINASI-REGULER-LAINNYA"]["Total Pesanan"] == 1, per_label
-    assert not {f"KOMBINASI-REGULER-BLOK{x}" for x in "BCD"} & set(per_label), per_label
+    assert per_label["KOMBINASI-REGULER-BLOKAB"]["Total Pesanan"] == 1, per_label
+    assert not {f"KOMBINASI-REGULER-BLOK{x}" for x in ("B", "C", "D", "AC")} & set(per_label), per_label
     assert list(per_label.keys()) == ["1QTY-REGULER-BLOKA", "1QTY-REGULER-BLOKB",
                                       "1QTY-REGULER-BLOKC", "1QTY-REGULER-LAINNYA",
                                       "KOMBINASI-REGULER-BLOKA",
-                                      "KOMBINASI-REGULER-LAINNYA"], \
-        "urutan harus blok A-D lalu LAINNYA (1qty), baru kombinasi"
+                                      "KOMBINASI-REGULER-BLOKAB"], \
+        "urutan harus blok A-D lalu LAINNYA (1qty), baru kombinasi (blok lalu gabungan blok)"
     assert len(baris) == 1 + 6, "6 picklist reguler tercatat di riwayat"
     print("  proses_reguler: 1qty dipecah per blok rak (A/B/C/LAINNYA), kombinasi dipecah "
-          "per blok (BLOKA dari SO-6 gabungan 1 blok, LAINNYA dari SO-7 campur blok)")
+          "per blok (BLOKA dari SO-6 gabungan 1 blok, BLOKAB dari SO-7 campur blok)")
 
     # bagian="1qty": cuma proses bagian itu
     pl.lanjutkan_picklist = stub
@@ -1271,7 +1295,7 @@ def uji_reguler_keluarkan_spesial_dan_pisah_1qty_kombinasi():
     finally:
         pl.lanjutkan_picklist = asli
     assert {h["SKU"] for h in hasil} == {"KOMBINASI-REGULER-BLOKA",
-                                         "KOMBINASI-REGULER-LAINNYA"}, hasil
+                                         "KOMBINASI-REGULER-BLOKAB"}, hasil
     print("  bagian bisa dibatasi kombinasi saja (dipecah per blok)")
 
 
@@ -2417,7 +2441,7 @@ def uji_reguler_spx_hemat_nama_label_subfolder_dan_batas_jam():
     assert [s for s, _, _ in penuh] == [
         "SPX-HEMAT-1QTY-REGULER-BLOKA", "SPX-HEMAT-1QTY-REGULER-BLOKB", "SPX-HEMAT-1QTY-REGULER-BLOKC",
         "SPX-HEMAT-1QTY-REGULER-LAINNYA", "SPX-HEMAT-KOMBINASI-REGULER-BLOKA",
-        "SPX-HEMAT-KOMBINASI-REGULER-LAINNYA"], penuh
+        "SPX-HEMAT-KOMBINASI-REGULER-BLOKAB"], penuh
     for sku, nama_file, subfolder in penuh:
         assert nama_file == sku.replace("SPX-HEMAT-", "SPXHEMAT-"), (sku, nama_file)
         assert subfolder == ("SPXHEMAT_SATUAN" if "1QTY" in sku else "SPXHEMAT_KOMBINASI"), sku

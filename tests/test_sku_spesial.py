@@ -135,8 +135,8 @@ def uji_blok_per_pesanan_satu_blok_atau_diabaikan():
         ("D", "Z", 1, "SPX Hemat", "4C-X-1"),            # bukan format blok
         ("E", "W", 1, "SPX Hemat", None),
     ])
-    assert ss.blok_per_pesanan(df) == {"A": "A", "B": "B", "C": "LAINNYA", "D": "LAINNYA"}, ss.blok_per_pesanan(df)
-    print("  blok_per_pesanan: 1 blok terdeteksi; campur blok/tak dikenal -> LAINNYA; rak kosong -> tanpa jawaban")
+    assert ss.blok_per_pesanan(df) == {"A": "A", "B": "B", "C": "AB", "D": "LAINNYA"}, ss.blok_per_pesanan(df)
+    print("  blok_per_pesanan: 1 blok terdeteksi; campur blok -> gabungan; tak dikenal -> LAINNYA; rak kosong -> tanpa jawaban")
 
 
 def uji_blok_per_pesanan_semua_barang_ikut_menentukan():
@@ -156,9 +156,9 @@ def uji_blok_per_pesanan_semua_barang_ikut_menentukan():
     rak_bundle = {"BUNDLE-C": ["C1-1-1 /1"], "BUNDLE-B": ["B1-1-1 /1"],
                   "BUNDLE-AB": ["A1-1-1 /1", "B1-1-1 /1"], "BUNDLE-SEPARUH": ["A1-1-1 /1", None]}
     hasil = ss.blok_per_pesanan(df, rak_bundle)
-    assert hasil == {"1": "LAINNYA", "2": "C", "4": "LAINNYA", "5": "LAINNYA"}, hasil
+    assert hasil == {"1": "AC", "2": "C", "4": "BC", "5": "AB"}, hasil
     assert ss.sku_tanpa_rak(df) == ["BUNDLE-AB", "BUNDLE-B", "BUNDLE-C", "BUNDLE-SEPARUH", "TAK-DIKETAHUI"]
-    print("  blok_per_pesanan: barang biasa + bundle beda blok -> LAINNYA; satu barang tanpa rak -> tidak ditebak")
+    print("  blok_per_pesanan: barang biasa + bundle beda blok -> gabungan blok; satu barang tanpa rak -> tidak ditebak")
 
 
 def uji_blok_per_pesanan_abaikan_komponen_tl():

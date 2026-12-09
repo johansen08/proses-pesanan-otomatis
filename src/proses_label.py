@@ -102,7 +102,7 @@ import peringatan_gagal
 import peringatan_picklist
 import peringatan_resi
 import rekap_master_excel
-from sku_spesial import (AWALAN_JNT_NDD, AWALAN_KOMPONEN_DIABAIKAN, BLOK_RAK, KURIR_DIIZINKAN,
+from sku_spesial import (AWALAN_JNT_NDD, AWALAN_KOMPONEN_DIABAIKAN, BLOK_RAK, GABUNGAN_BLOK, KURIR_DIIZINKAN,
                          LABEL_RAK_LAINNYA, MIN_RESI, blok_rak, kunci_rak, sku_dikecualikan_spesial)
 
 # Host server report (Telerik) Jubelio, urut dari yang dicoba PERTAMA. report.jubelio.com lebih
@@ -1269,19 +1269,20 @@ def ambil_kombinasi_rak(k: Klien) -> list[str]:
 
 
 def blok_dari_kombinasi(kombinasi: str) -> str | None:
-    """Blok kalau SEMUA segmen kombinasi (dipisah " - " utk gabungan multi-rak) ada di 1 blok yang
-    sama; None kalau campur blok atau ada segmen yang bloknya tidak dikenal."""
+    """Blok ("A") atau gabungan blok ("AC") dari semua segmen kombinasi (dipisah " - " utk gabungan
+    multi-rak); None kalau ada segmen yang bloknya tidak dikenal."""
     blok = {blok_rak(segmen) for segmen in kombinasi.split(" - ")}
-    return next(iter(blok)) if len(blok) == 1 else None
+    return None if None in blok else "".join(sorted(blok))
 
 
-def kelompokkan_kombinasi_per_blok(kombinasi: list[str]) -> dict[str, list[str]]:
-    """Kelompokkan string kombinasi rak ke BLOK_RAK lewat blok_dari_kombinasi(). Yang bloknya tidak
-    bisa dipastikan diabaikan di sini - pesanannya otomatis masuk LABEL_RAK_LAINNYA lewat
-    pisah_per_blok()."""
-    hasil = {blok: [] for blok in BLOK_RAK}
+def kelompokkan_kombinasi_per_blok(kombinasi: list[str],
+                                   gabungan: bool = False) -> dict[str, list[str]]:
+    """Kelompokkan string kombinasi rak ke BLOK_RAK (+ GABUNGAN_BLOK kalau `gabungan`) lewat
+    blok_dari_kombinasi(). Selain itu diabaikan di sini - pesanannya otomatis masuk LABEL_RAK_LAINNYA
+    lewat pisah_per_blok()."""
+    hasil = {blok: [] for blok in BLOK_RAK + (GABUNGAN_BLOK if gabungan else [])}
     for c in kombinasi:
-        if blok := blok_dari_kombinasi(c):
+        if (blok := blok_dari_kombinasi(c)) in hasil:
             hasil[blok].append(c)
     return hasil
 
@@ -1444,24 +1445,25 @@ def rak_bundle_live(k: Klien, skus: list[str]) -> dict[str, list]:
 
 
 def pisah_per_blok(pesanan: list[dict], id_per_blok: dict[str, set[int]],
-                   blok_dari_excel: dict[str, str] | None = None) -> dict[str, list[dict]]:
-    """Partisi pesanan ke blok (BLOK_RAK, urutan itu) + LABEL_RAK_LAINNYA. Pesanan yang di
-    `blok_dari_excel` sudah LABEL_RAK_LAINNYA (terbukti campur blok) langsung masuk situ. Selain itu blok
-    ditentukan dulu lewat id_per_blok
+                   blok_dari_excel: dict[str, str] | None = None,
+                   gabungan: bool = False) -> dict[str, list[dict]]:
+    """Partisi pesanan ke blok (BLOK_RAK, + GABUNGAN_BLOK kalau `gabungan`, urutan itu) +
+    LABEL_RAK_LAINNYA. Pesanan yang di `blok_dari_excel` terbukti campur blok (gabungan blok) atau
+    LABEL_RAK_LAINNYA mengalahkan API live. Selain itu blok ditentukan dulu lewat id_per_blok
     (salesorder_id, dari live API - lihat ambil_id_per_blok()); kalau tidak cocok, coba
     `blok_dari_excel` (salesorder_no -> blok, dari sku_spesial.blok_per_pesanan() - fallback KHUSUS SKU
     bundling: API live Jubelio selalu melaporkan location_id -1/virtual untuk item bundle, padahal
-    kolom Rak di Excel tetap berisi rak fisik asli komponennya). Sisanya masuk LABEL_RAK_LAINNYA
-    (termasuk pesanan yang item-itemnya tersebar di >1 blok). Murni logika data."""
+    kolom Rak di Excel tetap berisi rak fisik asli komponennya). Sisanya - dan campur blok kalau tidak
+    `gabungan` - masuk LABEL_RAK_LAINNYA. Murni logika data."""
     blok_dari_excel = blok_dari_excel or {}
-    hasil = {blok: [] for blok in BLOK_RAK}
-    hasil[LABEL_RAK_LAINNYA] = []
+    kelompok = BLOK_RAK + (GABUNGAN_BLOK if gabungan else [])
+    hasil = {blok: [] for blok in kelompok + [LABEL_RAK_LAINNYA]}
     for o in pesanan:
         excel = blok_dari_excel.get(o["salesorder_no"])
-        live = next((blok for blok in BLOK_RAK
+        live = next((blok for blok in kelompok
                      if o["salesorder_id"] in id_per_blok.get(blok, ())), None)
-        cocok = excel if excel == LABEL_RAK_LAINNYA else live or excel
-        hasil[cocok or LABEL_RAK_LAINNYA].append(o)
+        cocok = excel if excel and excel not in BLOK_RAK else live or excel
+        hasil[cocok if cocok in kelompok else LABEL_RAK_LAINNYA].append(o)
     return hasil
 
 
@@ -1522,28 +1524,31 @@ def _tag_spesial(kurir: str | None) -> str:
 
 
 def _label_blok(blok: str) -> str:
-    """"A" -> "BLOKA"; LABEL_RAK_LAINNYA dikembalikan apa adanya."""
-    return f"BLOK{blok}" if blok in BLOK_RAK else blok
+    """"A" -> "BLOKA", "AC" -> "BLOKAC"; LABEL_RAK_LAINNYA dikembalikan apa adanya."""
+    return blok if blok == LABEL_RAK_LAINNYA else f"BLOK{blok}"
 
 
 def _kelompok_per_blok(k: Klien, pesanan: list[dict],
                        blok_dari_excel: dict[str, str] | None = None,
                        channel_ids: list[int] | None = CHANNEL_IDS_REGULER,
-                       couriers: list[str] | None = KURIR_FILTER_REGULER) -> dict[str, list[dict]]:
-    """Peta "BLOKA".."BLOKD"/LAINNYA -> pesanan (key siap dipakai _proses_subkelompok()).
+                       couriers: list[str] | None = KURIR_FILTER_REGULER,
+                       gabungan: bool = False) -> dict[str, list[dict]]:
+    """Peta "BLOKA".."BLOKD"/LAINNYA -> pesanan (key siap dipakai _proses_subkelompok()). `gabungan`
+    (bagian Kombinasi reguler): pesanan campur blok dapat kelompok sendiri "BLOKAB".."BLOKABCD" di
+    antara BLOKD dan LAINNYA (hanya yang berisi).
     `channel_ids`/`couriers` membatasi query ready-to-process dan harus mencakup lingkup `pesanan`
     (default skenario reguler; urgent GTL-SiCepat dsb meng-override) - hanya dipakai cek keanggotaan
     salesorder_id. Kalau pengambilan data rak live API gagal, SEMUA pesanan jatuh ke
     blok_dari_excel/LABEL_RAK_LAINNYA supaya tidak ada yang hilang."""
     try:
-        id_per_blok = ambil_id_per_blok(k, kelompokkan_kombinasi_per_blok(ambil_kombinasi_rak(k)),
-                                        channel_ids, couriers)
+        id_per_blok = ambil_id_per_blok(
+            k, kelompokkan_kombinasi_per_blok(ambil_kombinasi_rak(k), gabungan), channel_ids, couriers)
     except Exception as e:      # noqa: BLE001 - jangan gagalkan seluruh proses gara2 gagal rak
         log.warning("  Gagal ambil data rak (%s) - semua pesanan masuk kelompok \"%s\"/Excel",
                     e, LABEL_RAK_LAINNYA)
         id_per_blok = {}
-    per_blok = pisah_per_blok(pesanan, id_per_blok, blok_dari_excel)
-    return {_label_blok(blok): p for blok, p in per_blok.items()}
+    per_blok = pisah_per_blok(pesanan, id_per_blok, blok_dari_excel, gabungan)
+    return {_label_blok(blok): p for blok, p in per_blok.items() if p or blok not in GABUNGAN_BLOK}
 
 
 def _log_rencana_subkelompok(subkelompok: dict[str, list[dict]]) -> None:
@@ -1599,12 +1604,13 @@ def rencana_reguler(k: Klien, resi_spesial_semua: set[str], bagian: str | None =
                     batas: datetime | None = None) -> None:
     """Mode uji picklist sisa reguler: hanya membaca data, tidak mengubah apa pun di Jubelio.
     `kurir`: lihat cari_pesanan(). Bagian "1qty" & "kombinasi" dipecah per blok rak (lihat
-    _kelompok_per_blok(); `blok_dari_excel`: fallback SKU bundling). `batas`: lihat cari_pesanan()."""
+    _kelompok_per_blok(), kombinasi juga per gabungan blok; `blok_dari_excel`: fallback SKU bundling). `batas`: lihat cari_pesanan()."""
     kelompok = pisah_reguler(ambil_pesanan_reguler(k, kurir, batas), resi_spesial_semua)
     for kunci, (nama, _, idx, _subfolder) in _BAGIAN_REGULER.items():
         if bagian and bagian != kunci:
             continue
-        subkelompok = _kelompok_per_blok(k, kelompok[idx], blok_dari_excel)
+        subkelompok = _kelompok_per_blok(k, kelompok[idx], blok_dari_excel,
+                                         gabungan=kunci == "kombinasi")
         for sub, pesanan in subkelompok.items():
             batch = bagi_batch([o["salesorder_id"] for o in pesanan])
             log.info("[UJI] Reguler %-20s pesanan siap proses %3d -> %d picklist "
@@ -1621,7 +1627,7 @@ def proses_reguler(k: Klien, resi_spesial_semua: set[str], file_riwayat: Path,
     """Picklist "sisa reguler" (bukan SKU spesial) channel TikTok Shop & Shopee, kurir J&T/SPX
     (atau 1 kurir saja - lihat cari_pesanan(), dipakai TIPE 2 & TIPE 3): (1) 1 SKU 1 qty yang
     tidak spesial, (2) kombinasi/multi-baris/qty>1 - keduanya dipecah per blok rak (lihat
-    _kelompok_per_blok()). Kegagalan 1 sub-kelompok tidak menghentikan sub-kelompok lain (lihat
+    _kelompok_per_blok(); kombinasi campur blok per gabungan blok). Kegagalan 1 sub-kelompok tidak menghentikan sub-kelompok lain (lihat
     _proses_subkelompok()). Dipanggil SETELAH proses SKU spesial selesai (perlu
     resi_spesial_semua supaya tidak dobel proses). Sebanyak mungkin per picklist (maks
     MAKS_PESANAN_PICKLIST, dipecah kalau lebih). `blok_dari_excel`: lihat pisah_per_blok() (fallback
@@ -1635,7 +1641,8 @@ def proses_reguler(k: Klien, resi_spesial_semua: set[str], file_riwayat: Path,
     for kunci, (nama, label, idx, subfolder) in _BAGIAN_REGULER.items():
         if bagian and bagian != kunci:
             continue
-        subkelompok = _kelompok_per_blok(k, kelompok[idx], blok_dari_excel)
+        subkelompok = _kelompok_per_blok(k, kelompok[idx], blok_dari_excel,
+                                         gabungan=kunci == "kombinasi")
         hasil += _proses_subkelompok(k, nama, label, subkelompok, file_riwayat, folder_label,
                                      kurir, subfolder=_gabung_kurir(subfolder, kurir),
                                      gelombang=gelombang)

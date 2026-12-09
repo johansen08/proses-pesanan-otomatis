@@ -345,11 +345,13 @@ yang **bukan** bagian SKU spesial hari itu digabung jadi picklist, dipecah 2 bag
 - **1 Qty Reguler**: 1 SKU, qty 1 (resi tunggal yang SKU-nya tidak mencapai syarat spesial) -
   dipecah LAGI jadi beberapa picklist per **blok** rak gudang.
 - **Kombinasi Reguler**: sisanya — pesanan qty > 1 (multi-baris/multi-SKU atau 1 SKU qty > 1),
-  juga dipecah per blok.
+  juga dipecah per blok, dan pesanan yang barangnya di >1 blok per **gabungan blok**.
 
 Blok diambil dari huruf pertama nomor rak (`A1-1-1 /1` = blok A). Urutan picklist: `BLOKA`,
 `BLOKB`, `BLOKC`, `BLOKD`, lalu `LAINNYA` (rak kosong/tak dikenal atau barang tersebar di lebih
-dari satu blok); blok tanpa pesanan dilewati. Detail:
+dari satu blok); blok tanpa pesanan dilewati. Khusus Kombinasi Reguler, pesanan lintas blok tidak
+masuk `LAINNYA` melainkan `BLOKAB`, `BLOKAC`, `BLOKAD`, `BLOKBC`, `BLOKBD`, `BLOKCD`, `BLOKABC`,
+`BLOKABD`, `BLOKACD`, `BLOKBCD`, atau `BLOKABCD` (sesudah `BLOKD`). Detail:
 [docs/desain-pecah-per-blok-rak.md](docs/desain-pecah-per-blok-rak.md).
 
 Resi yang sudah termasuk SKU spesial (dari `resi_per_sku` hasil `hitung_sku_spesial`)
