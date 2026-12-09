@@ -5,8 +5,13 @@ Jalankan:  .venv\\Scripts\\python tests\\test_resi_tercetak.py
 """
 import json
 import os
+import subprocess
 import sys
 import tempfile
+import threading
+import urllib.error
+import urllib.parse
+import urllib.request
 from contextlib import contextmanager
 from pathlib import Path
 from unittest import mock
@@ -162,7 +167,7 @@ def uji_cli_bertanya_walau_tanpa_konfirmasi_dan_menerima_titipan():
                 assert ps.main() == 0
 
         jalan()
-        assert tanya == ["Pilih (L/C/B): "] and not kirim
+        assert tanya == ["Pilih (L/C/B/O): "] and not kirim
         jalan("--dobel", "skip", "--dobel-dari", str(titipan))
         assert not tanya and kirim == [("B.pdf", "2-2")], kirim
     print("  CLI: bertanya walau --tanpa-konfirmasi; --dobel & titipan server dipakai")
@@ -227,6 +232,113 @@ def uji_server_minta_konfirmasi_sebelum_mencetak():
                 pass
         su._jobs.clear()
     print("  server UI: tidak mencetak sebelum dijawab; resi di job lain & lintas printer ikut dijaga")
+
+
+def uji_konsol_menampilkan_semua_resi_file_daftar_dan_buka_pdf():
+    with _lingkungan() as (label, log_dir, _):
+        asli = _pdf(label, "2026-12-08/1/JNT_SATUAN/PICK-000000001_A.pdf", ["R0", "R1", "R2"])
+        pulih = _pdf(label, "2026-12-08/2-PEMULIHAN/JNT_SATUAN/PICK-000000001_A.pdf", ["R2", "R1", "R3"])
+        _cetak([asli])
+        temuan = ps.periksa_dobel([pulih])[pulih]
+        assert temuan[1]["asal"] == "2026-12-08/1/JNT_SATUAN/PICK-000000001_A.pdf", temuan[1]
+        assert (temuan[1]["asal_halaman"], temuan[2]["asal_halaman"]) == (3, 2)
+        layar, dibuka, jawaban = [], [], iter(["o", "b"])
+        with mock.patch.object(ps, "_buka", dibuka.append):
+            assert ps.putuskan_dobel([pulih], baca=lambda p: next(jawaban), tulis=layar.append) is None
+        teks = "\n".join(layar)
+        assert "Ctrl+F): R2, R1" in teks, teks
+        daftar = next(log_dir.glob("resi-dobel_*.txt"))
+        isi = daftar.read_text(encoding="utf-8")
+        assert str(daftar) in teks and "\nR2\nR1\n" in isi and str(pulih) in isi and str(asli) in isi, isi
+        assert dibuka == [daftar, pulih, asli], dibuka
+    print("  konsol: semua nomor resi + file daftar; 'O' membuka daftar & kedua PDF lalu bertanya lagi")
+
+
+def uji_dua_jendela_cetak_bersamaan_tidak_sama_sama_lolos():
+    with _lingkungan() as (label, log_dir, kirim):
+        a = _pdf(label, "t/1/A.pdf", ["R1", "R2"])
+        b = _pdf(label, "t/2/B.pdf", ["R2", "R3"])
+        # jendela pertama = proses lain sungguhan: sudah memeriksa (lolos) tapi belum ada halaman keluar
+        kode = ("import sys,time;from pathlib import Path;sys.path.insert(0,sys.argv[1]);"
+                "import print_spesial as ps;ps.FOLDER_LOG=Path(sys.argv[2]);ps.FOLDER_LABEL=Path(sys.argv[3]);"
+                "ps.FILE_SUDAH_DICETAK=ps.FOLDER_LOG/'sudah_dicetak.txt';"
+                "assert ps.putuskan_dobel([Path(sys.argv[4])],printer='PRN-1')=={};"
+                "print('siap',flush=True);time.sleep(60)")
+        lain = subprocess.Popen([sys.executable, "-c", kode, str(ROOT / "src"), str(log_dir), str(label), str(a)],
+                                stdout=subprocess.PIPE, text=True)
+        try:
+            assert lain.stdout.readline().strip() == "siap"
+            temuan = ps.periksa_dobel([b])
+            assert list(temuan[b]) == [1] and temuan[b][1]["alasan"] == "berjalan", temuan
+            assert "sedang dicetak di PRN-1 dari t/1/A.pdf halaman 2" == rt.jelaskan(temuan[b][1])
+            _cetak([b], jawab="l")
+            assert kirim == [("B.pdf", "2-2")], kirim
+        finally:
+            lain.kill()
+            lain.wait()
+            lain.stdout.close()
+        c = _pdf(label, "t/3/C.pdf", ["R1"])                   # jendela pertama mati tanpa mencetak
+        assert not ps.periksa_dobel([c])
+        ps.putuskan_dobel([c], printer="PRN")
+        assert rt.NAMA_ANTRE in {f.name for f in log_dir.iterdir()}
+        ps.lepas_antre_resi()
+        assert json.loads((log_dir / rt.NAMA_ANTRE).read_text(encoding="utf-8")) == {}
+    print("  dua proses cetak bersamaan: yang kedua ditanya; antrean proses mati / selesai diabaikan")
+
+
+def uji_server_daftar_lengkap_buka_pdf_dan_balapan():
+    with _lingkungan() as (label, _, _kirim):
+        nomor = [f"R{i:04d}" for i in range(250)]
+        asli = _pdf(label, "t/1/A.pdf", nomor)
+        _pdf(label, "t/2/B.pdf", nomor)
+        _cetak([asli])
+        su._jobs.clear()
+        try:
+            su.mulai_cetak(["t/2/B.pdf"], "PRN")
+            assert False
+        except su.PerluKonfirmasi as e:
+            r = e.ringkasan
+        assert r["resi"] == 250 and [x["no"] for x in r["daftar"]] == nomor           # tidak dipotong
+        x = r["daftar"][7]
+        assert (x["rel"], x["halaman"], x["asal_rel"], x["asal_halaman"]) == ("t/2/B.pdf", 8, "t/1/A.pdf", 8), x
+
+        server = su.Server(("127.0.0.1", 0), su.Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            def ambil(rel):
+                url = f"http://127.0.0.1:{server.server_address[1]}/api/pdf?rel={urllib.parse.quote(rel)}"
+                try:
+                    with urllib.request.urlopen(url) as resp:
+                        return resp.status, resp.headers["Content-Type"], resp.read()
+                except urllib.error.HTTPError as err:
+                    return err.code, None, b""
+
+            assert ambil("t/1/A.pdf") == (200, "application/pdf", asli.read_bytes())
+            (label.parent / "rahasia.pdf").write_bytes(b"x")
+            for rel in ("../rahasia.pdf", str(label.parent / "rahasia.pdf"), "t/1/tidak-ada.pdf", ""):
+                assert ambil(rel)[0] == 404, rel
+        finally:
+            server.shutdown()
+            server.server_close()
+
+        # dua permintaan lolos pemeriksaan bersamaan: yang kalah cepat ditolak, bukan ikut mencetak
+        _pdf(label, "t/3/C.pdf", ["Z1"])
+        asli_periksa = su._periksa_resi
+
+        def disalip(files, rentang, dobel):
+            hasil = asli_periksa(files, rentang, dobel)
+            su._jobs["LAIN"] = {"status": "jalan", "files": set(), "resi": {"R:Z1": {}}}
+            return hasil
+
+        with mock.patch.object(su, "_periksa_resi", disalip), mock.patch.object(su.subprocess, "Popen") as popen:
+            try:
+                su.mulai_cetak(["t/3/C.pdf"], "PRN")
+                assert False, "harus ditolak"
+            except RuntimeError as e:
+                assert "baru saja mulai dicetak" in str(e)
+            assert not popen.called
+        su._jobs.clear()
+    print("  server UI: daftar tidak dipotong; PDF bisa dibuka (hanya di label-pengiriman); balapan ditolak")
 
 
 if __name__ == "__main__":

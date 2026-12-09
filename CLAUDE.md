@@ -152,6 +152,11 @@ project secara umum, root tidak boleh berisi file `.py`):
   `{"perlu_konfirmasi"}` tanpa mencetak (pop up), memeriksa juga resi di job printer lain & seluruh pilihan "Banyak printer" (`--dobel-dari`).
   File bertanda tercetak berumur <= 3 hari disusulkan ke catatan sekali. PDF yang dicetak manual di luar program tidak tercatat.
   Jalur cetak baru WAJIB lewat `putuskan_dobel()` + `cetak()`. Tes: `tests/test_resi_tercetak.py`.
+  **Daftar resi yang bisa dicek (2026-12-09)**: konsol menampilkan semua nomor resi + `logs/resi-dobel_*.txt` + pop up Windows, pilihan `O`
+  membuka daftar & PDF-nya; pop up UI memuat SEMUA baris (tidak dipotong), "Salin semua", tautan buka PDF yang akan dicetak & PDF asal di halamannya
+  (`GET /api/pdf?rel=`, hanya PDF di `label-pengiriman`), dan tidak bisa ditutup Esc/klik latar. File asal selalu path relatif (sesi `N` dan
+  `N-PEMULIHAN` bernama file sama). Resi yang SEDANG dikirim proses cetak lain di PC yang sama (`logs/resi-sedang-dicetak.json`, hanya PID hidup)
+  ikut dianggap dobel, jadi dua jendela cetak bersamaan tidak sama-sama lolos.
 - `src/pilah_satuan.py` — pilah ulang label SATUAN yang sudah dicetak (`python src/pilah_satuan.py --tanggal YYYY-MM-DD`):
   READ-ONLY ke Jubelio (GET `sales/picklists/{id}`), SEMUA jenis satuan (2026-10-23: gabungan `SATUAN` + per kurir `JNT_/SPX_/SPXHEMAT_/SPXHEMATPAGI_/JNTNDD_SATUAN`, `pdf_satuan_sesi()`) dikumpulkan lintas sesi; **J&T dan SPX dipilah TERPISAH** (2026-12-07: `kode_kurir()` = JNT/SPX/LAIN, ambang `MIN_RESI` dihitung per kurir, tidak pernah satu PDF berisi dua kurir); TANPA batas jam (2026-10-24: syarat 07.00-12.00 / 20.00-07.00 dihapus, sesi jam berapa pun boleh; `periksa_sesi()` hanya menolak sesi tanpa label satuan atau yang PDF-nya baru diubah); resi kurir selain J&T/SPX tidak dihitung; memetakan tiap halaman PDF SATUAN semua sesi ke SKU lewat "No Resi"
   di teks label, lalu SKU dengan >= `MIN_RESI` resi (lintas sesi, per kurir) dibuatkan PDF per SKU
