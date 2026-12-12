@@ -758,6 +758,23 @@ def uji_pembaca_label_mengenali_lorong():
     print("  skema_pdf/nama_kelompok/perlu_pecah/urutan_spesial mengenali BLOK-A1-12 (lorong)")
 
 
+def _dengan_tingkat(tingkat):
+    """Tes pada tingkat satuan tertentu (bawaan produksi sejak tahap 6 = lorong)."""
+    def bungkus(f):
+        def jalan():
+            import sku_spesial
+            lama = sku_spesial.TINGKAT_PECAH_SATUAN
+            sku_spesial.TINGKAT_PECAH_SATUAN = tingkat
+            try:
+                return f()
+            finally:
+                sku_spesial.TINGKAT_PECAH_SATUAN = lama
+        jalan.__name__ = f.__name__
+        return jalan
+    return bungkus
+
+
+@_dengan_tingkat("sub-blok")
 def uji_pdf_gabungan_dan_skema_lama_dipecah_per_sub_blok():
     rak = {"A": "A1-2-1 /1", "B": "A2-1-1 /1", "C": "B3-1-1 /1", "D": "A1-9-9 /1", "TL003": "C2-1-1 /1"}
     with tempfile.TemporaryDirectory() as d:
@@ -834,10 +851,15 @@ def uji_pdf_satuan_dipecah_per_lorong():
             assert (tmp / "SISA-SATUAN-1-JNT" / "SISA-SATUAN_JNT_1QTY-REGULER-BLOK-A1-2_1resi.pdf").exists()
     finally:
         ss.TINGKAT_PECAH_SATUAN = lama_tingkat
-    # target bawaan (sub-blok): PDF per lorong tidak dipecah ulang & tidak dihitung; BLOK-A tetap turun ke A1 saja
+    # target sub-blok (mundur lewat konstanta): PDF per lorong tidak dipecah ulang & tidak dihitung;
+    # BLOK-A tetap turun ke A1 saja
     f = lambda token: Path(f"PICK-000000099_JNT-1QTY-REGULER-{token}_x.pdf")
-    assert not ps.perlu_pecah(f("BLOK-A1-3")) and not ps.perlu_pecah(f("BLOK-A1")) and ps.perlu_pecah(f("BLOK-A"))
-    assert ps.kelompok_dari_rak(f("BLOK-A"), ["A"], rak) == "1QTY-REGULER-BLOK-A1"
+    ss.TINGKAT_PECAH_SATUAN = "sub-blok"
+    try:
+        assert not ps.perlu_pecah(f("BLOK-A1-3")) and not ps.perlu_pecah(f("BLOK-A1")) and ps.perlu_pecah(f("BLOK-A"))
+        assert ps.kelompok_dari_rak(f("BLOK-A"), ["A"], rak) == "1QTY-REGULER-BLOK-A1"
+    finally:
+        ss.TINGKAT_PECAH_SATUAN = lama_tingkat
     ss.TINGKAT_PECAH_SATUAN = "lorong"
     try:
         assert ps.perlu_pecah(f("BLOK-A1")) and not ps.perlu_pecah(f("BLOK-A1-3"))

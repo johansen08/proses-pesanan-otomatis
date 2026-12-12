@@ -343,8 +343,9 @@ di Jubelio, `channel_id=131076`) dan **Shopee** (`channel_id=64`) dengan kurir *
 yang **bukan** bagian SKU spesial hari itu digabung jadi picklist, dipecah 2 bagian:
 
 - **1 Qty Reguler**: 1 SKU, qty 1 (resi tunggal yang SKU-nya tidak mencapai syarat spesial) -
-  dipecah LAGI jadi beberapa picklist per **sub-blok** rak gudang (`BLOK-A1`, `BLOK-A2`, `BLOK-B1`, ...;
-  sub-blok = huruf + angka pertama nomor rak; berlaku juga untuk satuan J&T Resi Siang).
+  dipecah LAGI jadi beberapa picklist per **lorong** rak gudang (`BLOK-A1-1` .. `BLOK-A1-12`, `BLOK-A2-1`, ...;
+  lorong = huruf + angka pertama + angka kedua nomor rak, `A1-12-4` -> `A1-12`; berlaku juga untuk satuan J&T Resi
+  Siang; pesanan yang barangnya tersebar naik ke `BLOK-A1`/`BLOK-A`).
 - **Kombinasi Reguler**: sisanya — pesanan qty > 1 (multi-baris/multi-SKU atau 1 SKU qty > 1),
   juga dipecah per blok, dan pesanan yang barangnya di >1 blok per **gabungan blok**.
 
@@ -383,10 +384,10 @@ bat\jalankan.bat --reguler --bagian kombinasi --kurir spx --jalankan  # kombinas
 Di semua TIPE `bat\proses-harian.bat`, langkah "J&T 1 qty reguler"/"J&T Kombinasi"/"SPX 1 qty
 reguler"/"SPX Kombinasi" = perintah di atas. `bat\proses-harian-uji.bat` = versi mode uji (tanpa
 `--jalankan`) yang sama. Kolom SKU di riwayat untuk bagian 1 Qty Reguler per kurir & blok rak
-(`J&T-1QTY-REGULER-BLOK-A1`, `SPX-1QTY-REGULER-BLOK-B3`, ... `-LAINNYA`), bagian Kombinasi Reguler per kurir
+(`J&T-1QTY-REGULER-BLOK-A1-3`, `SPX-1QTY-REGULER-BLOK-B3-8`, ... `-LAINNYA`), bagian Kombinasi Reguler per kurir
 & blok rak (`J&T-KOMBINASI-REGULER-BLOK-A`, `SPX-KOMBINASI-REGULER-LAINNYA`, ...). Nama file PDF
 tidak boleh memuat simbol `&` (dibuang otomatis), jadi khusus nama file J&T dituliskan `JNT`, mis.
-`label-pengiriman/<tanggal>/<sesi>/JNT_SATUAN/PICK-000155301_JNT-1QTY-REGULER-BLOK-A1_...pdf`.
+`label-pengiriman/<tanggal>/<sesi>/JNT_SATUAN/PICK-000155301_JNT-1QTY-REGULER-BLOK-A1-3_...pdf`.
 
 Label PDF bagian "1 Qty Reguler" disimpan di subfolder `JNT_SATUAN`/`SPX_SATUAN` folder sesi,
 bagian "Kombinasi Reguler" di `JNT_KOMBINASI`/`SPX_KOMBINASI` (lihat `SUBFOLDER_SATUAN`/

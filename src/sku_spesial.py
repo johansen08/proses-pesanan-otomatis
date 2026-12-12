@@ -195,7 +195,7 @@ def sub_blok_rak(rak) -> str | None:
 # Rantai kelompok: A -> A1 -> A1-12. Fungsi di bawah baru fondasi; belum dipakai alur pembuatan picklist
 # selama TINGKAT_PECAH_SATUAN = "sub-blok" (perilaku produksi tidak berubah).
 TINGKAT_BLOK, TINGKAT_SUB_BLOK, TINGKAT_LORONG = "blok", "sub-blok", "lorong"
-TINGKAT_PECAH_SATUAN = TINGKAT_SUB_BLOK      # "blok" | "sub-blok" | "lorong": seberapa rinci picklist SATUAN
+TINGKAT_PECAH_SATUAN = TINGKAT_LORONG         # "blok" | "sub-blok" | "lorong": seberapa rinci picklist SATUAN
 POLA_LORONG = re.compile(r"^\s*([A-Z])(\d+)-(\d+)", re.IGNORECASE)
 POLA_KELOMPOK = re.compile(r"^([A-Z]+)(?:(\d+)(?:-(\d+))?)?$")      # "A", "AB", "A1", "A1-12"
 

@@ -1,6 +1,7 @@
 # Rencana: Picklist satuan dipecah per lorong rak (A1-1 .. A1-12, B1-1, ...)
 
-Status: **RANCANGAN - menunggu review, belum ada kode yang diubah.**
+Status: **DINYALAKAN 2026-12-12** (tahap 1-6 selesai; `TINGKAT_PECAH_SATUAN = "lorong"`). Mundur: ubah konstanta itu ke
+`"sub-blok"` (perilaku sebelumnya) atau `"blok"`.
 Lanjutan dari [rencana-pecah-satuan-per-sub-blok.md](rencana-pecah-satuan-per-sub-blok.md)
 (sub-blok `A1`, `A2`, ...) yang sudah berjalan sejak 2026-12-09.
 

@@ -73,7 +73,7 @@ uji — pakai ini untuk mencoba perubahan sebelum menjalankan `bat\proses-harian
 
 Nomor rak berformat `A1-1-1 /1`: huruf pertama = **blok**. Semua picklist lintas SKU dipecah
 `BLOK-A`..`BLOK-D` + `LAINNYA` (sejak 2026-12-09); bagian Kombinasi reguler juga per gabungan blok `BLOK-AB`..`BLOK-ABCD`; aturannya hanya di `sku_spesial.BLOK_RAK`/`blok_rak()`.
-Picklist **satuan** (1 Qty Reguler & satuan J&T Siang) dipecah lebih rinci per sub-blok `BLOK-A1`, `BLOK-A2`, ... (`sub_blok_rak()`, sakelar `PECAH_SATUAN_PER_SUB_BLOK`).
+Picklist **satuan** (1 Qty Reguler & satuan J&T Siang) dipecah lebih rinci per **lorong** `BLOK-A1-1` .. `BLOK-A1-12`, `BLOK-A2-1`, ... (sejak 2026-12-12; `lorong_rak()`, rantai `A` -> `A1` -> `A1-12` lewat `induk_kelompok()`/`label_kelompok()`; sakelar tingkat `TINGKAT_PECAH_SATUAN` = `"lorong"` | `"sub-blok"` | `"blok"`, sakelar lama `PECAH_SATUAN_PER_SUB_BLOK` False = per blok; label `BLOK-A1`/`BLOK-A` lama tetap dikenali). Rencana & hasil ukur: [docs/rencana-pecah-satuan-per-lorong.md](docs/rencana-pecah-satuan-per-lorong.md).
 Detail: [docs/desain-pecah-per-blok-rak.md](docs/desain-pecah-per-blok-rak.md). Label `LANTAI*`/`2A`
 di catatan lama atau folder sesi lama = skema sebelumnya.
 
@@ -173,7 +173,7 @@ project secara umum, root tidak boleh berisi file `.py`):
   di teks label (label > 1 halaman dipindah utuh & dihitung 1 resi, aturan `resi_tercetak.kunci_halaman()`), lalu SKU dengan >= `MIN_RESI` resi (lintas sesi, per kurir) dibuatkan PDF per SKU
   di `label-pengiriman/<tanggal>/`. Tidak membuat picklist/resi baru. Halaman tak cocok = umumnya pesanan batal
   setelah dicetak. Hasil: `SPESIAL-SATUAN-<sesi>-<JNT|SPX|LAIN>/` (PDF per SKU + `detail-resi-spesial-satuan-<sesi>-<K>.xlsx`) dan
-  `SISA-SATUAN-<sesi>-<K>/` (sisa per sub-blok rak BLOK-A1/A2/.../LAINNYA). Nama PDF satuan asal diperiksa dulu (`skema_pdf()`): yang sudah sub-blok dipakai apa adanya; `BLOK-A` gabungan, `LAINNYA`, dan skema lama (2A/1B) dipecah per halaman lewat rak master SKU (`kelompok_dari_rak()`; gabungan blok tidak boleh pindah blok, rak tak diketahui = tetap di asal/LAINNYA, jumlahnya diperingatkan). Label di `JNT*_SATUAN`/`SPX*_SATUAN` yang kurir Jubelio-nya kini beda dengan folder asal (kurir diganti setelah label dibuat; `pisah_salah_kurir()`)
+  `SISA-SATUAN-<sesi>-<K>/` (sisa per lorong rak BLOK-A1-1/A1-2/.../LAINNYA, tingkat mengikuti `TINGKAT_PECAH_SATUAN`). Nama PDF satuan asal diperiksa dulu (`skema_pdf()`): yang sudah sampai tingkat target dipakai apa adanya; yang lebih kasar (`BLOK-A`, `BLOK-A1` pada target lorong), `LAINNYA`, dan skema lama (2A/1B) dipecah per halaman lewat rak master SKU (`kelompok_dari_rak()`; hanya turun ke kelompok di bawah asalnya - A -> A1 -> A1-3, gabungan blok tidak boleh pindah blok, rak tak diketahui = tetap di asal/LAINNYA, jumlahnya diperingatkan). Label di `JNT*_SATUAN`/`SPX*_SATUAN` yang kurir Jubelio-nya kini beda dengan folder asal (kurir diganti setelah label dibuat; `pisah_salah_kurir()`)
   dikeluarkan dari semua hasil & diperingatkan (CLI + UI, `salah_kurir`). Folder versi lama tanpa akhiran kurir tetap dikenali
   (`kurasi_satuan.folder_hasil_ada()`/`label_folder()`), dan yang sudah (sebagian) tercetak tidak boleh dibuat ulang per kurir (`KurasiBentrok`); `--sesi 1-2-3`, `--analisis-saja`, `--cache`, `--json`.
   Syarat spesial SAMA dengan spesial biasa (15-10-2026): awalan `C225-UB` dikecualikan, bundle (`bundle_item_id`; BD dst,

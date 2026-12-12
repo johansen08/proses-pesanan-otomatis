@@ -16,11 +16,17 @@ Satu-satunya sumber aturan: `BLOK_RAK` + `blok_rak()` di `src/sku_spesial.py`.
 - Semua picklist lintas SKU (1 qty & kombinasi reguler, urgent GTL-SiCepat, Shopee Pagi, J&T Resi
   Siang termasuk satuannya, SPX Standard) dipecah `BLOK-A`, `BLOK-B`, `BLOK-C`, `BLOK-D`, lalu
   `LAINNYA`; urutan itu = urutan pembuatan picklist. Blok kosong dilewati.
-- Label: mis. `JNT-1QTY-REGULER-BLOK-A1`, `KOMBINASI-REGULER-BLOK-C`, `SHOPEE-PAGI-BLOK-B`.
-- **Satuan dipecah per sub-blok** (1 Qty Reguler harian & event, satuan J&T Resi Siang): sub-blok = huruf +
-  angka pertama (`A1-12-4` -> `A1`), label `BLOK-A1`, `BLOK-A2`, `BLOK-B1`, ... urut angka, hanya yang berisi
-  (rak baru otomatis ikut). Bundle yang barangnya di beberapa sub-blok satu blok -> `BLOK-A`; lintas blok ->
-  `LAINNYA`. Alur lain tetap per blok. Sakelar: `sku_spesial.PECAH_SATUAN_PER_SUB_BLOK` (`False` = per blok).
+- Label: mis. `JNT-1QTY-REGULER-BLOK-A1-12`, `KOMBINASI-REGULER-BLOK-C`, `SHOPEE-PAGI-BLOK-B`.
+- **Satuan dipecah per lorong** (sejak 2026-12-12; 1 Qty Reguler harian/event/malam & satuan J&T Resi Siang): rantai
+  kelompok `A` (blok) -> `A1` (sub-blok = huruf + angka pertama) -> `A1-12` (lorong = + angka kedua nomor rak,
+  `A1-12-4 /1` -> `A1-12`). Label `BLOK-A1-1` .. `BLOK-A1-12`, `BLOK-A2-1`, ... urut angka, hanya yang berisi
+  (rak baru otomatis ikut). Cadangan bertingkat: barang tersebar di beberapa lorong satu sub-blok -> `BLOK-A1`;
+  beberapa sub-blok satu blok -> `BLOK-A`; lintas blok/rak tak diketahui -> `LAINNYA`. Alur lain tetap per blok.
+  Sakelar tingkat: `sku_spesial.TINGKAT_PECAH_SATUAN` (`"lorong"` bawaan | `"sub-blok"` | `"blok"`); sakelar lama
+  `PECAH_SATUAN_PER_SUB_BLOK = False` tetap mengalahkan (= per blok). Label sub-blok lama (`BLOK-A1`) dan blok
+  (`BLOK-A`) tetap dikenali; `pilah_satuan` memecah PDF yang lebih kasar dari tingkat target lewat rak master SKU.
+  Ukuran dampak: ~3-3,5x lebih banyak picklist satuan, ~85% berisi <= 5 pesanan
+  ([rencana-pecah-satuan-per-lorong.md](rencana-pecah-satuan-per-lorong.md)).
 - **Bagian Kombinasi reguler** (J&T/SPX, harian & event): pesanan yang barangnya tersebar di >1 blok dapat
   picklist per gabungan blok, sesudah `BLOK-D`: `BLOK-AB`, `BLOK-AC`, `BLOK-AD`, `BLOK-BC`, `BLOK-BD`, `BLOK-CD`,
   `BLOK-ABC`, `BLOK-ABD`, `BLOK-ACD`, `BLOK-BCD`, `BLOK-ABCD` (`GABUNGAN_BLOK`). Gabungan kosong tidak dibuat.

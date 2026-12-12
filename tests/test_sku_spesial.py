@@ -169,17 +169,17 @@ def uji_kunci_nama_kelompok_urut_nama_file():
 
 
 def uji_sakelar_tingkat_pecah_satuan():
-    assert ss.TINGKAT_PECAH_SATUAN == "sub-blok" and ss.tingkat_pecah_satuan() == "sub-blok", \
-        "default produksi tidak boleh berubah sebelum tahap 6"
+    assert ss.TINGKAT_PECAH_SATUAN == "lorong" and ss.tingkat_pecah_satuan() == "lorong", \
+        "default produksi sejak tahap 6 (12-12-2026) = lorong"
     asli_t, asli_p = ss.TINGKAT_PECAH_SATUAN, ss.PECAH_SATUAN_PER_SUB_BLOK
     try:
-        ss.TINGKAT_PECAH_SATUAN = "lorong"
-        assert ss.tingkat_pecah_satuan() == "lorong"
+        ss.TINGKAT_PECAH_SATUAN = "sub-blok"           # mundur satu tingkat lewat satu konstanta
+        assert ss.tingkat_pecah_satuan() == "sub-blok"
         ss.PECAH_SATUAN_PER_SUB_BLOK = False          # sakelar lama tetap mengalahkan: kembali per blok
         assert ss.tingkat_pecah_satuan() == "blok"
     finally:
         ss.TINGKAT_PECAH_SATUAN, ss.PECAH_SATUAN_PER_SUB_BLOK = asli_t, asli_p
-    print("  tingkat_pecah_satuan: default sub-blok; lorong lewat konstanta; sakelar lama False = blok")
+    print("  tingkat_pecah_satuan: default lorong; sub-blok lewat konstanta; sakelar lama False = blok")
 
 
 def uji_blok_per_pesanan_satu_blok_atau_diabaikan():
