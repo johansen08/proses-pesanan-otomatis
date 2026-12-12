@@ -154,6 +154,8 @@ input[type=search]{padding:9px 12px;border:1px solid var(--line);border-radius:1
 .sh .tx{flex:1}.sh small{display:block;color:var(--mut)}
 .chev{transition:.15s;color:var(--faint)}
 .open>.sh .chev,.open>.jr .chev{transform:rotate(90deg)}
+.more{padding:6px 8px;color:var(--acc);cursor:pointer;font-weight:600;font-size:13px}
+.more:hover{text-decoration:underline}
 .sb{display:none;border-top:1px solid var(--line);padding:4px 12px 8px 44px}
 .ses.open>.sb{display:block}
 .jr{display:flex;align-items:center;gap:12px;padding:9px 8px;border-radius:9px;cursor:pointer;user-select:none}
@@ -699,6 +701,13 @@ const stt=ks=>{const p=ks.filter(k=>pil.has(k)).length;return !ks.length?'':p===
 const toggleKeys=ks=>{const all=ks.length&&ks.every(k=>pil.has(k));ks.forEach(k=>all?pil.delete(k):pil.add(k))};
 const chk=ic('check');
 const sumN=(arr)=>arr.reduce((a,f)=>a+(f.n||0),0);
+/* Render ringan (RAM 8 GB): isi sesi/jenis yang ditutup TIDAK dibuat di DOM, dan satu jenis menampilkan
+   paling banyak LIM_FILE file sekaligus (sisanya lewat "Tampilkan lagi"). Pilih-semua tetap mencakup semua file. */
+const LIM_FILE=100,batasJ=new Map();
+const kJenis=(s,j)=>s.id+'|'+j.nama;
+const fVisBatas=(s,j)=>fVis(j).slice(0,batasJ.get(kJenis(s,j))||LIM_FILE);
+const tombolLagi=(s,j)=>{const sisa=fVis(j).length-(batasJ.get(kJenis(s,j))||LIM_FILE);
+  return sisa>0?`<div class="more" data-more="${esc(kJenis(s,j))}">Tampilkan ${Math.min(sisa,LIM_FILE)} lagi · ${sisa} file tersembunyi</div>`:''};
 function gambarCetak(){
   $('#hari').innerHTML=[0,1,2].map(i=>{const d=new Date(HARI0);d.setDate(d.getDate()-i);const t=iso(d);
     const blm=dataHari(t).reduce((a,s)=>a+s.jenis.reduce((b,j)=>b+j.files.filter(f=>!fSelesai(f)).reduce((c,f)=>c+(API?1:f.n),0),0),0);
@@ -713,22 +722,23 @@ function gambarCetak(){
      <div class="sh"><span class="cb ${sS}" data-act="cs">${chk}</span><span class="tx"><b>${esc(s.judul||'Sesi '+s.no)}</b> <span style="color:var(--mut)">· ${s.jam}</span>
        <small>${ks.length?jv.length+' jenis · '+ks.length+' file'+lb(tot)+(p?' · '+p+' dipilih':''):'tidak ada file'}</small></span>
        <span class="chev">${ic('chev')}</span></div>
-     <div class="sb">${jv.map(j=>{const kj=kJ(s,j),sj=stt(kj),bj=bukaJ.has(s.id+'|'+j.nama)||(kata&&kj.length);
+     <div class="sb">${!open?'':jv.map(j=>{const kj=kJ(s,j),sj=stt(kj),bj=bukaJ.has(s.id+'|'+j.nama)||(kata&&kj.length);
        return `<div class="jg ${bj?'open':''}" data-j="${esc(s.id)}|${esc(j.nama)}"><div class="jr"><span class="cb ${sj}" data-act="cj">${chk}</span><span class="nm">${esc(j.nama)}</span><span class="n">${kj.length} file${lb(sumN(fVis(j)))}</span><span class="chev">${ic('chev')}</span></div>
-        <div class="fl">${fVis(j).map(f=>`<div class="fr ${fSelesai(f)?'done':''}" data-k="${esc(kf(s.id,j.nama,f.f))}"><span class="cb ${pil.has(kf(s.id,j.nama,f.f))?'on':''}">${chk}</span><span class="fn">${esc(f.f)}</span>${f.done?'<span class="pill ok">tercetak</span>':''}${f.kurasi?'<span class="pill acc" title="Label file ini sudah dipindah ke folder hasil pilah (SPESIAL-SATUAN / SISA-SATUAN-'+esc(f.kurasi)+'). Jangan dicetak lagi.">dikurasi &middot; '+esc(f.kurasi)+'</span>':''}<span class="n">${API?f.kb+' KB':f.n+' label'}</span></div>`).join('')}</div></div>`}).join('')}</div></div>`}).join('')||'<div class="empty">Belum ada sesi</div>';
+        <div class="fl">${!bj?'':fVisBatas(s,j).map(f=>`<div class="fr ${fSelesai(f)?'done':''}" data-k="${esc(kf(s.id,j.nama,f.f))}"><span class="cb ${pil.has(kf(s.id,j.nama,f.f))?'on':''}">${chk}</span><span class="fn">${esc(f.f)}</span>${f.done?'<span class="pill ok">tercetak</span>':''}${f.kurasi?'<span class="pill acc" title="Label file ini sudah dipindah ke folder hasil pilah (SPESIAL-SATUAN / SISA-SATUAN-'+esc(f.kurasi)+'). Jangan dicetak lagi.">dikurasi &middot; '+esc(f.kurasi)+'</span>':''}<span class="n">${API?f.kb+' KB':f.n+' label'}</span></div>`).join('')+tombolLagi(s,j)}</div></div>`}).join('')}</div></div>`}).join('')||'<div class="empty">Belum ada sesi</div>';
   $('#allCb').className='cb '+(all&&pil.size===all?'on':pil.size?'mix':'');
   $('#cInfo').textContent=pil.size?`${sset} sesi · ${jset.size} jenis · ${nFile} file${lb(total)}`:'Belum ada yang dipilih';
   updBtn();
 }
 $('#slist').onclick=e=>{
   const fr=e.target.closest('.fr'),jg=e.target.closest('.jg'),se=e.target.closest('.ses');if(!se)return;
+  const mo=e.target.closest('.more');if(mo){batasJ.set(mo.dataset.more,(batasJ.get(mo.dataset.more)||LIM_FILE)+LIM_FILE);return gambarCetak()}
   const s=ss.find(x=>x.id===se.dataset.s);
   if(fr){const k=fr.dataset.k;pil.has(k)?pil.delete(k):pil.add(k)}
   else if(jg){const j=s.jenis.find(x=>x.nama===jg.dataset.j.split('|')[1]);
     if(e.target.closest('[data-act=cj]'))toggleKeys(kJ(s,j));else{const key=jg.dataset.j;bukaJ.has(key)?bukaJ.delete(key):bukaJ.add(key)}}
   else if(e.target.closest('.sh')){if(e.target.closest('[data-act=cs]'))toggleKeys(kS(s));else bukaS.has(s.id)?bukaS.delete(s.id):bukaS.add(s.id)}
   gambarCetak()};
-$('#hari').onclick=e=>{const b=e.target.closest('.dchip');if(!b)return;tgl=b.dataset.t;pil.clear();bukaS.clear();bukaJ.clear();gambarCetak()};
+$('#hari').onclick=e=>{const b=e.target.closest('.dchip');if(!b)return;tgl=b.dataset.t;pil.clear();bukaS.clear();bukaJ.clear();batasJ.clear();gambarCetak()};
 $('#allRow').onclick=()=>{toggleKeys(ss.flatMap(kS));gambarCetak()};
 let cariT=null;
 $('#cari').oninput=e=>{const v=e.target.value.trim().toLowerCase();clearTimeout(cariT);cariT=setTimeout(()=>{kata=v;gambarCetak()},200)};
