@@ -137,12 +137,14 @@ def resi_kandidat(df: pd.DataFrame, kurir_hitung: str | None = None) -> set[str]
 
 
 def _rak_dominan(rak: pd.Series) -> str:
-    """Rak yang paling sering dipakai SKU ini (biasanya cuma 1 rak per SKU)."""
+    """Rak yang paling sering dipakai SKU ini (biasanya cuma 1 rak per SKU). Kalau beberapa rak sama sering,
+    dipilih yang PALING KECIL menurut urutan rak alami (A1-2 sebelum A1-10), bukan urutan huruf."""
     terisi = rak.dropna()
     terisi = terisi[terisi != ""]
     if terisi.empty:
         return "-"
-    return terisi.mode().iat[0]
+    hitung = terisi.value_counts()
+    return min(hitung[hitung == hitung.max()].index, key=kunci_rak)
 
 
 # Prefix SKU komponen "tali/strap" pada bundle PTAA (mis. TL001, TL003) - item ini SUDAH ada
@@ -333,6 +335,14 @@ def _rak_kosong(rak) -> bool:
     return rak is None or pd.isna(rak) or str(rak).strip() in ("", "-")
 
 
+def kunci_urut_spesial(rak) -> tuple:
+    """Kunci urut SKU spesial = urutan PEMBUATAN picklist spesial: rak paling kecil dulu (A1-1-1, A1-1-2, A1-2-1,
+    ..., A2-1-1, ..., B1-..., angka dibandingkan sebagai angka); SKU tanpa rak/rak tak diketahui (mis. bundle)
+    SELALU di akhir. Satu-satunya sumber urutan spesial: Excel (hitung_sku_spesial) & items-to-pick
+    (proses_label.pisah_spesial_per_sku). Pengambilan pesanannya tetap per SKU."""
+    return (1, []) if _rak_kosong(rak) else (0, kunci_rak(rak))
+
+
 def sku_tanpa_rak(df: pd.DataFrame) -> list[str]:
     """SKU yang punya baris Excel tanpa Rak - ciri khas SKU bundle (Excel cuma punya 1 baris SKU bundle itu
     sendiri, tidak pernah meledak jadi baris komponen). Kandidat untuk proses_label.rak_bundle_live()."""
@@ -415,7 +425,7 @@ def hitung_sku_spesial(df: pd.DataFrame, nilai_pesanan: dict[str, float] | None 
     per_sku = per_sku.merge(rak_per_sku, on="SKU", how="left")
     tabel = per_sku[per_sku["Jumlah Resi"] >= MIN_RESI]
     urutan = sorted(zip(tabel["No Rak"], tabel["SKU"], tabel.index),
-                    key=lambda x: (kunci_rak(x[0]), x[1]))
+                    key=lambda x: (kunci_urut_spesial(x[0]), x[1]))
     tabel = tabel.loc[[x[2] for x in urutan]].reset_index(drop=True)[["No Rak", "SKU", "Jumlah Resi"]]
 
     resi_spesial = f4[f4["SKU"].isin(tabel["SKU"])]

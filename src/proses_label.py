@@ -104,8 +104,8 @@ import peringatan_resi
 import rekap_master_excel
 from sku_spesial import (AWALAN_JNT_NDD, AWALAN_KOMPONEN_DIABAIKAN, BLOK_RAK, GABUNGAN_BLOK, KURIR_DIIZINKAN,
                          LABEL_RAK_LAINNYA, MIN_RESI, PECAH_SATUAN_PER_SUB_BLOK, TINGKAT_BLOK, TINGKAT_LORONG,
-                         TINGKAT_SUB_BLOK, blok_induk, kedalaman_kelompok, kunci_rak, kunci_urut_kelompok,
-                         label_kelompok, label_sub_blok, lorong_rak, potong_tingkat, sku_dikecualikan_spesial,
+                         TINGKAT_SUB_BLOK, blok_induk, kedalaman_kelompok, kunci_urut_kelompok,
+                         kunci_urut_spesial, label_kelompok, label_sub_blok, lorong_rak, potong_tingkat, sku_dikecualikan_spesial,
                          sub_blok_rak, tingkat_pecah_satuan)
 
 # Host server report (Telerik) Jubelio, urut dari yang dicoba PERTAMA. report.jubelio.com lebih
@@ -1004,8 +1004,8 @@ def pisah_spesial_per_sku(k: Klien, pesanan: list[dict]) -> tuple[dict[str, list
             per_sku.setdefault(sku, []).append(o)
     layak = [s for s in per_sku if len(per_sku[s]) >= MIN_RESI]
     rak = _rak_per_sku(k, layak)
-    # urut rak, lalu SKU
-    spesial = {s: per_sku[s] for s in sorted(layak, key=lambda s: (kunci_rak(rak.get(s) or "~"), s))}
+    # rak terkecil dulu (SKU tanpa rak terakhir), lalu SKU
+    spesial = {s: per_sku[s] for s in sorted(layak, key=lambda s: (kunci_urut_spesial(rak.get(s)), s))}
     id_spesial = {o["salesorder_id"] for v in spesial.values() for o in v}
     return spesial, [o for o in pesanan if o["salesorder_id"] not in id_spesial]
 

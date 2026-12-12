@@ -141,7 +141,9 @@ INPUT : tabel baris (No pesanan, SKU, qty, Kurir)
 8. tabel   = per_sku dengan jumlah >= 3            # R4
              urutkan: **No Rak naik, lalu SKU naik (A–Z)** — bukan Jumlah Resi turun.
              ("No Rak" = rak yang paling sering dipakai SKU itu di kolom `Rak`, diambil
-             dengan `_rak_dominan()`; urutan ini dipakai supaya proses per SKU di
+             dengan `_rak_dominan()`; kalau beberapa rak sama sering, yang terkecil menurut urutan alami
+             dipilih; SKU **tanpa rak (mis. bundle) selalu di akhir**, lihat `kunci_urut_spesial()`;
+             urutan ini = urutan pembuatan picklist, dipakai supaya proses per SKU di
              `proses_label.py` mengikuti urutan fisik rak gudang, bukan urutan jumlah resi.)
 
 9. Total SKU Spesial  = banyaknya baris tabel
@@ -304,6 +306,6 @@ Hasil: **X = 3 resi → spesial**, Z = 2 resi → tidak spesial. Total SKU spesi
 | Kurir yang dihitung | `("J&T", "SPX")` | `KURIR_DIIZINKAN` |
 | Mode hitung kurir | per kurir | `kurir_hitung` (`main.py` selalu memberikannya dari `--kurir`) |
 | Kolom wajib | `No pesanan, SKU, qty, Kurir` | `KOLOM_WAJIB` |
-| Urutan tabel/PDF | No Rak naik, lalu SKU naik | `hitung_sku_spesial()` (`sort_values`) |
+| Urutan tabel/PDF/pembuatan picklist | No Rak naik alami (A1-1-1, A1-1-2, A1-2-1, A1-10-1, A2-..., B1-...), tanpa rak di akhir, lalu SKU naik | `hitung_sku_spesial()` + `sku_spesial.kunci_urut_spesial()` |
 | Warna latar per blok (kosmetik) | blok A/B/C/D → biru/hijau/oranye/ungu | `WARNA_BLOK` |
 | Batas baris pencarian header | 30 baris pertama | `_cari_baris_header()` |

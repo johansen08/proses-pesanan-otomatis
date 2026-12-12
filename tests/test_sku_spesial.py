@@ -168,6 +168,21 @@ def uji_kunci_nama_kelompok_urut_nama_file():
     print("  kunci_nama_kelompok: urut nama file per label kelompok (angka alami), tanpa BLOK- = kunci_rak")
 
 
+def uji_urutan_spesial_rak_terkecil_dulu_tanpa_rak_terakhir():
+    # SKU 1..8: 3 resi tiap SKU (ambang spesial). Rak sengaja diacak; "A1-10" harus SETELAH "A1-2".
+    raks = {"S1": "A1-10-1 /1", "S2": "A1-2-1 /1", "S3": "B1-1-1 /1", "S4": "A1-1-1 /2", "S5": "A1-1-1 /1",
+            "S6": None, "S7": "A2-1-1 /1", "S8": "-"}
+    baris = [(f"{s}-{i}", s, 1, "SPX Hemat", rak) for s, rak in raks.items() for i in range(3)]
+    tabel = ss.hitung_sku_spesial(_df(baris))[0]
+    assert list(tabel["SKU"]) == ["S5", "S4", "S2", "S1", "S7", "S3", "S6", "S8"], list(tabel["SKU"])
+    # SKU yang punya beberapa rak sama sering: rak terkecil (alami) dipilih, bukan urutan huruf
+    df = _df([("a", "X", 1, "SPX Hemat", "A1-10-1 /1"), ("b", "X", 1, "SPX Hemat", "A1-2-1 /1"),
+              ("c", "X", 1, "SPX Hemat", "A1-2-1 /1"), ("d", "X", 1, "SPX Hemat", "A1-10-1 /1")])
+    assert ss._rak_dominan(df["Rak"]) == "A1-2-1 /1"
+    assert ss.kunci_urut_spesial(None) > ss.kunci_urut_spesial("D9-9-9 /9") and ss.kunci_urut_spesial("-") == (1, [])
+    print("  urutan spesial: rak terkecil dulu (A1-1-1, A1-1-2, A1-2, A1-10, A2, B1), tanpa rak terakhir; seri rak -> terkecil")
+
+
 def uji_sakelar_tingkat_pecah_satuan():
     assert ss.TINGKAT_PECAH_SATUAN == "lorong" and ss.tingkat_pecah_satuan() == "lorong", \
         "default produksi sejak tahap 6 (12-12-2026) = lorong"
