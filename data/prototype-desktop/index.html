@@ -551,7 +551,7 @@ async function tickUlang(){
     $('#uBar').style.width=Math.round(j.maju/Math.max(1,j.total)*100)+'%';
     $('#uLog').textContent=j.lines.slice(-80).join('\n');$('#uLog').scrollTop=1e6;$('#uTutup').disabled=run;
     bangun('harian');
-    if(!run){clearInterval(pollT);muatPeringatan().catch(()=>{})}
+    if(!run){clearInterval(pollT);segarkanLangkah().catch(()=>{});muatPeringatan().catch(()=>{})}
   }catch(e){}
 }
 
@@ -645,6 +645,13 @@ $('#rStop').onclick=()=>{
     clearTimeout(timer);const i=runStat.indexOf('run');if(i>=0)runStat[i]='err';drawSteps();logBaris('Dihentikan oleh operator.','w');selesaiRunner()};
 };
 /* mode sungguhan */
+const STAT_LANGKAH={antri:'',jalan:'run',selesai:'done',gagal:'err'};
+/* sesudah Download ulang manual: tanda x di daftar langkah mengikuti status terbaru dari server */
+async function segarkanLangkah(){
+  if(running)return;const j=await api('/api/harian/job?dari=999999');
+  if(!j.langkah.length||runList.join('|')!==j.langkah.map(x=>x.nama).join('|'))return;
+  runStat=j.langkah.map(x=>STAT_LANGKAH[x.status]);drawSteps();
+}
 async function jalankanAPI(k,list,nama){
   try{await postJ('/api/harian/jalankan',{langkah:list,judul:nama.toUpperCase()})}catch(e){return toast('Gagal mulai: '+e.message)}
   apiJob=true;running=true;gambarOp();siapRunner(k,list,nama);mulaiPoll();
@@ -654,8 +661,7 @@ function mulaiPoll(){off=0;gagalPoll=0;clearInterval(poll);poll=berkala(tickAPI,
 async function tickAPI(){
   try{const j=await api('/api/harian/job?dari='+off);gagalPoll=0;
     logBanyak(j.lines.map(t=>[t,kelasApi(t)]));off=j.total;
-    const map={antri:'',jalan:'run',selesai:'done',gagal:'err'};
-    runList=j.langkah.map(x=>x.nama);runStat=j.langkah.map(x=>map[x.status]);drawSteps();
+    runList=j.langkah.map(x=>x.nama);runStat=j.langkah.map(x=>STAT_LANGKAH[x.status]);drawSteps();
     const sel=j.langkah.filter(x=>x.status==='selesai'||x.status==='gagal').length;setPct(Math.round(sel/Math.max(1,j.langkah.length)*100));
     if(j.status!=='jalan'){clearInterval(poll);selesaiRunner();if(j.status==='selesai')setPct(100);
       toast(j.status==='selesai'?'Proses selesai ✓':j.status==='dihentikan'?'Proses dihentikan':'Selesai — ada langkah gagal, cek aktivitas');

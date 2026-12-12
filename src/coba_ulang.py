@@ -70,6 +70,13 @@ def terhenti_sejak(awal: float) -> list[dict]:
                   key=lambda d: d.get("epoch", 0))
 
 
+def langkah_pulih(awal: float, akhir: float) -> bool:
+    """True kalau langkah gagal yang berjalan antara `awal` dan `akhir` kini sudah beres: semua
+    picklist gagalnya berhasil dilanjutkan (dipakai untuk memperbarui status langkah)."""
+    peringatan_gagal.atur_folder(FOLDER_LOG)
+    return peringatan_gagal.semua_pulih(awal, akhir)
+
+
 def jalankan(awal: float, uji: bool, jalankan_proses, cetak=print,
              iresis: bool = True) -> tuple[int, int]:
     """Coba ulang sekali picklist gagal sejak `awal`. `jalankan_proses(argumen) -> kode`.

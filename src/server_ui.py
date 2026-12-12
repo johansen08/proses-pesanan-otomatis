@@ -526,6 +526,7 @@ def _kerjakan_lanjut(job: dict, pilih: list[dict]) -> None:
             job["lines"].append(f"GAGAL: {d['picklist']} masih terhenti")
         job["maju"] = i
     job["iresis_gagal"] = not coba_ulang.upload_ulang_iresis(jalankan_proses, tambah)
+    jh.perbarui_status_pulih()      # tanda gagal di halaman Proses berjalan ikut hilang
     _wajib_cek_sesudah(job, "Download ulang", env)
     job["status"] = "gagal" if job["gagal"] or job["iresis_gagal"] else "selesai"
 

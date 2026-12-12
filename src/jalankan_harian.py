@@ -135,7 +135,8 @@ def _kerjakan(job: dict, sesi: str) -> None:
         except OSError as e:
             lg["kode"] = -1
             _tambah(job, f"GAGAL menjalankan langkah: {e}")
-        waktu.append(f"{lg['nama'].upper()}:{mulai_t}:{time.time()}")
+        lg["mulai"], lg["akhir"] = mulai_t, time.time()
+        waktu.append(f"{lg['nama'].upper()}:{mulai_t}:{lg['akhir']}")
         metrik.catat("langkah", lg["nama"].upper(), time.time() - mulai_t, ok=lg["kode"] == 0, mulai=mulai_t,
                      kode=lg["kode"], judul=job["judul"], uji=False, urutan=i, dari=total)
         lg["status"] = "selesai" if lg["kode"] == 0 else "gagal"
@@ -154,6 +155,7 @@ def _kerjakan(job: dict, sesi: str) -> None:
         except Exception as e:   # noqa: BLE001 - rekap & WAJIB CEK tetap harus jalan
             _tambah(job, f"{coba_ulang.NAMA_LANGKAH} gagal: {e}")
         _proses = None
+        _tandai_pulih(job)
     if job["berhenti"]:
         _tambah(job, "")
         _tambah(job, "DIHENTIKAN oleh pengguna.")
@@ -178,6 +180,27 @@ def _kerjakan(job: dict, sesi: str) -> None:
         job["status"] = "gagal"
     else:
         job["status"] = "selesai"
+
+
+def _tandai_pulih(job: dict) -> None:
+    """Langkah gagal yang semua picklist gagalnya sudah berhasil di-download ulang -> selesai."""
+    for lg in job["langkah"]:
+        try:
+            if lg["status"] == "gagal" and "akhir" in lg and coba_ulang.langkah_pulih(lg["mulai"], lg["akhir"]):
+                lg["status"] = "selesai"
+        except OSError as e:      # jurnal tak terbaca: biarkan tetap merah
+            _tambah(job, f"Status langkah {lg['nama']} tidak bisa diperbarui: {e}")
+
+
+def perbarui_status_pulih() -> None:
+    """Sesudah tombol "Download ulang" UI: segarkan tanda gagal pada job terakhir yang sudah selesai."""
+    with _kunci:
+        j = _job
+        if not j or j["status"] != "gagal":
+            return
+        _tandai_pulih(j)
+        if not any(lg["status"] == "gagal" for lg in j["langkah"]):
+            j["status"] = "selesai"
 
 
 def hentikan() -> bool:

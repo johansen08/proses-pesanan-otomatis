@@ -223,6 +223,50 @@ def uji_job_ui_hentikan_saat_coba_ulang_tidak_meluncurkan_proses_lagi():
     print("  UI Hentikan saat coba ulang: sisa retry & upload ulang tidak diluncurkan")
 
 
+def uji_status_langkah_gagal_diperbarui_setelah_download_ulang_berhasil():
+    _siapkan()
+    job = {"judul": "TIPE 3", "mulai": 0, "berhenti": False, "status": "jalan", "lines": [],
+           "flag": {}, "langkah": [{"nama": n, "status": "antri", "kode": None}
+                                   for n in ("Recheck stok", "Urgent Lazada")]}
+    langkah_ke = iter([1, 2])
+
+    def luncur(argumen, env):
+        kode = 0
+        if "--lanjut" in argumen:                       # retry berhasil
+            peringatan_gagal.tandai_selesai("PICK-1")
+        elif "--upload-iresis" not in argumen and Path(argumen[1]).name == "main.py":
+            if next(langkah_ke) == 1:                   # hanya gagal unduh PDF
+                peringatan_gagal.catat_terhenti("PICK-1", "A", SESI, "timeout")
+                peringatan_gagal.catat("PICK-1: TERHENTI: timeout")
+            else:                                       # gagal sebab lain: tetap merah
+                peringatan_gagal.catat("SKU-X: GAGAL buat picklist")
+            kode = 1
+        return subprocess.Popen([sys.executable, "-c", f"raise SystemExit({kode})"],
+                                stdout=subprocess.PIPE, text=True)
+
+    with mock.patch.object(jh, "_luncurkan", luncur), mock.patch.object(jh.metrik, "catat"):
+        jh._kerjakan(job, "x/1")
+    assert [x["status"] for x in job["langkah"]] == ["selesai", "gagal"], job["langkah"]
+    assert job["status"] == "gagal"
+
+    # tombol Download ulang UI: job terakhir ikut jadi selesai setelah semua picklist beres
+    peringatan_gagal.catat_terhenti("PICK-2", "B", SESI, "x")
+    peringatan_gagal.catat("PICK-2: TERHENTI: x")
+    job["langkah"] = [{"nama": "A", "status": "gagal", "kode": 1, "mulai": 0, "akhir": 9e12},
+                      {"nama": "B", "status": "gagal", "kode": 1, "mulai": 9e12, "akhir": 9e12}]
+    with mock.patch.object(jh, "_job", job):
+        peringatan_gagal.tandai_selesai("PICK-2")
+        jh.perbarui_status_pulih()                      # "SKU-X" masih ada di rentang A
+        assert job["langkah"][0]["status"] == "gagal" and job["status"] == "gagal"
+        _siapkan()
+        peringatan_gagal.catat("PICK-2: TERHENTI: x")
+        peringatan_gagal.tandai_selesai("PICK-2")
+        job["langkah"] = job["langkah"][:1]
+        jh.perbarui_status_pulih()
+        assert job["langkah"][0]["status"] == "selesai" and job["status"] == "selesai"
+    print("  status langkah & job ikut diperbarui; gagal sebab lain tetap merah")
+
+
 if __name__ == "__main__":
     for nama, f in list(globals().items()):
         if nama.startswith("uji_"):

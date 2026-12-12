@@ -46,20 +46,34 @@ def baca_belum_pulih(epoch: float) -> list[str]:
     """Seperti baca_sejak(), tapi peringatan picklist ("PICK-xxx: ...") yang kemudian sudah
     berhasil dilanjutkan (ada catatan 'selesai' lebih baru, mis. dari coba_ulang.py) dibuang -
     supaya rekap akhir tidak memperingatkan yang sudah beres."""
+    selesai = _waktu_selesai()
+    return [f"[{d.get('waktu', '')}] {d.get('pesan', '')}"
+            for d in jurnal_peringatan.baca_baris(_file_peringatan)
+            if d.get("epoch", 0) >= epoch and not _sudah_pulih(d, selesai)]
+
+
+def semua_pulih(awal: float, akhir: float) -> bool:
+    """True kalau ada peringatan tercatat di rentang [awal, akhir] (satu langkah menu) dan SEMUANYA
+    picklist yang kemudian berhasil dilanjutkan. False kalau tidak ada peringatan sama sekali
+    (langkah gagal karena sebab lain) atau masih ada yang belum beres."""
+    selesai = _waktu_selesai()
+    di_rentang = [d for d in jurnal_peringatan.baca_baris(_file_peringatan)
+                  if awal <= d.get("epoch", 0) <= akhir]
+    return bool(di_rentang) and all(_sudah_pulih(d, selesai) for d in di_rentang)
+
+
+def _waktu_selesai() -> dict[str, float]:
+    """No picklist -> waktu catatan 'selesai' terakhirnya."""
     selesai: dict[str, float] = {}
     for d in jurnal_peringatan.baca_baris(_file_terhenti()):
         if d.get("op") == "selesai" and d.get("picklist"):
             selesai[d["picklist"]] = max(selesai.get(d["picklist"], 0), d.get("epoch", 0))
-    hasil = []
-    for d in jurnal_peringatan.baca_baris(_file_peringatan):
-        if d.get("epoch", 0) < epoch:
-            continue
-        pesan = d.get("pesan", "")
-        no = pesan.split(":", 1)[0]
-        if no.startswith("PICK-") and selesai.get(no, 0) > d.get("epoch", 0):
-            continue
-        hasil.append(f"[{d.get('waktu', '')}] {pesan}")
-    return hasil
+    return selesai
+
+
+def _sudah_pulih(d: dict, selesai: dict[str, float]) -> bool:
+    no = d.get("pesan", "").split(":", 1)[0]
+    return no.startswith("PICK-") and selesai.get(no, 0) > d.get("epoch", 0)
 
 
 def _file_terhenti() -> Path | None:

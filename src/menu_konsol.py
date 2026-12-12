@@ -57,12 +57,13 @@ def jalankan_tipe(judul: str, uji: bool, sesi: str, jalankan=_jalankan_proses,
     env = {**os.environ, "LABEL_SESI_DIR": sesi, "WAKTU_MENU_MULAI": str(awal),
            wajib_cek.ENV_PEMANGGIL: "1",      # pop up cukup sekali di akhir TIPE, bukan per langkah
            snapshot_siap_proses.ENV: snapshot_siap_proses.jalur_baru(awal)}
-    waktu, gagal = [], []
+    waktu, gagal = [], []      # gagal: (nama, mulai, akhir) tiap langkah yang error
     try:
         _jalankan_langkah(judul, uji, langkah, env, awal, waktu, jalankan, sekarang, cetak, gagal)
         cetak(f"{judul} selesai.")
         # laporan sesi (laporan_sesi.py) ditulis rekap_waktu.py: ia perlu tahu langkah yang error & mode uji
-        env_rekap = {**env, laporan_sesi.ENV_GAGAL: "|".join(gagal),
+        masih_gagal = [n for n, m, a in gagal if not coba_ulang.langkah_pulih(m, a)]
+        env_rekap = {**env, laporan_sesi.ENV_GAGAL: "|".join(masih_gagal),
                      laporan_sesi.ENV_UJI: "1" if uji else ""}
         jalankan([sys.executable, str(SRC / "rekap_waktu.py"), judul, *waktu], env_rekap)
     except KeyboardInterrupt:
@@ -82,7 +83,7 @@ def _jalankan_langkah(judul, uji, langkah, env, awal, waktu, jalankan, sekarang,
         metrik.catat("langkah", tampil(nama), sekarang() - mulai, ok=kode in (0, None), mulai=mulai,
                      kode=kode, judul=judul, uji=uji, urutan=i, dari=len(langkah))
         if gagal is not None and kode not in (0, None):      # None: tiruan di tes
-            gagal.append(tampil(nama))
+            gagal.append((tampil(nama), mulai, sekarang()))
         waktu.append(f"{tampil(nama).upper()}:{mulai}:{sekarang()}")
         cetak("")
     # percobaan ulang otomatis picklist gagal/gagal unduh PDF selama TIPE ini (sekali lagi)
