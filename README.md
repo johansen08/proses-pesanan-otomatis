@@ -70,8 +70,8 @@ saja) membuat dua PDF daftar SKU spesial: J&T dan SPX.
 
 **Mode event (`--event`, hari 10.10 / 11.11 / 12.12 dst)**: J&T, **SPX Hemat**, dan **SPX
 Standard** dipisah seharian lewat `bat\proses-event.bat`. Di mode ini penentuan SKU spesial
-dihitung per kurir event (SPX Hemat sendiri); SPX Standard hanya dipecah per
-blok rak. Lihat bagian 7 di bawah dan [docs/jadwal-proses.md](docs/jadwal-proses.md).
+dihitung per kurir event (SPX Hemat sendiri); SPX Standard punya langkah spesial sendiri
+(SKU >= 3 pesanan, folder `SPX-STANDARD-SPESIAL`, dicetak terpisah), sisanya dipecah per blok rak. Lihat bagian 7 di bawah dan [docs/jadwal-proses.md](docs/jadwal-proses.md).
 
 Aturan SKU spesial dan data uji: lihat [docs/panduan-sku-spesial.md](docs/panduan-sku-spesial.md)
 (kode yang dipakai adalah file `.py` di folder `src/`; versi awal/kerangka ada di
@@ -472,7 +472,7 @@ jadwal & urutan langkah lengkap: [docs/jadwal-proses.md](docs/jadwal-proses.md) 
 |---|---|
 | J&T | spesial, 1 qty, kombinasi (`--event --kurir jnt`) |
 | SPX Hemat | spesial, 1 qty, kombinasi (`--event --kurir spx-hemat`) |
-| SPX Standard | hanya per blok A/B/C/D/LAINNYA (`--spx-standard`) |
+| SPX Standard | spesial per SKU (`--spx-standard --spesial-saja`, folder `SPX-STANDARD-SPESIAL`), lalu sisanya per blok A/B/C/D/LAINNYA (`--spx-standard`) |
 
 ```bash
 bat\jalankan.bat --label --event --kurir jnt --tanpa-reguler --jalankan        # spesial J&T

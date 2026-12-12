@@ -421,7 +421,17 @@ pengawasan.
   pun maupun MALAM; `--label`/`--reguler` tanpa `--kurir` ditolak. Penentuan SKU "spesial" (dari
   Excel, `hitung_sku_spesial` di `sku_spesial.py`) dihitung **per kurir** (minimal 3 resi di kurir
   itu). Mode event (`--event`) membagi lebih halus lagi: J&T tanpa NDD, J&T NDD, SPX Hemat
-  terpisah, SPX Standard tidak ikut hitungan spesial.
+  terpisah, SPX Standard dihitung sendiri lewat langkah spesial `--spx-standard --spesial-saja`
+  (SKU >= 3 pesanan; folder `SPX-STANDARD-SPESIAL`, dicetak terpisah dari SPX Standard per blok).
+
+- **Picklist satuan (1 Qty Reguler & satuan J&T Siang) dipecah per lorong rak** (sejak 2026-12-12):
+  `BLOK-A1-1` .. `BLOK-A1-12`, `BLOK-A2-1`, ... (juga B/C/D), bukan lagi per blok/sub-blok.
+  Jumlah picklist satuan per proses jadi sekitar 3x lebih banyak tetapi isinya lebih kecil
+  (sebagian besar lorong <= 5 pesanan). Label lama `BLOK-A1`/`BLOK-A` tetap dikenali; hasil pilah
+  satuan juga menghasilkan `A1-1`, `A1-2`, dst. Rencana & hasil ukur:
+  [rencana-pecah-satuan-per-lorong.md](rencana-pecah-satuan-per-lorong.md).
+- **Urutan pembuatan picklist spesial**: SKU dengan nomor rak terkecil lebih dulu (A1-1-1, A1-1-2, ...,
+  angka alami), SKU tanpa rak di akhir. Cara memilih SKU spesial tidak berubah (tetap per SKU).
 
 ---
 

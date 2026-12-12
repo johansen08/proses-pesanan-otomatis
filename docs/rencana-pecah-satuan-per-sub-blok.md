@@ -1,6 +1,6 @@
 # Rencana: Picklist satuan dipecah per sub-blok rak (A1, A2, B1, ...)
 
-Status: **sudah dikerjakan** (2026-12-09, opsi A). Aturan yang berlaku ada di
+Status: **sudah dikerjakan** (2026-12-09, opsi A). **Digantikan 2026-12-12** oleh pecah per lorong ([rencana-pecah-satuan-per-lorong.md](rencana-pecah-satuan-per-lorong.md)); tingkat sub-blok tetap tersedia lewat sakelar `TINGKAT_PECAH_SATUAN`. Aturan yang berlaku ada di
 [desain-pecah-per-blok-rak.md](desain-pecah-per-blok-rak.md); dokumen ini catatan keputusan.
 
 ## 1. Kesimpulan cek Jubelio: BISA

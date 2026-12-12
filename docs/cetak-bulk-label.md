@@ -59,6 +59,10 @@ Untuk jenis `satuan`/`kombinasi`, nama file labelnya variatif (mis. `1QTY-REGULE
 `KOMBINASI-REGULER-BLOK-B`) dan TIDAK punya tag unik seperti `_SPESIAL_` — karena
 subfolder-nya sendiri sudah eksklusif per jenis (dibuat `proses_label.py` khusus alur itu),
 **semua PDF** di subfolder itu ikut dicetak, tanpa filter nama tambahan.
+Label satuan sejak 2026-12-12 dipecah per lorong (`1QTY-REGULER-BLOK-A1-12`); urutan cetak/hasil pilah:
+induk dulu (`BLOK-A`, `BLOK-A1`), lalu lorong menurut angka (`A1-2` sebelum `A1-10`), lalu blok berikutnya.
+Jenis khusus yang disaring nama: `gtl-sicepat`, `lazada`, `spx-standard-spesial` (dan `spx-standard`/`spx-pagi-spesial`
+justru membuang file SPX Standard spesial).
 
 Jenis `gtl-sicepat` (dulu `urgent`) memakai subfolder `URGENT` yang dipakai bersama label
 **Lazada** & JNE-LEX, jadi ada saringan nama: hanya `PICK-..._GTL-SICEPAT-...` (BLOK-A/B/C/D/LAINNYA)
