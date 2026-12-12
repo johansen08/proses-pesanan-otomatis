@@ -129,8 +129,8 @@ import transfer_stok
 import util_umum
 import wajib_cek
 from proses_label import durasi
-from sku_spesial import (baca_excel, blok_per_pesanan, buat_pdf, hitung_sku_spesial, resi_kandidat,
-                         sku_tanpa_rak)
+from sku_spesial import (TINGKAT_LORONG, baca_excel, blok_per_pesanan, buat_pdf, hitung_sku_spesial,
+                         resi_kandidat, sku_tanpa_rak, tingkat_pecah_satuan)
 
 ROOT = Path(__file__).resolve().parent.parent   # root project, bukan folder src/ ini
 FOLDER_DATA = ROOT / "data"       # laporan hasil unduh & riwayat picklist (tidak dikomit); template/ & prototype-desktop/ di dalamnya dikomit
@@ -802,15 +802,16 @@ def _lengkapi_fallback_bundle(k, df) -> dict:
     (proses_label.rak_bundle_live()) untuk baris Excel yang Rak-nya kosong."""
     import proses_label
 
+    lorong = tingkat_pecah_satuan() == TINGKAT_LORONG       # label Excel sampai lorong hanya bila satuan per lorong
     skus = sku_tanpa_rak(df)
     if not skus:
-        return blok_per_pesanan(df)
+        return blok_per_pesanan(df, lorong=lorong)
     proses_label.FILE_CACHE_RAK_BUNDLE = ROOT / "data" / "cache-rak-bundle.json"
     mulai = time.monotonic()
     rak_bundle = proses_label.rak_bundle_live(k, skus)
     logging.getLogger("sku-spesial").info("Fallback rak SKU bundle: %d SKU dalam %s",
                                    len(skus), durasi(time.monotonic() - mulai))
-    return blok_per_pesanan(df, rak_bundle)
+    return blok_per_pesanan(df, rak_bundle, lorong=lorong)
 
 
 def proses_label_sku(log: logging.Logger, token: str, df, tabel, ringkasan: dict, args,

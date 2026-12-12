@@ -190,9 +190,122 @@ def sub_blok_rak(rak) -> str | None:
     return f"{m.group(1).upper()}{int(m.group(2))}"
 
 
+# --- Tingkat ketiga (rencana: docs/rencana-pecah-satuan-per-lorong.md, tahap 1) -------------------------
+# Nomor rak "A1-12-4 /1": huruf = blok (A), angka pertama = sub-blok (A1), angka kedua = lorong (A1-12).
+# Rantai kelompok: A -> A1 -> A1-12. Fungsi di bawah baru fondasi; belum dipakai alur pembuatan picklist
+# selama TINGKAT_PECAH_SATUAN = "sub-blok" (perilaku produksi tidak berubah).
+TINGKAT_BLOK, TINGKAT_SUB_BLOK, TINGKAT_LORONG = "blok", "sub-blok", "lorong"
+TINGKAT_PECAH_SATUAN = TINGKAT_SUB_BLOK      # "blok" | "sub-blok" | "lorong": seberapa rinci picklist SATUAN
+POLA_LORONG = re.compile(r"^\s*([A-Z])(\d+)-(\d+)", re.IGNORECASE)
+POLA_KELOMPOK = re.compile(r"^([A-Z]+)(?:(\d+)(?:-(\d+))?)?$")      # "A", "AB", "A1", "A1-12"
+
+
+def tingkat_pecah_satuan() -> str:
+    """Tingkat efektif picklist satuan. PECAH_SATUAN_PER_SUB_BLOK False (sakelar lama) = paksa "blok"."""
+    return TINGKAT_PECAH_SATUAN if PECAH_SATUAN_PER_SUB_BLOK else TINGKAT_BLOK
+
+
+def lorong_rak(rak) -> str | None:
+    """Lorong (blok + angka pertama + "-" + angka kedua, "A1-12-4 /1" -> "A1-12") dari satu nomor rak; None
+    kalau kosong, bukan format blok, atau tidak punya angka kedua."""
+    if rak is None or pd.isna(rak):
+        return None
+    m = POLA_LORONG.match(str(rak))
+    if not m or m.group(1).upper() not in BLOK_RAK:
+        return None
+    return f"{m.group(1).upper()}{int(m.group(2))}-{int(m.group(3))}"
+
+
 def blok_induk(label: str) -> str:
-    """"A1" -> "A"; label tanpa angka ("A", "AB", LABEL_RAK_LAINNYA) apa adanya."""
-    return label.rstrip("0123456789")
+    """"A1" / "A1-12" -> "A"; label tanpa angka ("A", "AB", LABEL_RAK_LAINNYA) apa adanya."""
+    m = re.match(r"[A-Za-z]+", label)
+    return m.group(0) if m else label
+
+
+def induk_kelompok(label: str) -> str | None:
+    """Satu tingkat di atas: "A1-12" -> "A1", "A1" -> "A", "A" -> None (juga gabungan "AB" dan
+    LABEL_RAK_LAINNYA, yang tidak punya induk)."""
+    m = POLA_KELOMPOK.match(label)
+    if not m or m.group(2) is None:
+        return None
+    return f"{m.group(1)}{m.group(2)}" if m.group(3) is not None else m.group(1)
+
+
+def tingkat_kelompok(label: str) -> str:
+    """"A1-12" -> "lorong", "A1" -> "sub-blok", "A" -> "blok", "AB" -> "gabungan", lainnya -> "lainnya"."""
+    m = POLA_KELOMPOK.match(label)
+    if not m or label == LABEL_RAK_LAINNYA:
+        return "lainnya"
+    if m.group(3) is not None:
+        return TINGKAT_LORONG
+    if m.group(2) is not None:
+        return TINGKAT_SUB_BLOK
+    return TINGKAT_BLOK if len(m.group(1)) == 1 else "gabungan"
+
+
+def kedalaman_kelompok(label: str) -> int:
+    """Kedalaman label dalam rantai kelompok: "A" 1, "A1" 2, "A1-12" 3; gabungan "AB"/LAINNYA 0 (bukan rantai)."""
+    return {TINGKAT_BLOK: 1, TINGKAT_SUB_BLOK: 2, TINGKAT_LORONG: 3}.get(tingkat_kelompok(label), 0)
+
+
+def kedalaman_tingkat(tingkat: str) -> int:
+    return {TINGKAT_BLOK: 1, TINGKAT_SUB_BLOK: 2, TINGKAT_LORONG: 3}[tingkat]
+
+
+def potong_tingkat(label: str, tingkat: str) -> str:
+    """Naikkan `label` ke induknya sampai tidak lebih rinci dari `tingkat` ("A1-3" pada tingkat sub-blok
+    -> "A1"); label lain (gabungan blok, LAINNYA) apa adanya."""
+    while kedalaman_kelompok(label) > kedalaman_tingkat(tingkat):
+        label = induk_kelompok(label)
+    return label
+
+
+def turunan_atau_sama(label: str, induk: str) -> bool:
+    """True kalau `label` sama dengan `induk` atau salah satu turunannya ("A1-3" turunan "A1" dan "A")."""
+    while label is not None:
+        if label == induk:
+            return True
+        label = induk_kelompok(label)
+    return False
+
+
+def label_kelompok(lorong: set[str]) -> str:
+    """Label PALING RINCI yang mencakup semua `lorong` (boleh campur lorong "A1-12", sub-blok "A1", blok
+    "A"): satu lorong "A1-12"; beberapa lorong satu sub-blok "A1"; beberapa sub-blok satu blok "A";
+    lintas blok "AB"."""
+    daftar = set(lorong)
+    if len(daftar) == 1:
+        return next(iter(daftar))
+    sub = {s.split("-")[0] for s in daftar}
+    if len(sub) == 1:
+        return next(iter(sub))
+    return label_sub_blok(daftar)
+
+
+POLA_KELOMPOK_DI_NAMA = re.compile(r"BLOK-([A-Z]+\d*(?:-\d+)?)", re.IGNORECASE)
+
+
+def kunci_nama_kelompok(nama: str) -> tuple:
+    """Kunci urut NAMA file/folder/kelompok yang memuat "BLOK-<label>" (mis. "1QTY-REGULER-BLOK-A1-12",
+    "SPESIAL-SATUAN_JNT_BLOK-A1_SKU_3resi.pdf"): bagian sebelum label (kunci_rak), label, lalu bagian
+    sesudahnya. Urutan label = urutan kunci_rak() yang sudah berlaku di hasil pilah: INDUK DULU, angka
+    alami (BLOK-A < BLOK-A1 < BLOK-A1-2 < BLOK-A1-10 < BLOK-A2); berbeda dari kunci_urut_kelompok()
+    (urutan pembuatan picklist: anak dulu). Nama tanpa "BLOK-" memakai kunci_rak() apa adanya."""
+    m = POLA_KELOMPOK_DI_NAMA.search(nama)
+    if not m:
+        return (kunci_rak(nama), ("", 0, 0), [])
+    huruf, sub, lorong = POLA_KELOMPOK.match(m.group(1).upper()).groups()
+    return (kunci_rak(nama[:m.start()]), (huruf, int(sub or 0), int(lorong or 0)), kunci_rak(nama[m.end():]))
+
+
+def kunci_urut_kelompok(label: str) -> tuple:
+    """Kunci urut angka-alami: A1-1 < A1-2 < A1-10 < A1 (sisa sub-blok) < A2-1 < ... < A (sisa blok) < B1-1 ...
+    ("AB" menyusul blok A, LABEL_RAK_LAINNYA di akhir)."""
+    m = POLA_KELOMPOK.match(label)
+    if not m or label == LABEL_RAK_LAINNYA:
+        return ("￿", 0, 0)
+    inf = float("inf")
+    return (m.group(1), int(m.group(2)) if m.group(2) else inf, int(m.group(3)) if m.group(3) else inf)
 
 
 def blok_rak(rak) -> str | None:
@@ -226,7 +339,8 @@ def sku_tanpa_rak(df: pd.DataFrame) -> list[str]:
     return sorted(set(df.loc[df["Rak"].map(_rak_kosong).astype(bool), "SKU"].dropna().astype(str)))
 
 
-def blok_per_pesanan(df: pd.DataFrame, rak_bundle: dict[str, list] | None = None) -> dict[str, str]:
+def blok_per_pesanan(df: pd.DataFrame, rak_bundle: dict[str, list] | None = None,
+                     lorong: bool = False) -> dict[str, str]:
     """"No pesanan" -> sub-blok "A1" (lihat sub_blok_rak()), blok "A" (barangnya di beberapa sub-blok satu
     blok), gabungan blok (GABUNGAN_BLOK) atau LABEL_RAK_LAINNYA, dari SEMUA barang pesanan itu.
     Dipakai proses_label.pisah_per_blok(): blok = cadangan kalau API live tidak mencocokkan pesanan (SKU
@@ -236,7 +350,9 @@ def blok_per_pesanan(df: pd.DataFrame, rak_bundle: dict[str, list] | None = None
     Rak tiap baris: kolom Rak; kalau kosong, rak komponen bundle dari `rak_bundle` (SKU -> rack_no, lihat
     proses_label.rak_bundle_live()); kalau tetap tidak ada, rak dominan SKU dasarnya (buang
     AWALAN_BUNDLE_SKU_DASAR). Baris berawalan AWALAN_KOMPONEN_DIABAIKAN (TL) diabaikan kalau ada baris lain.
-    Pesanan yang bloknya baru diketahui sebagian (ada barang tanpa rak) TIDAK dimasukkan - jangan ditebak."""
+    Pesanan yang bloknya baru diketahui sebagian (ada barang tanpa rak) TIDAK dimasukkan - jangan ditebak.
+    `lorong` (satuan pada tingkat TINGKAT_LORONG): label sampai lorong ("A1-12"); beberapa lorong satu
+    sub-blok -> "A1", beberapa sub-blok -> "A", lintas blok -> gabungan (lihat label_kelompok())."""
     rak_bundle = rak_bundle or {}
     rak_dominan_sku = _rak_dominan_per_sku(df)
     hasil = {}
@@ -259,14 +375,14 @@ def blok_per_pesanan(df: pd.DataFrame, rak_bundle: dict[str, list] | None = None
                     belum_tahu = True
                     continue
                 for segmen in str(r).split(" - "):      # satu sel bisa gabungan multi-rak
-                    if b := sub_blok_rak(segmen):
+                    if b := ((lorong_rak(segmen) or sub_blok_rak(segmen)) if lorong else sub_blok_rak(segmen)):
                         blok.add(b)
                     else:
                         di_luar = True
         if di_luar or (len({blok_induk(b) for b in blok}) > 1 and belum_tahu):
             hasil[str(no)] = LABEL_RAK_LAINNYA
         elif blok and not belum_tahu:
-            hasil[str(no)] = label_sub_blok(blok)
+            hasil[str(no)] = label_kelompok(blok) if lorong else label_sub_blok(blok)
     return hasil
 
 

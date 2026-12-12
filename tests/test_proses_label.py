@@ -1152,6 +1152,57 @@ def uji_kelompok_per_blok_sakelar_sub_blok_mati():
     print("  sakelar PECAH_SATUAN_PER_SUB_BLOK False -> kembali per blok")
 
 
+def uji_kelompokkan_kombinasi_per_lorong():
+    kombinasi = ["A1-3-1 /1", "A1-12-4 /1&2", "A1-3-1 /1 - A1-5-2 /1", "A1-1-1 /1 - A2-1-1 /1",
+                 "A2-1-1 /3 - B1-4-2 /1", "B3-8-2 /1", "2A-B1-1"]
+    hasil = pl.kelompokkan_kombinasi_per_blok(kombinasi, sub_blok=True, tingkat="lorong")
+    assert hasil == {"A1-3": ["A1-3-1 /1"], "A1-12": ["A1-12-4 /1&2"], "A1": ["A1-3-1 /1 - A1-5-2 /1"],
+                     "A": ["A1-1-1 /1 - A2-1-1 /1"], "B3-8": ["B3-8-2 /1"]}, hasil
+    # tingkat sakelar dibaca dari sku_spesial; tanpa sub_blok tetap per blok
+
+    import sku_spesial as ss
+    lama = ss.TINGKAT_PECAH_SATUAN
+    ss.TINGKAT_PECAH_SATUAN = "lorong"
+    try:
+        assert pl.blok_dari_kombinasi("A1-3-1 /1", sub_blok=True) == "A1-3"
+        assert pl.blok_dari_kombinasi("A1-3-1 /1", sub_blok=False) == "A"
+    finally:
+        ss.TINGKAT_PECAH_SATUAN = lama
+    assert pl.blok_dari_kombinasi("A1-3-1 /1", sub_blok=True) == "A1", "default produksi tetap sub-blok"
+    print("  kelompokkan per lorong: A1-3 / A1-12; lintas lorong -> A1; lintas sub-blok -> A; default tetap sub-blok")
+
+
+def uji_pisah_per_blok_lorong():
+    pesanan = [{"salesorder_id": i, "salesorder_no": f"SO-{i}"} for i in range(1, 10)]
+    live = {"A1-10": {1}, "A1-2": {2, 6}, "A1": {3}, "A": {9}, "B1-1": {7}}
+    excel = {"SO-4": "A1-3",     # hanya Excel (bundle) -> lorong baru
+             "SO-5": "AB",       # lintas blok -> LAINNYA
+             "SO-6": "A1",       # Excel membuktikan tersebar di beberapa lorong A1 -> mengalahkan live A1-2
+             "SO-7": "LAINNYA", "SO-2": "A1-5",   # SO-2: live diutamakan
+             "SO-9": "A1-4"}     # Excel daun, live bilang A (tersebar): live diutamakan seperti tingkat sub-blok
+    hasil = pl.pisah_per_blok(pesanan, live, excel, sub_blok=True, tingkat="lorong")
+    assert [(b, [o["salesorder_id"] for o in v]) for b, v in hasil.items()] == [
+        ("A1-2", [2]), ("A1-3", [4]), ("A1-10", [1]), ("A1", [3, 6]), ("A", [9]),
+        ("LAINNYA", [5, 7, 8])], hasil
+    # label Excel lorong pada tingkat sub-blok dinaikkan ke sub-blok; tingkat blok/non-satuan ke blok
+    sub = pl.pisah_per_blok(pesanan[3:4], {}, {"SO-4": "A1-3"}, sub_blok=True, tingkat="sub-blok")
+    assert [o["salesorder_id"] for o in sub["A1"]] == [4], sub
+    biasa = pl.pisah_per_blok(pesanan[3:4], {}, {"SO-4": "A1-3"})
+    assert [o["salesorder_id"] for o in biasa["A"]] == [4], biasa
+    # rak gagal diambil -> Excel/LAINNYA; label BLOK-A1-3
+    k = pl.Klien("TKN", sesi=JubelioPalsuGagalRak(), tidur=lambda s: None)
+    kel = pl._kelompok_per_blok(k, pesanan[3:5], {"SO-4": "A1-3"}, sub_blok=True, tingkat="lorong")
+    assert list(kel) == ["BLOK-A1-3", "LAINNYA"], kel
+    asli = pl.PECAH_SATUAN_PER_SUB_BLOK
+    pl.PECAH_SATUAN_PER_SUB_BLOK = False        # sakelar lama mematikan semua pemecahan satuan
+    try:
+        mati = pl._kelompok_per_blok(k, pesanan[3:4], {"SO-4": "A1-3"}, sub_blok=True, tingkat="lorong")
+        assert mati["BLOK-A"] == pesanan[3:4] and "BLOK-A1-3" not in mati, mati
+    finally:
+        pl.PECAH_SATUAN_PER_SUB_BLOK = asli
+    print("  pisah_per_blok lorong: A1-2<A1-10<A1; tersebar -> induk; Excel lebih rinci dinaikkan; sakelar lama mematikan")
+
+
 class JubelioPalsuBundleLive:
     """Server tiruan variations/v2/ (cari item, field "rack_no" = rak master statis) &
     v2/inventory/items/{id} (bundles_variants[].compositions[] = komponen asli bundle) -

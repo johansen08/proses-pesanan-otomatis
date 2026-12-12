@@ -19,7 +19,7 @@ from pathlib import Path
 
 import nama_sesi
 import util_umum
-from sku_spesial import kunci_rak
+from sku_spesial import kunci_nama_kelompok
 
 ROOT = Path(__file__).resolve().parent.parent
 FILE_KURASI = ROOT / "logs" / "satuan_dikurasi.json"
@@ -116,6 +116,6 @@ def daftar_hasil(folder_sesi: Path, awalan: str) -> list[Path]:
     urut = lambda d: (KURIR_HASIL.index(k) if (k := kurir_folder(d.name)) else -1, d.name)
     for d in sorted(folder_tanggal.glob(f"{awalan}-*"), key=urut):
         if d.is_dir():
-            # angka di nama dibandingkan sebagai angka: BLOK-A2 sebelum BLOK-A10
-            hasil += sorted((f for f in d.glob("*.pdf") if f.is_file()), key=lambda f: kunci_rak(f.name))
+            # angka di nama dibandingkan sebagai angka: BLOK-A2 sebelum BLOK-A10, BLOK-A1-2 sebelum BLOK-A1-10
+            hasil += sorted((f for f in d.glob("*.pdf") if f.is_file()), key=lambda f: kunci_nama_kelompok(f.name))
     return hasil

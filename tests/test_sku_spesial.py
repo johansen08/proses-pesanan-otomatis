@@ -133,6 +133,55 @@ def uji_sub_blok_rak_dan_label():
     print("  sub_blok_rak: huruf + angka pertama; beberapa sub-blok satu blok -> blok; lintas blok -> gabungan")
 
 
+def uji_lorong_rak_dan_rantai_kelompok():
+    assert [ss.lorong_rak(r) for r in ("A1-12-4 /1&2", "a2-01-1", "C10-3-1", "A1", "2A-B1-1", "E1-1-1", "-", None)] == \
+        ["A1-12", "A2-1", "C10-3", None, None, None, None, None]
+    assert [ss.induk_kelompok(x) for x in ("A1-12", "A1", "A", "AB", "LAINNYA")] == ["A1", "A", None, None, None]
+    assert [ss.tingkat_kelompok(x) for x in ("A1-12", "A1", "A", "AB", "LAINNYA")] == \
+        ["lorong", "sub-blok", "blok", "gabungan", "lainnya"]
+    assert [ss.blok_induk(x) for x in ("A1-12", "A10", "A", "AB", "LAINNYA")] == ["A", "A", "A", "AB", "LAINNYA"]
+    # label paling rinci yang mencakup semua barang
+    assert [ss.label_kelompok(s) for s in ({"A1-3"}, {"A1-3", "A1-5"}, {"A1-3", "A1"}, {"A1-3", "A2-1"},
+                                           {"A1-3", "B2-1"}, {"A1", "A2"})] == ["A1-3", "A1", "A1", "A", "AB", "A"]
+    print("  lorong_rak/induk/tingkat/label_kelompok: A1-12 -> A1 -> A, cadangan bertingkat, blok_induk tahan A1-12")
+
+
+def uji_urutan_alami_kelompok():
+    acak = ["B1-1", "A", "A1", "A1-10", "A2-1", "LAINNYA", "A1-2", "AB", "A1-1", "A10-1", "B1"]
+    assert sorted(acak, key=ss.kunci_urut_kelompok) == \
+        ["A1-1", "A1-2", "A1-10", "A1", "A2-1", "A10-1", "A", "AB", "B1-1", "B1", "LAINNYA"], \
+        sorted(acak, key=ss.kunci_urut_kelompok)
+    print("  kunci_urut_kelompok: A1-2 < A1-10 < A1 < A2-1 < A < AB < B1-1; LAINNYA terakhir")
+
+
+def uji_kunci_nama_kelompok_urut_nama_file():
+    nama = ["SPESIAL-SATUAN_JNT_BLOK-A1-10_X_3resi.pdf", "SPESIAL-SATUAN_JNT_BLOK-A1_X_3resi.pdf",
+            "SPESIAL-SATUAN_JNT_BLOK-A1-2_Z_3resi.pdf", "SPESIAL-SATUAN_JNT_BLOK-A2_X_3resi.pdf",
+            "SPESIAL-SATUAN_JNT_BLOK-A1-2_A_3resi.pdf", "SPESIAL-SATUAN_JNT_LAINNYA_X_3resi.pdf",
+            "SPESIAL-SATUAN_JNT_BLOK-B1-1_X_3resi.pdf"]
+    assert sorted(nama, key=ss.kunci_nama_kelompok) == [
+        "SPESIAL-SATUAN_JNT_BLOK-A1_X_3resi.pdf", "SPESIAL-SATUAN_JNT_BLOK-A1-2_A_3resi.pdf",
+        "SPESIAL-SATUAN_JNT_BLOK-A1-2_Z_3resi.pdf", "SPESIAL-SATUAN_JNT_BLOK-A1-10_X_3resi.pdf",
+        "SPESIAL-SATUAN_JNT_BLOK-A2_X_3resi.pdf", "SPESIAL-SATUAN_JNT_BLOK-B1-1_X_3resi.pdf",
+        "SPESIAL-SATUAN_JNT_LAINNYA_X_3resi.pdf"], sorted(nama, key=ss.kunci_nama_kelompok)
+    assert sorted(["1QTY-REGULER-BLOK-A1-10", "1QTY-REGULER-BLOK-A1-3"], key=ss.kunci_nama_kelompok)[0].endswith("A1-3")
+    print("  kunci_nama_kelompok: urut nama file per label kelompok (angka alami), tanpa BLOK- = kunci_rak")
+
+
+def uji_sakelar_tingkat_pecah_satuan():
+    assert ss.TINGKAT_PECAH_SATUAN == "sub-blok" and ss.tingkat_pecah_satuan() == "sub-blok", \
+        "default produksi tidak boleh berubah sebelum tahap 6"
+    asli_t, asli_p = ss.TINGKAT_PECAH_SATUAN, ss.PECAH_SATUAN_PER_SUB_BLOK
+    try:
+        ss.TINGKAT_PECAH_SATUAN = "lorong"
+        assert ss.tingkat_pecah_satuan() == "lorong"
+        ss.PECAH_SATUAN_PER_SUB_BLOK = False          # sakelar lama tetap mengalahkan: kembali per blok
+        assert ss.tingkat_pecah_satuan() == "blok"
+    finally:
+        ss.TINGKAT_PECAH_SATUAN, ss.PECAH_SATUAN_PER_SUB_BLOK = asli_t, asli_p
+    print("  tingkat_pecah_satuan: default sub-blok; lorong lewat konstanta; sakelar lama False = blok")
+
+
 def uji_blok_per_pesanan_satu_blok_atau_diabaikan():
     df = _df([
         ("A", "PTAA-47", 1, "SPX Hemat", "A1-4-2 /1"),
@@ -146,6 +195,21 @@ def uji_blok_per_pesanan_satu_blok_atau_diabaikan():
     # A: A1 + A2 -> blok "A"; B: satu sub-blok -> "B2"
     assert ss.blok_per_pesanan(df) == {"A": "A", "B": "B2", "C": "AB", "D": "LAINNYA"}, ss.blok_per_pesanan(df)
     print("  blok_per_pesanan: 1 blok terdeteksi; campur blok -> gabungan; tak dikenal -> LAINNYA; rak kosong -> tanpa jawaban")
+
+
+def uji_blok_per_pesanan_tingkat_lorong():
+    df = _df([
+        ("A", "X", 1, "SPX Hemat", "A1-4-2 /1"),                                   # satu lorong
+        ("B", "X", 1, "SPX Hemat", "A1-4-2 /1"), ("B", "Y", 1, "SPX Hemat", "A1-9-1 /1"),   # dua lorong, satu sub-blok
+        ("C", "X", 1, "SPX Hemat", "A1-4-2 /1"), ("C", "Y", 1, "SPX Hemat", "A2-1-1 /1"),   # dua sub-blok, satu blok
+        ("D", "X", 1, "SPX Hemat", "A1-4-2 /1"), ("D", "Y", 1, "SPX Hemat", "B1-1-1 /1"),   # lintas blok
+        ("E", "X", 1, "SPX Hemat", "A1-4-2 /1 - A1-9-1 /1"),                        # satu sel gabungan multi-rak
+    ])
+    assert ss.blok_per_pesanan(df, lorong=True) == {"A": "A1-4", "B": "A1", "C": "A", "D": "AB", "E": "A1"}, \
+        ss.blok_per_pesanan(df, lorong=True)
+    # tanpa lorong (default) perilaku lama: sub-blok
+    assert ss.blok_per_pesanan(df) == {"A": "A1", "B": "A1", "C": "A", "D": "AB", "E": "A1"}
+    print("  blok_per_pesanan lorong: A1-4; beberapa lorong -> A1; beberapa sub-blok -> A; default tetap sub-blok")
 
 
 def uji_blok_per_pesanan_semua_barang_ikut_menentukan():

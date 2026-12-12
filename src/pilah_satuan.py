@@ -21,9 +21,11 @@ picklist/resi baru. Alurnya:
 Hasil di `<folder tanggal>/SPESIAL-SATUAN-<sesi>-<JNT|SPX>/` (mis. SPESIAL-SATUAN-1-2-3-JNT): PDF per SKU dan
 `detail-resi-spesial-satuan-<sesi>-<JNT|SPX>.xlsx` (format sama persis dengan detail-resi-spesial.xlsx: 1 sheet, 4 kolom).
 Halaman yang TIDAK terpilih jadi spesial masuk `<folder tanggal>/SISA-SATUAN-<sesi>-<JNT|SPX|LAIN>/`: PDF per sub-blok
-rak (1QTY-REGULER-BLOK-A1/A2/.../LAINNYA, gabungan lintas sesi/picklist, urut nomor PICK).
-Nama PDF satuan asal diperiksa dulu (skema_pdf): yang sudah per sub-blok dipakai apa adanya; yang masih gabungan
-(BLOK-A), LAINNYA, atau skema rak lama (2A, 1B, ...) dipecah per halaman memakai rak master SKU (kelompok_dari_rak()).
+rak (1QTY-REGULER-BLOK-A1/A2/.../LAINNYA; per lorong BLOK-A1-1, BLOK-A1-2, ... bila sku_spesial.TINGKAT_PECAH_SATUAN
+= "lorong"; gabungan lintas sesi/picklist, urut nomor PICK).
+Nama PDF satuan asal diperiksa dulu (skema_pdf): yang sudah sampai tingkat target dipakai apa adanya; yang masih lebih
+kasar (BLOK-A, BLOK-A1 pada target lorong), LAINNYA, atau skema rak lama (2A, 1B, ...) dipecah per halaman memakai rak
+master SKU (kelompok_dari_rak()); tidak pernah pindah ke luar kelompok asalnya.
 
 Pemakaian:
   python src/pilah_satuan.py --tanggal 2026-10-13 [--sesi 1-2-3]   (tanpa --sesi: semua sesi)
@@ -51,8 +53,9 @@ import nama_sesi as pola_sesi
 import proses_label
 import resi_tercetak
 from sku_spesial import (AWALAN_KOMPONEN_DIABAIKAN, BLOK_RAK, KURIR_DIIZINKAN, LABEL_RAK_LAINNYA, MIN_RESI,
-                         PECAH_SATUAN_PER_SUB_BLOK, blok_induk, kunci_rak, label_sub_blok, sku_dikecualikan_spesial,
-                         sub_blok_rak)
+                         PECAH_SATUAN_PER_SUB_BLOK, TINGKAT_BLOK, TINGKAT_LORONG, blok_induk, kedalaman_kelompok,
+                         kedalaman_tingkat, kunci_nama_kelompok, label_kelompok, lorong_rak,
+                         sku_dikecualikan_spesial, sub_blok_rak, tingkat_pecah_satuan, turunan_atau_sama)
 
 ROOT = Path(__file__).resolve().parent.parent
 FOLDER_LABEL = ROOT / "label-pengiriman"
@@ -319,39 +322,54 @@ def kelompokkan(baris: list[dict], min_resi: int = MIN_RESI) -> tuple[dict[str, 
 
 
 def skema_pdf(pdf: Path) -> str:
-    """Skema kelompok rak di nama PDF satuan: "sub-blok" (BLOK-A1), "blok" (gabungan per blok, BLOK-A),
-    "lainnya", atau "lama" (grup rak/lantai sebelum 2026-12-09: 2A, 1B, ...)."""
+    """Skema kelompok rak di nama PDF satuan: "lorong" (BLOK-A1-12), "sub-blok" (BLOK-A1), "blok" (gabungan
+    per blok, BLOK-A), "lainnya", atau "lama" (grup rak/lantai sebelum 2026-12-09: 2A, 1B, ...)."""
     kode = _kode_kelompok(nama_kelompok(pdf)).upper()
     if kode == LABEL_RAK_LAINNYA:
         return "lainnya"
-    m = re.fullmatch(rf"BLOK-([{''.join(BLOK_RAK)}])(\d*)", kode)
-    if not m:
+    m = re.fullmatch(rf"BLOK-([{''.join(BLOK_RAK)}])(\d*)(?:-(\d+))?", kode)
+    if not m or (m.group(3) and not m.group(2)):
         return "lama"
-    return "sub-blok" if m.group(2) else "blok"
+    return "lorong" if m.group(3) else "sub-blok" if m.group(2) else "blok"
+
+
+def tingkat_target() -> str:
+    """Tingkat hasil pilah: sku_spesial.tingkat_pecah_satuan() ("sub-blok" bawaan, "lorong" bila dinyalakan);
+    sakelar lama PECAH_SATUAN_PER_SUB_BLOK False = "blok" (tidak ada pemecahan)."""
+    return tingkat_pecah_satuan() if PECAH_SATUAN_PER_SUB_BLOK else TINGKAT_BLOK
 
 
 def perlu_pecah(pdf: Path) -> bool:
-    return PECAH_SATUAN_PER_SUB_BLOK and skema_pdf(pdf) != "sub-blok"
+    """PDF yang lebih KASAR dari tingkat target dipecah per rak master SKU: dengan target sub-blok = BLOK-A
+    gabungan, LAINNYA, skema lama; dengan target lorong ditambah BLOK-A1. PDF yang sudah sekasar-rincinya
+    atau lebih rinci (BLOK-A1-12) tidak pernah dipecah ulang."""
+    target = tingkat_target()
+    if target == TINGKAT_BLOK:
+        return False
+    skema = skema_pdf(pdf)
+    return (kedalaman_kelompok(_kode_kelompok(nama_kelompok(pdf)).upper().removeprefix("BLOK-"))
+            if skema in ("blok", "sub-blok", "lorong") else 0) < kedalaman_tingkat(target)
 
 
 def kelompok_dari_rak(pdf: Path, skus: list[str], rak: dict[str, str]) -> str:
     """Kelompok satu halaman dari PDF gabungan/skema lama, berdasarkan rak master semua barang pesanannya
-    (komponen TL diabaikan kalau ada barang lain). PDF blok (BLOK-A) hanya boleh turun ke sub-blok blok yang
-    sama; rak tidak lengkap/di luar blok itu -> tetap BLOK-A. PDF LAINNYA/skema lama: rak tidak diketahui atau
-    lintas blok -> LAINNYA."""
+    (komponen TL diabaikan kalau ada barang lain). PDF blok/sub-blok (BLOK-A, BLOK-A1) hanya boleh turun ke
+    kelompok di bawahnya (A -> A1 -> A1-3, sampai tingkat target); rak tidak lengkap/di luar kelompok itu ->
+    tetap kelompok asal. PDF LAINNYA/skema lama: rak tidak diketahui atau lintas blok -> LAINNYA."""
     asal = _kode_kelompok(nama_kelompok(pdf)).upper()
-    induk = asal.removeprefix("BLOK-") if skema_pdf(pdf) == "blok" else None
+    induk = asal.removeprefix("BLOK-") if skema_pdf(pdf) in ("blok", "sub-blok") else None
+    lorong = tingkat_target() == TINGKAT_LORONG
     utama = [s for s in skus if not s.upper().startswith(AWALAN_KOMPONEN_DIABAIKAN)] or skus
-    sub, lengkap = set(), bool(utama)
+    unit, lengkap = set(), bool(utama)
     for s in utama:
         for segmen in str(rak.get(s) or "").split(" - "):
-            if b := sub_blok_rak(segmen):
-                sub.add(b)
+            if b := ((lorong_rak(segmen) or sub_blok_rak(segmen)) if lorong else sub_blok_rak(segmen)):
+                unit.add(b)
             else:
                 lengkap = False
-    label = label_sub_blok(sub) if lengkap and sub else None
+    label = label_kelompok(unit) if lengkap and unit else None
     if induk:
-        kode = f"BLOK-{label}" if label and blok_induk(label) == induk else asal
+        kode = f"BLOK-{label}" if label and turunan_atau_sama(label, induk) else asal
     else:
         kode = f"BLOK-{label}" if label and blok_induk(label) in BLOK_RAK else LABEL_RAK_LAINNYA
     return f"1QTY-REGULER-{kode}"
@@ -374,10 +392,17 @@ def kelompok_baris(b: dict) -> str:
     return b.get("kelompok") or nama_kelompok(b["pdf"])
 
 
+def _kedalaman_kelompok_baris(b: dict) -> int:
+    """Kedalaman kelompok halaman: BLOK-A 1, BLOK-A1 2, BLOK-A1-12 3; selain itu (LAINNYA, skema lama) 0."""
+    m = re.search(r"BLOK-([A-Z]\d*(?:-\d+)?)$", kelompok_baris(b))
+    return kedalaman_kelompok(m.group(1)) if m else 0
+
+
 def belum_terpecah(baris: list[dict]) -> int:
-    """Halaman PDF gabungan/skema lama yang tetap tidak bisa ditentukan sub-bloknya (PDF LAINNYA tidak
-    dihitung: tetap LAINNYA memang wajar)."""
-    return sum(1 for b in baris if perlu_pecah(b["pdf"]) and skema_pdf(b["pdf"]) != "lainnya" and not re.search(r"BLOK-[A-Z]\d+$", kelompok_baris(b)))
+    """Halaman PDF yang perlu dipecah (lihat perlu_pecah()) tetapi tetap tidak bisa dibawa ke tingkat target
+    (rak SKU tidak diketahui, atau pesanannya terbukti tersebar sehingga sah tinggal di kelompok induk).
+    PDF LAINNYA tidak dihitung: tetap LAINNYA memang wajar."""
+    return sum(1 for b in baris if perlu_pecah(b["pdf"]) and skema_pdf(b["pdf"]) != "lainnya" and _kedalaman_kelompok_baris(b) < kedalaman_tingkat(tingkat_target()))
 
 
 def kelompok_sisa(baris: list[dict], layak: dict[str, list[dict]]) -> dict[str, list[dict]]:
@@ -440,7 +465,7 @@ def rak_dominan(baris: list[dict]) -> str:
 def urutan_spesial(layak: dict[str, list[dict]]) -> list[tuple[str, list[dict]]]:
     """SKU spesial urut cetak: kelompok rak dulu (BLOK-A1, BLOK-A2, ..., BLOK-D1, LAINNYA), lalu SKU -
     seperti spesial biasa yang mengikuti urutan fisik rak, bukan abjad SKU saja."""
-    return sorted(layak.items(), key=lambda kv: (kunci_rak(rak_dominan(kv[1])), kv[0]))
+    return sorted(layak.items(), key=lambda kv: (kunci_nama_kelompok(rak_dominan(kv[1])), kv[0]))
 
 
 def nama_sesi(pdfs: list[Path]) -> str:
@@ -742,7 +767,7 @@ def pilah(k, folder_tanggal: Path, min_resi: int = MIN_RESI, buat_pdf: bool = Tr
             folder = kurasi_satuan.folder_hasil(folder_tanggal, NAMA_FOLDER_SISA, label_sesi, kurir)
             folder.mkdir(parents=True, exist_ok=True)
             hasil["folder_sisa"].append(folder)
-            for kelompok, baris in sorted(per_kelompok.items(), key=lambda kv: kunci_rak(kv[0])):
+            for kelompok, baris in sorted(per_kelompok.items(), key=lambda kv: kunci_nama_kelompok(kv[0])):
                 hasil["file"].append(tulis_pdf(folder, kelompok, baris, f"{NAMA_FOLDER_SISA}_{kurir}"))
     for f in folder_lama:   # folder yang kini kosong (tidak ada yang ditulis) dibuang
         if f.is_dir() and not any(f.iterdir()):
@@ -777,7 +802,7 @@ def ringkasan_json(h: dict) -> dict:
             "tanpa_pdf": not any(f.suffix == ".pdf" for f in h["file"]) and bool(h["file"]),
             "spesial": spesial,
             "salah_kurir": [teks_salah_kurir(b) for b in h.get("salah_kurir", [])],
-            "sisa": {kurir: {_kode_kelompok(k): len(b) for k, b in sorted(per.items(), key=lambda kv: kunci_rak(kv[0]))}
+            "sisa": {kurir: {_kode_kelompok(k): len(b) for k, b in sorted(per.items(), key=lambda kv: kunci_nama_kelompok(kv[0]))}
                      for kurir, per in h["sisa"].items()},
             "skema": h.get("skema", {}), "belum_terpecah": h.get("belum_terpecah", 0),
             "folder": [f.name for f in (*h.get("folder", []), *h.get("folder_sisa", []))],
@@ -830,7 +855,7 @@ def main() -> int:
     print("Skema PDF satuan asal: " + ", ".join(f"{n} PDF {s}" for s, n in sorted(h["skema"].items())))
     if h["belum_terpecah"]:
         print(f"PERINGATAN: {h['belum_terpecah']} halaman dari PDF gabungan/skema lama tidak bisa ditentukan "
-              "sub-bloknya (rak SKU tidak diketahui/lintas rak) - tetap di blok asal atau LAINNYA")
+              "tingkat target-nya (rak SKU tidak diketahui/lintas rak) - tetap di kelompok asal atau LAINNYA")
     if h.get("lanjutan_dari"):
         print(f"LANJUTAN dari {h['lanjutan_dari']} + sesi {'-'.join(sesi)}: {h['sudah_spesial']} halaman sudah jadi "
               f"SPESIAL-SATUAN sebelumnya (dikecualikan) -> hasil {h['sesi']}")
@@ -855,7 +880,7 @@ def main() -> int:
         print("PERINGATAN: " + pesan_bentrok(h["bentrok"]) + " (tidak bisa dibuat sebelum dibereskan)")
     for kurir, per in h["sisa"].items():
         print(f"Sisa satuan {kurir} per kelompok: " +
-              ", ".join(f"{_kode_kelompok(k)}={len(b)}" for k, b in sorted(per.items())))
+              ", ".join(f"{_kode_kelompok(k)}={len(b)}" for k, b in sorted(per.items(), key=lambda kv: kunci_nama_kelompok(kv[0]))))
     if not h["sisa"]:
         print("Sisa satuan per kelompok: -")
     for f in h["file"]:

@@ -741,6 +741,23 @@ def uji_pilah_lanjutan_dari_hasil_versi_lama():
     print("  pilah lanjutan membaca hasil versi lama (gabungan) dan menulis hasil per kurir")
 
 
+def uji_pembaca_label_mengenali_lorong():
+    f = lambda nama: Path(f"PICK-000162177_{nama}_2026-12-12.pdf")
+    assert [ps.skema_pdf(f(n)) for n in ("1QTY-REGULER-BLOK-A", "1QTY-REGULER-BLOK-A1", "1QTY-REGULER-BLOK-A1-12",
+                                         "JNT-1QTY-REGULER-BLOK-B3-7", "1QTY-REGULER-LAINNYA", "1QTY-REGULER-2A",
+                                         "1QTY-REGULER-BLOK-A-3")] == \
+        ["blok", "sub-blok", "lorong", "lorong", "lainnya", "lama", "lama"]
+    assert ps.nama_kelompok(f("SPX-1QTY-REGULER-BLOK-A1-12")) == "1QTY-REGULER-BLOK-A1-12"
+    # PDF per lorong sudah lebih rinci dari sub-blok: tidak dipecah ulang & tidak dihitung "belum terpecah"
+    assert not ps.perlu_pecah(f("1QTY-REGULER-BLOK-A1-12")) and ps.perlu_pecah(f("1QTY-REGULER-BLOK-A"))
+    b = {"pdf": f("1QTY-REGULER-BLOK-A1-12"), "kelompok": "1QTY-REGULER-BLOK-A1-12"}
+    assert ps.belum_terpecah([b]) == 0
+    layak = {"S1": [{"pdf": f("1QTY-REGULER-BLOK-A1-10")}] * 3, "S2": [{"pdf": f("1QTY-REGULER-BLOK-A1-2")}] * 3,
+             "S3": [{"pdf": f("1QTY-REGULER-BLOK-A1")}] * 3}
+    assert [s for s, _ in ps.urutan_spesial(layak)] == ["S3", "S2", "S1"], "A1 < A1-2 < A1-10 (induk dulu, angka alami)"
+    print("  skema_pdf/nama_kelompok/perlu_pecah/urutan_spesial mengenali BLOK-A1-12 (lorong)")
+
+
 def uji_pdf_gabungan_dan_skema_lama_dipecah_per_sub_blok():
     rak = {"A": "A1-2-1 /1", "B": "A2-1-1 /1", "C": "B3-1-1 /1", "D": "A1-9-9 /1", "TL003": "C2-1-1 /1"}
     with tempfile.TemporaryDirectory() as d:
@@ -776,6 +793,61 @@ def uji_pdf_gabungan_dan_skema_lama_dipecah_per_sub_blok():
     assert ps.kelompok_dari_rak(lama, ["A", "B"], rak) == "1QTY-REGULER-BLOK-A"
     assert ps.kelompok_dari_rak(lama, ["A", "C"], rak) == "1QTY-REGULER-LAINNYA"
     print("  PDF gabungan (BLOK-A) & skema lama dipecah per sub-blok lewat rak SKU; sub-blok apa adanya")
+
+
+def uji_pdf_satuan_dipecah_per_lorong():
+    import sku_spesial as ss
+    rak = {"A": "A1-2-1 /1", "B": "A2-1-1 /1", "C": "B3-4-1 /1", "D": "A1-9-9 /1", "E": "A1-2-1 /1 - A1-9-1 /1",
+           "F": "A2-1-1 /1", "G": "A1-2-1 /1"}
+    lama_tingkat = ss.TINGKAT_PECAH_SATUAN
+    ss.TINGKAT_PECAH_SATUAN = "lorong"
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            (tmp / "1" / "JNT_SATUAN").mkdir(parents=True)
+            data = {}
+            for nomor, token, isi in (
+                    (10, "BLOK-A", ["A", "B", "C", "?", "E"]),  # C rak blok lain & ? tanpa rak -> tetap BLOK-A; E 2 lorong -> A1
+                    (11, "BLOK-A1", ["D", "F"]),               # D -> A1-9; F rak di A2 (bukan turunan A1) -> tetap BLOK-A1
+                    (12, "BLOK-A1-3", ["G"]),                  # sudah lorong: apa adanya walau rak master bilang A1-2
+                    (13, "2A", ["C", "?"])):                   # skema lama
+                baris = [(s, f"O{nomor}-{i}", f"R{nomor}x{i}", "J&T Express") for i, s in enumerate(isi)]
+                data[nomor] = baris
+                _pdf_label(tmp / "1" / "JNT_SATUAN" / f"PICK-0000000{nomor}_JNT-1QTY-REGULER-{token}_2026-12-12_081500.pdf",
+                           [(o, r) for _, o, r, _ in baris])
+            dicari = []
+            asli = proses_label._rak_per_sku
+            proses_label._rak_per_sku = lambda k, skus: dicari.extend(skus) or {s: rak[s] for s in skus if s in rak}
+            try:
+                h = ps.pilah(KlienCampur(data), tmp, min_resi=99)
+            finally:
+                proses_label._rak_per_sku = asli
+            hasil = {kel.replace("1QTY-REGULER-", ""): [b["resi"] for b in bs] for kel, bs in h["sisa"]["JNT"].items()}
+            assert hasil == {"BLOK-A": ["R10x2", "R10x3"], "BLOK-A1": ["R10x4", "R11x1"], "BLOK-A1-2": ["R10x0"],
+                             "BLOK-A1-3": ["R12x0"], "BLOK-A1-9": ["R11x0"], "BLOK-A2-1": ["R10x1"],
+                             "BLOK-B3-4": ["R13x0"], "LAINNYA": ["R13x1"]}, hasil
+            assert list(ps.ringkasan_json(h)["sisa"]["JNT"]) == [
+                "BLOK-A", "BLOK-A1", "BLOK-A1-2", "BLOK-A1-3", "BLOK-A1-9", "BLOK-A2-1", "BLOK-B3-4", "LAINNYA"]
+            assert sorted(dicari) == ["?", "A", "B", "C", "D", "E", "F"], "PDF per lorong tidak dicari raknya"
+            assert h["skema"] == {"blok": 1, "sub-blok": 1, "lorong": 1, "lama": 1} and h["belum_terpecah"] == 5, \
+                (h["skema"], h["belum_terpecah"])
+            assert (tmp / "SISA-SATUAN-1-JNT" / "SISA-SATUAN_JNT_1QTY-REGULER-BLOK-A1-2_1resi.pdf").exists()
+    finally:
+        ss.TINGKAT_PECAH_SATUAN = lama_tingkat
+    # target bawaan (sub-blok): PDF per lorong tidak dipecah ulang & tidak dihitung; BLOK-A tetap turun ke A1 saja
+    f = lambda token: Path(f"PICK-000000099_JNT-1QTY-REGULER-{token}_x.pdf")
+    assert not ps.perlu_pecah(f("BLOK-A1-3")) and not ps.perlu_pecah(f("BLOK-A1")) and ps.perlu_pecah(f("BLOK-A"))
+    assert ps.kelompok_dari_rak(f("BLOK-A"), ["A"], rak) == "1QTY-REGULER-BLOK-A1"
+    ss.TINGKAT_PECAH_SATUAN = "lorong"
+    try:
+        assert ps.perlu_pecah(f("BLOK-A1")) and not ps.perlu_pecah(f("BLOK-A1-3"))
+        assert ps.kelompok_dari_rak(f("BLOK-A"), ["A"], rak) == "1QTY-REGULER-BLOK-A1-2"
+        assert ps.kelompok_dari_rak(f("BLOK-A1"), ["B"], rak) == "1QTY-REGULER-BLOK-A1", "bukan turunan -> tetap"
+        assert ps.kelompok_dari_rak(f("LAINNYA"), ["A", "B"], rak) == "1QTY-REGULER-BLOK-A"
+        assert ps.kelompok_dari_rak(f("LAINNYA"), ["A", "C"], rak) == "1QTY-REGULER-LAINNYA"
+    finally:
+        ss.TINGKAT_PECAH_SATUAN = lama_tingkat
+    print("  pilah per lorong: BLOK-A/A1/skema lama turun ke A1-n lewat rak SKU; lorong apa adanya; tersebar tetap induk")
 
 
 def uji_label_lebih_dari_satu_halaman_dipindah_utuh():

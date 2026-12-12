@@ -103,8 +103,10 @@ import peringatan_picklist
 import peringatan_resi
 import rekap_master_excel
 from sku_spesial import (AWALAN_JNT_NDD, AWALAN_KOMPONEN_DIABAIKAN, BLOK_RAK, GABUNGAN_BLOK, KURIR_DIIZINKAN,
-                         LABEL_RAK_LAINNYA, MIN_RESI, PECAH_SATUAN_PER_SUB_BLOK, blok_induk, kunci_rak,
-                         label_sub_blok, sku_dikecualikan_spesial, sub_blok_rak)
+                         LABEL_RAK_LAINNYA, MIN_RESI, PECAH_SATUAN_PER_SUB_BLOK, TINGKAT_BLOK, TINGKAT_LORONG,
+                         TINGKAT_SUB_BLOK, blok_induk, kedalaman_kelompok, kunci_rak, kunci_urut_kelompok,
+                         label_kelompok, label_sub_blok, lorong_rak, potong_tingkat, sku_dikecualikan_spesial,
+                         sub_blok_rak, tingkat_pecah_satuan)
 
 # Host server report (Telerik) Jubelio, urut dari yang dicoba PERTAMA. report.jubelio.com lebih
 # stabil; report-prod.jubelio.com (host bawaan URL dari API Jubelio) sering bermasalah (410/504/
@@ -1269,26 +1271,38 @@ def ambil_kombinasi_rak(k: Klien) -> list[str]:
         page += 1
 
 
-def blok_dari_kombinasi(kombinasi: str, sub_blok: bool = False) -> str | None:
+def _tingkat_efektif(sub_blok: bool, tingkat: str | None) -> str:
+    """Tingkat pengelompokan: "blok" kalau bukan bagian satuan (`sub_blok` False); selain itu `tingkat`
+    ("sub-blok"/"lorong") atau, kalau None, sakelar tingkat_pecah_satuan()."""
+    return (tingkat or tingkat_pecah_satuan()) if sub_blok else TINGKAT_BLOK
+
+
+def blok_dari_kombinasi(kombinasi: str, sub_blok: bool = False, tingkat: str | None = None) -> str | None:
     """Blok ("A") atau gabungan blok ("AC") dari semua segmen kombinasi (dipisah " - " utk gabungan
-    multi-rak); None kalau ada segmen yang bloknya tidak dikenal. `sub_blok`: "A1" kalau semua segmen
-    di satu sub-blok (lihat label_sub_blok())."""
+    multi-rak); None kalau ada segmen yang bloknya tidak dikenal. `sub_blok`: kelompok bagian satuan -
+    "A1" kalau semua segmen di satu sub-blok (lihat label_sub_blok()); pada tingkat "lorong" (lihat
+    _tingkat_efektif()) "A1-12" kalau semua segmen di satu lorong, "A1" kalau beberapa lorong satu sub-blok."""
+    tingkat = _tingkat_efektif(sub_blok, tingkat)
+    if tingkat == TINGKAT_LORONG:
+        unit = {lorong_rak(segmen) or sub_blok_rak(segmen) for segmen in kombinasi.split(" - ")}
+        return None if None in unit else label_kelompok(unit)
     sub = {sub_blok_rak(segmen) for segmen in kombinasi.split(" - ")}
     if None in sub:
         return None
     label = label_sub_blok(sub)
-    return label if sub_blok else blok_induk(label)
+    return label if tingkat == TINGKAT_SUB_BLOK else blok_induk(label)
 
 
 def kelompokkan_kombinasi_per_blok(kombinasi: list[str], gabungan: bool = False,
-                                   sub_blok: bool = False) -> dict[str, list[str]]:
+                                   sub_blok: bool = False, tingkat: str | None = None) -> dict[str, list[str]]:
     """Kelompokkan string kombinasi rak ke BLOK_RAK (+ GABUNGAN_BLOK kalau `gabungan`) lewat
     blok_dari_kombinasi(). Selain itu diabaikan di sini - pesanannya otomatis masuk LABEL_RAK_LAINNYA
     lewat pisah_per_blok(). `sub_blok`: kunci per sub-blok ("A1") yang ditemukan di data, plus blok
-    induknya ("A") untuk kombinasi lintas sub-blok; lintas blok diabaikan."""
+    induknya ("A") untuk kombinasi lintas sub-blok; lintas blok diabaikan. Tingkat "lorong": kunci per
+    lorong ("A1-12"), plus sub-blok ("A1") untuk lintas lorong dan blok ("A") untuk lintas sub-blok."""
     hasil = {} if sub_blok else {blok: [] for blok in BLOK_RAK + (GABUNGAN_BLOK if gabungan else [])}
     for c in kombinasi:
-        blok = blok_dari_kombinasi(c, sub_blok)
+        blok = blok_dari_kombinasi(c, sub_blok, tingkat)
         if blok in hasil or (sub_blok and blok and blok_induk(blok) in BLOK_RAK):
             hasil.setdefault(blok, []).append(c)
     return hasil
@@ -1451,15 +1465,15 @@ def rak_bundle_live(k: Klien, skus: list[str]) -> dict[str, list]:
     return {sku: r for sku, r in rak.items() if r}
 
 
-def _urut_sub_blok(label: str) -> tuple[str, float]:
-    """"A1" < "A2" < "A10" < "A" (sisa blok A) < "B1"."""
-    induk = blok_induk(label)
-    return induk, int(label[len(induk):] or 0) or float("inf")
+def _urut_sub_blok(label: str) -> tuple:
+    """"A1-2" < "A1-10" < "A1" (sisa sub-blok) < "A2" < "A10" < "A" (sisa blok A) < "B1"."""
+    return kunci_urut_kelompok(label)
 
 
 def pisah_per_blok(pesanan: list[dict], id_per_blok: dict[str, set[int]],
                    blok_dari_excel: dict[str, str] | None = None,
-                   gabungan: bool = False, sub_blok: bool = False) -> dict[str, list[dict]]:
+                   gabungan: bool = False, sub_blok: bool = False,
+                   tingkat: str | None = None) -> dict[str, list[dict]]:
     """Partisi pesanan ke blok (BLOK_RAK, + GABUNGAN_BLOK kalau `gabungan`, urutan itu) +
     LABEL_RAK_LAINNYA. Pesanan yang di `blok_dari_excel` terbukti campur blok (gabungan blok) atau
     LABEL_RAK_LAINNYA mengalahkan API live. Selain itu blok ditentukan dulu lewat id_per_blok
@@ -1469,9 +1483,16 @@ def pisah_per_blok(pesanan: list[dict], id_per_blok: dict[str, set[int]],
     kolom Rak di Excel tetap berisi rak fisik asli komponennya). Sisanya - dan campur blok kalau tidak
     `gabungan` - masuk LABEL_RAK_LAINNYA.
     `sub_blok` (satuan): kelompoknya sub-blok ("A1", "A2", ...) yang berisi saja; blok induk ("A") dipakai
-    untuk pesanan yang barangnya terbukti tersebar di beberapa sub-blok blok itu. Murni logika data."""
+    untuk pesanan yang barangnya terbukti tersebar di beberapa sub-blok blok itu. Pada tingkat "lorong"
+    (`tingkat`, lihat _tingkat_efektif()) kelompoknya lorong ("A1-1", "A1-12", ...); pesanan yang tersebar di
+    beberapa lorong satu sub-blok masuk "A1", tersebar di beberapa sub-blok masuk "A" (cadangan bertingkat).
+    Label dari Excel yang lebih rinci dari tingkat dinaikkan ke induknya. Murni logika data."""
     blok_dari_excel = blok_dari_excel or {}
+    tingkat = _tingkat_efektif(sub_blok, tingkat)
+    if tingkat == TINGKAT_BLOK:
+        sub_blok = False
     if sub_blok:
+        blok_dari_excel = {no: potong_tingkat(b, tingkat) for no, b in blok_dari_excel.items()}
         kelompok = sorted({*id_per_blok, *(b for b in blok_dari_excel.values()
                                            if blok_induk(b) in BLOK_RAK)}, key=_urut_sub_blok)
     else:
@@ -1483,7 +1504,10 @@ def pisah_per_blok(pesanan: list[dict], id_per_blok: dict[str, set[int]],
         live = next((blok for blok in kelompok
                      if o["salesorder_id"] in id_per_blok.get(blok, ())), None)
         # Excel mengalahkan live kalau membuktikan barangnya tersebar (atau rak di luar A-D)
-        tersebar = excel and (excel not in kelompok or excel in BLOK_RAK if sub_blok
+        # "tersebar" = Excel membuktikan barangnya TIDAK di satu kelompok daun (daun = lorong pada tingkat
+        # lorong, sub-blok pada tingkat sub-blok); label yang lebih kasar dari daun itulah kelompoknya
+        daun = {TINGKAT_LORONG: 3, TINGKAT_SUB_BLOK: 2}.get(tingkat, 1)
+        tersebar = excel and (excel not in kelompok or kedalaman_kelompok(excel) < daun if sub_blok
                               else excel not in BLOK_RAK)
         cocok = excel if tersebar else live or excel
         hasil[cocok if cocok in kelompok else LABEL_RAK_LAINNYA].append(o)
@@ -1557,25 +1581,29 @@ def _kelompok_per_blok(k: Klien, pesanan: list[dict],
                        blok_dari_excel: dict[str, str] | None = None,
                        channel_ids: list[int] | None = CHANNEL_IDS_REGULER,
                        couriers: list[str] | None = KURIR_FILTER_REGULER,
-                       gabungan: bool = False, sub_blok: bool = False) -> dict[str, list[dict]]:
+                       gabungan: bool = False, sub_blok: bool = False,
+                       tingkat: str | None = None) -> dict[str, list[dict]]:
     """Peta "BLOK-A".."BLOK-D"/LAINNYA -> pesanan (key siap dipakai _proses_subkelompok()). `gabungan`
     (bagian Kombinasi reguler): pesanan campur blok dapat kelompok sendiri "BLOK-AB".."BLOK-ABCD" di
     antara BLOK-D dan LAINNYA (hanya yang berisi). `sub_blok` (satuan; mati kalau
-    PECAH_SATUAN_PER_SUB_BLOK False): "BLOK-A1", "BLOK-A2", ... (lihat pisah_per_blok()).
+    PECAH_SATUAN_PER_SUB_BLOK False): "BLOK-A1", "BLOK-A2", ... (lihat pisah_per_blok()); tingkat "lorong"
+    ("BLOK-A1-1", ..., lihat sku_spesial.TINGKAT_PECAH_SATUAN) bila `tingkat`/sakelar memintanya.
     `channel_ids`/`couriers` membatasi query ready-to-process dan harus mencakup lingkup `pesanan`
     (default skenario reguler; urgent GTL-SiCepat dsb meng-override) - hanya dipakai cek keanggotaan
     salesorder_id. Kalau pengambilan data rak live API gagal, SEMUA pesanan jatuh ke
     blok_dari_excel/LABEL_RAK_LAINNYA supaya tidak ada yang hilang."""
     sub_blok = sub_blok and PECAH_SATUAN_PER_SUB_BLOK
+    tingkat = _tingkat_efektif(sub_blok, tingkat)
+    sub_blok = sub_blok and tingkat != TINGKAT_BLOK
     try:
         id_per_blok = ambil_id_per_blok(
-            k, kelompokkan_kombinasi_per_blok(ambil_kombinasi_rak(k), gabungan, sub_blok),
+            k, kelompokkan_kombinasi_per_blok(ambil_kombinasi_rak(k), gabungan, sub_blok, tingkat),
             channel_ids, couriers)
     except Exception as e:      # noqa: BLE001 - jangan gagalkan seluruh proses gara2 gagal rak
         log.warning("  Gagal ambil data rak (%s) - semua pesanan masuk kelompok \"%s\"/Excel",
                     e, LABEL_RAK_LAINNYA)
         id_per_blok = {}
-    per_blok = pisah_per_blok(pesanan, id_per_blok, blok_dari_excel, gabungan, sub_blok)
+    per_blok = pisah_per_blok(pesanan, id_per_blok, blok_dari_excel, gabungan, sub_blok, tingkat)
     return {_label_blok(blok): p for blok, p in per_blok.items() if p or blok not in GABUNGAN_BLOK}
 
 

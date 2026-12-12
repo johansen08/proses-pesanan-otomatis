@@ -924,7 +924,7 @@ function hitungPilah(){   // data contoh: tiap SKU dibagi ke J&T & SPX, ambang m
     sisa[kurir]={};PKEL.forEach(k=>sisa[kurir][k]=0);
     Object.entries(tot).forEach(([k,n])=>{if(n>=P.min)spesial.push({kurir,sku:k,n,rak:rakSku(k),sesi:sesiSku[k]});else sisa[kurir][rakSku(k)]+=n});
   });
-  spesial.sort((a,b)=>a.kurir.localeCompare(b.kurir)||a.rak.localeCompare(b.rak)||a.sku.localeCompare(b.sku));   // urutan cetak: kurir -> rak -> SKU
+  spesial.sort((a,b)=>a.kurir.localeCompare(b.kurir)||urutKel(a.rak).localeCompare(urutKel(b.rak))||a.sku.localeCompare(b.sku));   // urutan cetak: kurir -> rak -> SKU
   return {spesial,sisa,batal,resiSpesial:spesial.reduce((a,x)=>a+x.n,0),resiSisa:jumlahSisa(sisa)};
 }
 
@@ -976,8 +976,8 @@ async function bukaDiCetak(){
 const layakSesi=t=>{const l=pilahHari(t).filter(s=>s.layak!==false).map(sk);return l.filter(k=>!l.includes(k+'P'))};   // N-PEMULIHAN menggantikan sesi asalnya
 //   // aturan sama dengan pilah_satuan.periksa_sesi
 const bentrokAda=h=>!P.tanpaPdf&&h.bentrok&&Object.keys(h.bentrok).length>0;
-// urut A1, A2, ..., A (tak terpecah), B1, ..., LAINNYA; angka dibandingkan sebagai angka
-const urutKel=r=>/^BLOK-[A-D]\d*$/.test(r)?r[5]+String(+r.slice(6)||999).padStart(3,'0'):'Z'+r;
+// urut A1-1, A1-2, ..., A1 (sisa sub-blok), A2-1, ..., A (tak terpecah), B1-1, ..., LAINNYA; angka dibandingkan sebagai angka
+const urutKel=r=>{const m=/^BLOK-([A-D])(\d*)(?:-(\d+))?$/.exec(r);return m?m[1]+String(+m[2]||999).padStart(3,'0')+String(+m[3]||999).padStart(3,'0'):'Z'+r};
 const kelH=h=>{const k=[...new Set(Object.values(h.sisa).flatMap(o=>Object.keys(o).filter(r=>o[r])))];return (k.length?k:[...PKEL]).sort((a,b)=>urutKel(a).localeCompare(urutKel(b)))};
 const nKur=(h,k,r)=>(h.sisa[k]||{})[r]||0;
 const totKur=(h,k)=>kelH(h).reduce((a,r)=>a+nKur(h,k,r),0);
