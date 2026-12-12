@@ -53,12 +53,15 @@ def baca_belum_pulih(epoch: float) -> list[str]:
 
 
 def semua_pulih(awal: float, akhir: float) -> bool:
-    """True kalau ada peringatan tercatat di rentang [awal, akhir] (satu langkah menu) dan SEMUANYA
-    picklist yang kemudian berhasil dilanjutkan. False kalau tidak ada peringatan sama sekali
-    (langkah gagal karena sebab lain) atau masih ada yang belum beres."""
+    """True kalau ada kegagalan tercatat di rentang [awal, akhir] (satu langkah menu) dan SEMUANYA
+    picklist yang kemudian berhasil dilanjutkan. False kalau tidak ada kegagalan sama sekali
+    (langkah gagal karena sebab lain) atau masih ada yang belum beres. Hanya baris kegagalan
+    ("...: GAGAL/TERHENTI ...", dari main.cetak_bermasalah()) yang dihitung: peringatan lain di jurnal
+    yang sama (mis. daftar pesanan mungkin kurang, Excel sedang dibuka) tidak membuat langkah gagal."""
     selesai = _waktu_selesai()
     di_rentang = [d for d in jurnal_peringatan.baca_baris(_file_peringatan)
-                  if awal <= d.get("epoch", 0) <= akhir]
+                  if awal <= d.get("epoch", 0) <= akhir
+                  and d.get("pesan", "").partition(": ")[2].startswith(("GAGAL", "TERHENTI"))]
     return bool(di_rentang) and all(_sudah_pulih(d, selesai) for d in di_rentang)
 
 

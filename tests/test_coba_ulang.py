@@ -238,6 +238,9 @@ def uji_status_langkah_gagal_diperbarui_setelah_download_ulang_berhasil():
             if next(langkah_ke) == 1:                   # hanya gagal unduh PDF
                 peringatan_gagal.catat_terhenti("PICK-1", "A", SESI, "timeout")
                 peringatan_gagal.catat("PICK-1: TERHENTI: timeout")
+                # peringatan biasa di langkah yang sama (bukan kegagalan) tidak boleh menahan tanda merah
+                peringatan_gagal.catat("Daftar pesanan mungkin KURANG 1 pesanan")
+                peringatan_gagal.catat("PICKLIST.xlsx sedang dibuka - disimpan belakangan")
             else:                                       # gagal sebab lain: tetap merah
                 peringatan_gagal.catat("SKU-X: GAGAL buat picklist")
             kode = 1
