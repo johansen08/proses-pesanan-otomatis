@@ -153,3 +153,32 @@ Temuan:
   bundle akan naik ke tingkat `A1` (sudah dirancang).
 
 Tahap 0 selesai kecuali konfirmasi arti angka kedua rak.
+
+## 9. Hasil tahap 5 (2026-12-12 ±08.00, data hidup, read-only)
+
+Dua pengujian, keduanya hanya login + GET (tidak ada picklist/resi dibuat):
+
+1. **Mode uji `main.py --label --kurir jnt|spx`** dengan `TINGKAT_PECAH_SATUAN` diganti sementara lewat skrip
+   pembungkus (kode produksi tidak diubah). Berjalan tanpa error di kedua tingkat. Jumlah antar-run sedikit
+   berbeda (J&T 93 vs 99, SPX 151 vs 155) karena pesanan masuk/diproses di antara run yang berjarak 3-8 menit -
+   **bukan bukti**, hanya konfirmasi bahwa alurnya jalan.
+2. **Perbandingan terkontrol**: pesanan satuan diambil SEKALI, lalu dikelompokkan per sub-blok dan per lorong
+   dari data yang sama (Excel fallback ikut, tanpa rak bundle live).
+
+| | J&T | SPX |
+|---|---|---|
+| Pesanan satuan | 149 | 347 |
+| Picklist sub-blok -> lorong | 11 -> 36 | 12 -> 42 |
+| Jumlah lorong dijumlah per sub-blok = jumlah sub-blok | **ya, semua cocok** | **ya, semua cocok** |
+| Lorong berisi <= 5 pesanan | 29 dari 36 | 30 dari 42 |
+| Median / maks per lorong | 3 / 19 | 4 / 117 |
+| Kelompok induk (sisa lintas lorong) | 0 | 0 |
+
+Kesimpulan: tidak ada pesanan hilang/dobel antar tingkat; label `BLOK-A1-n` terbentuk benar; tidak ada pesanan
+satuan yang tersebar lintas lorong pada data ini. Dampak "selalu pecah": sekitar **3,3x (J&T) dan 3,5x (SPX)**
+picklist, ~85% berisi <= 5 pesanan (total ~78 picklist satuan pada snapshot ini, sekarang ~23).
+Maks per lorong 117 < `MAKS_PESANAN_PICKLIST` (200), jadi tidak ada lorong yang terbelah lagi.
+
+Belum diuji: lama TIPE sebenarnya & request ke Jubelio dengan 78 picklist (butuh run sungguhan - tahap 6),
+cadangan Excel untuk bundle dengan rak live, dan jalur J&T Siang satuan (memakai fungsi yang sama).
+Catatan: `main.py` membersihkan laporan Excel > 3 hari saat berjalan (perilaku biasa, termasuk file 09-12 yang dipakai tahap 0).
