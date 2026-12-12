@@ -557,8 +557,8 @@ def uji_pop_up_terbuka_tidak_menahan_pemanggil():
             import subprocess, sys
             sys.path.insert(0, {str(SRC)!r})
             import wajib_cek
-            def luncurkan(argv, **kw):      # ganti jendela dengan proses yang diam 8 detik
-                return subprocess.Popen([argv[0], "-c", "import time; time.sleep(8)"], **kw)
+            def luncurkan(argv, **kw):      # ganti jendela dengan proses yang diam 25 detik
+                return subprocess.Popen([argv[0], "-c", "import time; time.sleep(25)"], **kw)
             assert wajib_cek.popup({{"id": "x"}}, luncurkan=luncurkan)
             print("induk selesai")
         """), encoding="utf-8")
@@ -566,7 +566,9 @@ def uji_pop_up_terbuka_tidak_menahan_pemanggil():
         r = subprocess.run([sys.executable, str(skrip)], capture_output=True, text=True, timeout=60)
         lama = time.monotonic() - mulai
         assert r.returncode == 0 and "induk selesai" in r.stdout, (r.stdout, r.stderr)
-        assert lama < 6, f"pemanggil tertahan {lama:.1f} detik"
+        # batas longgar (< lama tidur proses jendela): PC yang sedang sibuk bisa butuh >6 dtk cuma untuk
+        # memulai Python; kalau pemanggil benar-benar menunggu jendela, lama >= 25 dtk.
+        assert lama < 20, f"pemanggil tertahan {lama:.1f} detik"
 
 
 def uji_main_popup_dan_tanpa_popup():

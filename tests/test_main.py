@@ -1021,6 +1021,22 @@ def uji_dari_excel_satuan_per_kurir_dan_spesial_minta_cek_kurir():
     print("  dari_excel: satuan ke folder kurirnya; SKU spesial tanpa PDF/jurnal ditandai cek_kurir")
 
 
+def uji_dari_excel_spx_standard_spesial_ke_folder_sendiri_dan_lorong_satuan():
+    """Picklist SPX Standard spesial (seharian & pagi) tanpa PDF/jurnal dipulihkan ke folder SPX-STANDARD-SPESIAL
+    (bukan SPX_STANDARD / SPX-PAGI-SPESIAL); label satuan per lorong tetap ke folder kurirnya."""
+    import pulihkan_sesi as ps
+    excel = {1: {"jenis": "SPX-STANDARD-SPESIAL-SKU-A"}, 2: {"jenis": "SHOPEE-PAGI-SPX-STANDARD-SPESIAL-SKU-B"},
+             3: {"jenis": "SPX-STANDARD-BLOK-A"}, 4: {"jenis": "SPX-1QTY-REGULER-BLOK-A1-12"}}
+    with mock.patch.object(ps, "_baca_excel_sesi", lambda folder: excel):
+        hasil = ps.dari_excel(Path("."), {})
+    assert hasil["PICK-000000001"]["subfolder"] == "SPX-STANDARD-SPESIAL", hasil
+    assert hasil["PICK-000000002"]["subfolder"] == "SPX-STANDARD-SPESIAL", hasil
+    assert hasil["PICK-000000003"]["subfolder"] == "SPX_STANDARD", hasil
+    assert hasil["PICK-000000004"]["subfolder"] == "SPX_SATUAN", hasil
+    assert "cek_kurir" not in hasil["PICK-000000001"], hasil
+    print("  dari_excel: SPX Standard spesial -> SPX-STANDARD-SPESIAL, per blok -> SPX_STANDARD, satuan lorong -> SPX_SATUAN")
+
+
 def uji_mode_uji_tidak_membuat_folder_sesi():
     with tempfile.TemporaryDirectory() as tmp:
         label = Path(tmp) / "label"
