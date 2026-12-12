@@ -50,6 +50,7 @@ bat\jalankan.bat --label --kurir jnt --sku <SKU> --jalankan
 .venv\Scripts\python tests\test_alur_gagal_ulang.py # gagal di picking/resi/PDF -> ulang -> Excel 1 baris, warna, metrik (Jubelio tiruan)
 .venv\Scripts\python tests\test_penjaga_tes.py # penjaga tes (jaringan & tulis data asli diblokir)
 .venv\Scripts\python tests\jalankan_semua.py # SEMUA tes di bawah penjaga + snapshot sebelum/sesudah (bukti data tak tersentuh)
+.venv\Scripts\python tests\test_sumber_daya.py # mode hemat RAM 8 GB, prioritas proses, gerbang RAM, pandas dimuat saat dibutuhkan
 .venv\Scripts\python tests\test_alur.py     # definisi langkah/TIPE + menu konsol (WAJIB setelah mengubah langkah/flag)
 .venv\Scripts\python tests\test_bat.py      # WAJIB setelah mengubah file .bat apa pun
 ```
@@ -435,6 +436,13 @@ project secara umum, root tidak boleh berisi file `.py`):
   `conflicted copy`, `nama (1).ext`, `nama-NAMAPC.ext`) di logs/, data/, sesi 3 hari terakhir:
   peringatan di awal proses, atau `main.py --cek-sinkron` (exit 1 kalau ada konflik/kunci dipegang
   lain). `.venv/`, `.env`, `data/operator.json` jangan disinkronkan. Tes: `tests/test_serah_terima.py`.
+- `src/sumber_daya.py` + `src/ukur_ui.py` — optimasi PC ber-RAM 8 GB (2026-12-12). `sumber_daya`: `mode_hemat()` (RAM <= 8,5 GB atau env `MODE_HEMAT=1|0`;
+  `--paralel` pulih bawaan 5 -> 3), `turunkan_prioritas()` (BELOW_NORMAL, dipanggil `pilah_satuan.main()` & pemulihan sesi supaya tidak memperlambat proses harian/cetak),
+  `periksa_ram_cukup()` (pilah/pulih ditolak 409 bila RAM bebas < 600 MB, env `RAM_BEBAS_MIN_MB`, 0 = mati). `sku_spesial.pd` = proxy malas: pandas (+numpy ~50 MB) dan reportlab
+  hanya dimuat saat dipakai, jadi `--lanjut`/`--pulihkan-sesi`/`--resi-susulan`/`--upload-iresis` tidak membayarnya - JANGAN menambah `import pandas` di level modul.
+  Server UI: `/api/sesi` di-cache (tanda = mtime folder + catatan, ETag/304), `/api/pdf` bertahap, `/api/status` (wajib-cek + operator), maks 12 request bersamaan.
+  UI web: polling berhenti saat tab tersembunyi, satu tab aktif (Web Lock), log maks 500 baris, menu Cetak memuat isi sesi/jenis hanya yang dibuka (maks 100 file per jenis).
+  Ukur sebelum/sesudah: `python src/ukur_ui.py --simpan a.json` lalu `--bandingkan a.json b.json`. Tes: `tests/test_sumber_daya.py`.
 - `src/transfer_stok.py` — jendela Transfer Stok (07.50-08.00, 09.00-09.10, 11.00-11.10, 13.00-13.10,
   15.00-15.10, 16.00-16.10): `main.py --jalankan/--lanjut` menolak (pop up Windows + log, exit 1) dan
   `jalankan_harian.mulai()` melempar `HarianError` (muncul di UI) — kecuali job hanya berisi upload IRESIS.

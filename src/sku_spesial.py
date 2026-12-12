@@ -3,6 +3,8 @@
 Pemakaian:
     python src/sku_spesial.py "laporan siap proses.xlsx" --out laporan_sku_spesial.pdf
 """
+from __future__ import annotations
+
 import argparse
 import re
 import sys
@@ -11,17 +13,25 @@ from datetime import datetime
 from itertools import combinations
 from pathlib import Path
 
-import pandas as pd
+
+
+class _PandasMalas:
+    """Pengganti `pd` yang baru memuat pandas (+numpy, ±50 MB RAM, beberapa detik) saat dipakai pertama kali.
+    Langkah yang tidak membaca Excel (--lanjut, --pulihkan-sesi, --resi-susulan, --upload-iresis, cetak) tidak
+    membayarnya. Anotasi tipe aman karena `from __future__ import annotations`."""
+
+    def __getattr__(self, nama):
+        import pandas
+        globals()["pd"] = pandas     # pemakaian berikutnya langsung ke modul asli
+        return getattr(pandas, nama)
+
+
+pd = _PandasMalas()
 
 # File Excel dari Jubelio tidak punya default style -> openpyxl selalu warning saat dibaca.
 # Tidak berpengaruh ke hasil (openpyxl otomatis pakai style default-nya sendiri).
 warnings.filterwarnings("ignore", message="Workbook contains no default style, apply openpyxl's default",
                         category=UserWarning, module="openpyxl.*")
-from reportlab.lib import colors
-from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import getSampleStyleSheet
-from reportlab.lib.units import cm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 # ---------------------------------------------------------------- konfigurasi
 KOLOM_WAJIB = ["No pesanan", "SKU", "qty", "Kurir"]
@@ -463,15 +473,20 @@ def hitung_sku_spesial(df: pd.DataFrame, nilai_pesanan: dict[str, float] | None 
 
 # ---------------------------------------------------------------- 3. PDF
 WARNA_BLOK = {
-    "A": colors.HexColor("#dbe9f6"),   # biru soft
-    "B": colors.HexColor("#dcefdc"),   # hijau soft
-    "C": colors.HexColor("#fdecd2"),   # oranye soft
-    "D": colors.HexColor("#eadcf4"),   # ungu soft
+    "A": "#dbe9f6",   # biru soft
+    "B": "#dcefdc",   # hijau soft
+    "C": "#fdecd2",   # oranye soft
+    "D": "#eadcf4",   # ungu soft
 }
 
 
 def buat_pdf(tabel: pd.DataFrame, ringkasan: dict, out: Path, waktu: datetime) -> None:
     """PDF hanya berisi tanggal & jam, lalu tabel SKU spesial beserta totalnya."""
+    from reportlab.lib import colors     # reportlab dimuat saat dibutuhkan saja (hemat RAM/startup)
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.lib.units import cm
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
     gaya = getSampleStyleSheet()
     doc = SimpleDocTemplate(str(out), pagesize=A4,
                             leftMargin=2 * cm, rightMargin=2 * cm,
@@ -501,7 +516,7 @@ def buat_pdf(tabel: pd.DataFrame, ringkasan: dict, out: Path, waktu: datetime) -
     for i, rak in enumerate(tabel["No Rak"], start=1):     # baris 1..n = baris data (0 = header)
         warna = WARNA_BLOK.get(blok_rak(rak))
         if warna:
-            gaya_tabel.append(("BACKGROUND", (0, i), (-1, i), warna))
+            gaya_tabel.append(("BACKGROUND", (0, i), (-1, i), colors.HexColor(warna)))
     t.setStyle(TableStyle(gaya_tabel))
     isi.append(t)
     doc.build(isi)

@@ -111,8 +111,6 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from pathlib import Path
 
-import pandas as pd
-
 import coba_ulang
 import nama_sesi
 import jaringan
@@ -125,6 +123,7 @@ import rekap_master_excel
 import resi_dilepas
 import serah_terima
 import snapshot_siap_proses
+import sumber_daya
 import transfer_stok
 import util_umum
 import wajib_cek
@@ -622,8 +621,9 @@ def _main() -> int:
                          "(yang bermasalah maupun tidak) ulangi tahap sesudah picklist dibuat (resi, "
                          "unduh ulang PDF, isi Excel) ke folder baru N-PEMULIHAN yang lengkap; TIDAK "
                          "membuat picklist baru. Tanpa --jalankan hanya melapor")
-    ap.add_argument("--paralel", type=int, default=5, metavar="N",
-                    help="dengan --pulihkan-sesi: jumlah picklist yang dipulihkan bersamaan (1-10, bawaan 5)")
+    ap.add_argument("--paralel", type=int, default=None, metavar="N",
+                    help="dengan --pulihkan-sesi: jumlah picklist yang dipulihkan bersamaan (1-10, bawaan 5; "
+                         "3 di PC ber-RAM <= 8 GB, lihat sumber_daya.py)")
     ap.add_argument("--tanpa-cek-sisa", action="store_true",
                     help="dipakai bersama --upload-iresis: lewati cek pesanan tak tersentuh (dipakai "
                         "upload ulang otomatis sesudah download ulang picklist gagal)")
@@ -897,6 +897,7 @@ def proses_label_sku(log: logging.Logger, token: str, df, tabel, ringkasan: dict
     # bukan dari daftar kandidat -> total di PDF selalu sama dengan yang benar-benar diproses.
     baris_aktual = [{"No Rak": h["Rak"], "SKU": h["SKU"], "Jumlah Resi": h["Total Pesanan"]}
                     for h in hasil if h.get("No Picklist")]
+    import pandas as pd      # dimuat saat dibutuhkan (lihat sku_spesial._PandasMalas)
     tabel_aktual = pd.DataFrame(baris_aktual, columns=["No Rak", "SKU", "Jumlah Resi"])
     ringkasan_aktual = {
         "total_sku_spesial": len(tabel_aktual),
@@ -1257,7 +1258,8 @@ def pulihkan_sesi_cli(log: logging.Logger, args) -> int:
         # penanda sesi asal: Pilah memakai jam proses sesi ASAL untuk syarat jendela satuan gabungan
         (tujuan / nama_sesi.NAMA_PENANDA_PULIHAN).write_text(
             json.dumps({"asal": args.pulihkan_sesi}), encoding="utf-8")
-    pekerja = max(1, min(args.paralel, 10))
+    pekerja = max(1, min(args.paralel if args.paralel is not None else sumber_daya.paralel_pulih(), 10))
+    sumber_daya.turunkan_prioritas()      # pemulihan = pekerjaan latar; jangan memperlambat proses harian/cetak
     log.info("Dikerjakan paralel: %d picklist sekaligus", pekerja)
 
     def kerja(no: str, v: dict) -> dict:

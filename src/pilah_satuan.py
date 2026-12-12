@@ -52,6 +52,7 @@ import kurasi_satuan
 import nama_sesi as pola_sesi
 import proses_label
 import resi_tercetak
+import sumber_daya
 from sku_spesial import (AWALAN_KOMPONEN_DIABAIKAN, BLOK_RAK, KURIR_DIIZINKAN, LABEL_RAK_LAINNYA, MIN_RESI,
                          PECAH_SATUAN_PER_SUB_BLOK, TINGKAT_BLOK, TINGKAT_LORONG, blok_induk, kedalaman_kelompok,
                          kedalaman_tingkat, kunci_nama_kelompok, label_kelompok, lorong_rak,
@@ -824,6 +825,7 @@ def main() -> int:
                     help="pakai/simpan hasil analisis di FILE (dipakai UI: 'Buat folder' tidak memanggil Jubelio lagi)")
     ap.add_argument("--json", action="store_true", help="cetak ringkasan JSON (untuk server_ui.py)")
     args = ap.parse_args()
+    sumber_daya.turunkan_prioritas()      # pilah = pekerjaan latar; jangan memperlambat proses harian/cetak
     logging.basicConfig(level=logging.INFO, format="%(message)s")
 
     import main as modul_main

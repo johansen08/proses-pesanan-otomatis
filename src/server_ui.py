@@ -81,6 +81,7 @@ import metrik
 import nama_sesi
 import operator_aktif as oa
 import print_spesial as ps
+import sumber_daya
 import wajib_cek
 
 ROOT = ps.ROOT
@@ -569,6 +570,7 @@ def info_status() -> dict:
 # ---------------------------------------------------------------- pilah satuan (pilah_satuan.py)
 _pilah: dict | None = None       # job pilah terakhir (satu sekaligus)
 _hal_cache: dict[tuple, int] = {}
+MAKS_CACHE_HALAMAN = 5000
 POLA_TANGGAL = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 POLA_LABEL_PILAH = re.compile(r"^\d+P?(?:-\d+P?)*(?:\+\d+P?(?:-\d+P?)*)*$")   # label hasil pilah: "1-2", "1-2+3"
 
@@ -577,6 +579,8 @@ def _jumlah_halaman(f: Path) -> int:
     st = f.stat()
     kunci = (str(f), st.st_mtime_ns, st.st_size)
     if kunci not in _hal_cache:
+        if len(_hal_cache) >= MAKS_CACHE_HALAMAN:     # batasi memori: buang yang lama (dihitung ulang bila perlu)
+            _hal_cache.clear()
         from pypdf import PdfReader
         try:
             _hal_cache[kunci] = len(PdfReader(str(f)).pages)
@@ -636,6 +640,7 @@ def mulai_pilah(data: dict, mode: str) -> None:
     hitung saja; "buat" = tulis folder hasil. ValueError kalau pilihan tidak valid, RuntimeError
     kalau job pilah sebelumnya masih berjalan."""
     global _pilah
+    sumber_daya.periksa_ram_cukup("pilah satuan")   # RuntimeError -> HTTP 409 (RAM hampir habis)
     tanggal, sesi, min_resi = data.get("tanggal"), data.get("sesi"), data.get("min_resi", 3)
     tanpa_pdf = data.get("tanpa_pdf", False)
     if not isinstance(tanpa_pdf, bool):
@@ -739,6 +744,7 @@ def mulai_pulih(data: dict, mode: str) -> None:
     (hanya membaca Jubelio), "jalankan" = SUNGGUHAN (mengubah data di Jubelio, menulis folder N-PEMULIHAN).
     ValueError = pilihan tidak valid, RuntimeError = proses lain masih berjalan."""
     global _pulih
+    sumber_daya.periksa_ram_cukup("pemulihan sesi")
     tanggal, sesi = data.get("tanggal"), data.get("sesi")
     if not isinstance(tanggal, str) or not POLA_TANGGAL.match(tanggal):
         raise ValueError("tanggal harus YYYY-MM-DD")
