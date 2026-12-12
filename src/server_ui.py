@@ -59,6 +59,7 @@ Jenis yang ditampilkan (JENIS_UI): spesial/satuan/kombinasi per kurir (J&T, SPX,
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -96,6 +97,8 @@ JENIS_UI += [("Spesial", "spesial"), ("Satuan", "satuan"), ("Kombinasi", "kombin
              ("GTL-SiCepat Spesial", "gtl-spesial"), ("GTL-SiCepat", "gtl-sicepat"), ("Urgent Lazada · skala 68%", "lazada"),
              ("SPX Standard Spesial", "spx-standard-spesial"), ("Shopee Pagi Spesial", "spx-pagi-spesial"), ("Shopee Pagi", "spx-pagi"), ("J&T Resi Siang Spesial", "jnt-siang-spesial"), ("J&T Resi Siang Satuan", "satuan-jnt-siang"), ("J&T Resi Siang", "jnt-siang"), ("SPX Standard", "spx-standard")]
 BARIS_LOG_MAKS = 400
+MAKS_REQUEST_BERSAMAAN = 12      # tab/polling berlebih mengantre, bukan menambah beban CPU/RAM
+UKURAN_POTONG_PDF = 256 * 1024   # /api/pdf dikirim bertahap, bukan seluruh file di memori
 HASIL_PILAH = ("SPESIAL-SATUAN", "SISA-SATUAN")   # awalan folder hasil pilah_satuan.py
 NAMA_KURIR_PILAH = {"JNT": "J&T", "SPX": "SPX", "LAIN": "kurir lain"}
 
@@ -180,6 +183,56 @@ def data_sesi(hari_ini: date | None = None) -> dict:
                     "jenis": [{"nama": nama_jenis_pilah(d.name), "files": files}]})
     return {"hari_ini": hari_ini.isoformat(),
             "hari": [{"tanggal": t, "sesi": per_tanggal[t]} for t in sorted(per_tanggal)]}
+
+
+# ---------------------------------------------------------------- cache /api/sesi (Fase 2 optimasi RAM/CPU)
+# data_sesi() menelusuri semua PDF 3 hari + membaca catatan sudah_dicetak/kurasi. UI memintanya tiap muat
+# ulang, jadi hasilnya (sudah jadi JSON) disimpan selama "tanda"-nya sama. Tanda = mtime SEMUA FOLDER (bukan
+# file) di bawah sesi 3 hari + mtime kedua catatan + lokasi-lokasinya; menambah/menghapus PDF mengubah mtime
+# foldernya. PDF yang ditimpa di tempat (nama sama) tidak mengubah tanda, makanya ada umur maksimal.
+UMUR_CACHE_SESI_S = 30.0
+_cache_sesi: dict = {}
+_kunci_cache_sesi = threading.Lock()
+
+
+def _mtime_ns(f: Path) -> int:
+    try:
+        return f.stat().st_mtime_ns
+    except OSError:
+        return 0
+
+
+def tanda_sesi(hari_ini: date) -> tuple:
+    """Sidik murah keadaan folder label 3 hari + catatan cetak/kurasi (hanya `stat` folder, bukan tiap PDF)."""
+    akar = ps.FOLDER_LABEL
+    folder = [(str(akar), _mtime_ns(akar))]
+    # seluruh pohon folder tiap tanggal yang tampil (sesi, subfolder jenis, dan folder hasil pilah di tingkat tanggal)
+    tumpukan = list({sesi.parent for sesi in ps.daftar_folder_sesi(akar, HARI_UI, hari_ini)})
+    while tumpukan:
+        d = tumpukan.pop()
+        folder.append((str(d), _mtime_ns(d)))
+        try:
+            with os.scandir(d) as it:
+                tumpukan += [Path(e.path) for e in it if e.is_dir()]
+        except OSError:
+            pass
+    return (str(akar), hari_ini.isoformat(), tuple(sorted(set(folder))),
+            str(ps.FILE_SUDAH_DICETAK), _mtime_ns(ps.FILE_SUDAH_DICETAK),
+            str(kurasi_satuan.FILE_KURASI), _mtime_ns(kurasi_satuan.FILE_KURASI))
+
+
+def sesi_cache(hari_ini: date | None = None) -> tuple[bytes, str]:
+    """(isi JSON /api/sesi, ETag). Dihitung ulang hanya bila tanda berubah atau cache lebih tua dari UMUR_CACHE_SESI_S."""
+    hari_ini = hari_ini or date.today()
+    tanda = tanda_sesi(hari_ini)
+    with _kunci_cache_sesi:
+        c = _cache_sesi
+        if c and c["tanda"] == tanda and time.monotonic() - c["waktu"] < UMUR_CACHE_SESI_S:
+            return c["isi"], c["etag"]
+        isi = json.dumps(data_sesi(hari_ini), ensure_ascii=False).encode("utf-8")
+        etag = '"' + hashlib.sha1(isi).hexdigest()[:20] + '"'
+        _cache_sesi.update(tanda=tanda, waktu=time.monotonic(), isi=isi, etag=etag)
+        return isi, etag
 
 
 PRINTER_VIRTUAL = ("onenote", "print to pdf", "xps", "fax", "save as pdf", "simpan sebagai pdf")
@@ -508,6 +561,11 @@ def ubah_operator(aksi, nama) -> dict:
     return info_operator()
 
 
+def info_status() -> dict:
+    """Satu jawaban untuk polling latar UI (menggantikan /api/wajib-cek + /api/operator terpisah)."""
+    return {"wajib": wajib_cek.belum_dikonfirmasi(), "operator": info_operator()}
+
+
 # ---------------------------------------------------------------- pilah satuan (pilah_satuan.py)
 _pilah: dict | None = None       # job pilah terakhir (satu sekaligus)
 _hal_cache: dict[tuple, int] = {}
@@ -803,6 +861,11 @@ class Server(ThreadingHTTPServer):
     # Windows: dengan SO_REUSEADDR, server kedua BISA bind ke port yang sudah dipakai (bukan error) -
     # matikan supaya klik dua kali tombol buka app terdeteksi lewat OSError di main().
     allow_reuse_address = False
+    _slot = threading.BoundedSemaphore(MAKS_REQUEST_BERSAMAAN)   # request berlebih menunggu, tidak ikut bekerja
+
+    def process_request_thread(self, request, client_address):
+        with self._slot:
+            super().process_request_thread(request, client_address)
 
     def handle_error(self, request, client_address):
         # Klien (tab/browser) menutup koneksi sebelum jawaban terkirim - mis. tab ditutup atau
@@ -818,14 +881,34 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):   # senyap; log cetak ada di logs/
         pass
 
-    def _kirim(self, kode: int, isi, tipe: str = "application/json; charset=utf-8") -> None:
+    def _kirim(self, kode: int, isi, tipe: str = "application/json; charset=utf-8",
+               tambahan: dict | None = None) -> None:
         body = isi if isinstance(isi, bytes) else json.dumps(isi, ensure_ascii=False).encode("utf-8")
         self.send_response(kode)
         self.send_header("Content-Type", tipe)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        header = {"Cache-Control": "no-store", **(tambahan or {})}
+        for k, v in header.items():
+            self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
+
+    def _kirim_file(self, f: Path, tipe: str) -> None:
+        """Kirim file bertahap (RAM tetap kecil walau PDF ratusan halaman)."""
+        with open(f, "rb") as fh:
+            ukuran = os.fstat(fh.fileno()).st_size
+            self.send_response(200)
+            self.send_header("Content-Type", tipe)
+            self.send_header("Content-Length", str(ukuran))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            sisa = ukuran
+            while sisa > 0:
+                potong = fh.read(min(UKURAN_POTONG_PDF, sisa))
+                if not potong:
+                    break
+                self.wfile.write(potong)
+                sisa -= len(potong)
 
     def _host_ok(self) -> bool:
         # tolak DNS-rebinding: hanya boleh diakses lewat localhost/127.0.0.1
@@ -840,7 +923,16 @@ class Handler(BaseHTTPRequestHandler):
             if url.path in ("/", "/index.html"):
                 return self._kirim(200, HTML_UI.read_bytes(), "text/html; charset=utf-8")
             if url.path == "/api/sesi":
-                return self._kirim(200, data_sesi())
+                isi, etag = sesi_cache()
+                if self.headers.get("If-None-Match") == etag:
+                    self.send_response(304)
+                    self.send_header("ETag", etag)
+                    self.send_header("Cache-Control", "no-cache")
+                    self.end_headers()
+                    return
+                return self._kirim(200, isi, tambahan={"ETag": etag, "Cache-Control": "no-cache"})
+            if url.path == "/api/status":
+                return self._kirim(200, info_status())
             if url.path == "/api/printer":
                 daftar = daftar_printer_cache()
                 return self._kirim(200, {"printer": daftar, "virtual": [p for p in daftar if printer_virtual(p)]})
@@ -867,7 +959,7 @@ class Handler(BaseHTTPRequestHandler):
                     f = ps.pilih_file_spesifik([parse_qs(url.query).get("rel", [""])[0]])[0]
                 except ps.CetakError as e:
                     return self._kirim(404, {"error": str(e)})
-                return self._kirim(200, f.read_bytes(), "application/pdf")
+                return self._kirim_file(f, "application/pdf")
             if url.path == "/api/terhenti":
                 return self._kirim(200, info_terhenti())
             if url.path == "/api/harian/info":

@@ -752,6 +752,84 @@ def uji_server_ui_pilah_satuan():
     print("  server_ui pilah: daftar sesi satuan, validasi 400/404, analisis & buat jadi job, folder hasil masuk menu Cetak")
 
 
+def _get_mentah(port, path, header=None):
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}")
+    for k, v in (header or {}).items():
+        req.add_header(k, v)
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status, dict(r.headers), r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, dict(e.headers), e.read()
+
+
+def uji_server_ui_cache_sesi_etag_pdf_bertahap_dan_status():
+    """Fase 2 optimasi: /api/sesi di-cache (tanda = mtime folder + catatan), ETag/304, /api/pdf bertahap, /api/status."""
+    hari_ini = date.today()
+    with tempfile.TemporaryDirectory() as tmp:
+        label = Path(tmp) / "label-pengiriman"
+        log_dir = Path(tmp) / "logs"
+        log_dir.mkdir()
+        folder = label / hari_ini.isoformat() / "1" / "SPESIAL"
+        _buat(folder, "PICK-000000001_SPESIAL_A_x.pdf")
+        besar = folder / "PICK-000000002_SPESIAL_B_x.pdf"
+        besar.write_bytes(b"%PDF-1.4" + b"y" * (su.UKURAN_POTONG_PDF * 3 + 123))   # > 3 potongan
+        catatan = log_dir / "sudah_dicetak.txt"
+        with mock.patch.object(ps, "FOLDER_LABEL", label), mock.patch.object(ps, "FOLDER_LOG", log_dir), \
+                mock.patch.object(ps, "FILE_SUDAH_DICETAK", catatan), \
+                mock.patch.object(su.kurasi_satuan, "FILE_KURASI", log_dir / "satuan_dikurasi.json"), \
+                mock.patch.object(su.wajib_cek, "belum_dikonfirmasi", return_value=None):
+            su._cache_sesi.clear()
+            server = ThreadingHTTPServer(("127.0.0.1", 0), su.Handler)
+            port = server.server_address[1]
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                panggilan = []
+                asli = su.data_sesi
+                def hitung(*a, **k):
+                    panggilan.append(1)
+                    return asli(*a, **k)
+                with mock.patch.object(su, "data_sesi", hitung):
+                    k1, h1, b1 = _get_mentah(port, "/api/sesi")
+                    k2, h2, b2 = _get_mentah(port, "/api/sesi")
+                    assert k1 == k2 == 200 and b1 == b2 and len(panggilan) == 1, "panggilan ke-2 harus dari cache"
+                    etag = h1["ETag"]
+                    assert h1["Cache-Control"] == "no-cache" and etag == h2["ETag"]
+                    k3, _, b3 = _get_mentah(port, "/api/sesi", {"If-None-Match": etag})
+                    assert k3 == 304 and b3 == b"", "ETag sama -> 304 tanpa isi"
+                    # PDF baru di folder -> tanda berubah -> dihitung ulang, ETag berbeda
+                    time.sleep(0.02)
+                    _buat(folder, "PICK-000000003_SPESIAL_C_x.pdf")
+                    k4, h4, b4 = _get_mentah(port, "/api/sesi", {"If-None-Match": etag})
+                    assert k4 == 200 and len(panggilan) == 2 and h4["ETag"] != etag
+                    assert b"PICK-000000003" in b4
+                    # catatan sudah_dicetak berubah -> dihitung ulang
+                    catatan.write_text(str((folder / "PICK-000000001_SPESIAL_A_x.pdf").resolve()) + "\n", encoding="utf-8")
+                    k5, _, b5 = _get_mentah(port, "/api/sesi")
+                    assert len(panggilan) == 3 and json.loads(b5)["hari"][0]["sesi"][0]["jenis"][0]["files"][0]["done"] is True
+                    # cache lebih tua dari umur maksimal -> dihitung ulang walau tanda sama
+                    with mock.patch.object(su, "UMUR_CACHE_SESI_S", 0.0):
+                        _get_mentah(port, "/api/sesi")
+                    assert len(panggilan) == 4
+
+                # --- /api/pdf dikirim bertahap & utuh
+                rel = f"{hari_ini.isoformat()}/1/SPESIAL/{besar.name}"
+                kode, h, isi = _get_mentah(port, "/api/pdf?rel=" + rel)
+                assert kode == 200 and isi == besar.read_bytes() and int(h["Content-Length"]) == len(isi)
+                assert _panggil(port, "/api/pdf?rel=../../x.pdf")[0] == 404
+
+                # --- /api/status = wajib-cek + operator dalam satu jawaban
+                kode, st = _panggil(port, "/api/status")
+                assert kode == 200 and st["wajib"] is None and {"aktif", "daftar", "terkunci"} <= set(st["operator"]), st
+                assert _panggil(port, "/api/status", host="evil.example.com")[0] == 403
+            finally:
+                server.shutdown()
+                su._cache_sesi.clear()
+    # batas request bersamaan
+    assert isinstance(su.Server._slot, threading.BoundedSemaphore) and su.MAKS_REQUEST_BERSAMAAN >= 4
+    print("  server_ui: cache sesi (hit/miss/ETag 304/umur), PDF bertahap utuh, /api/status gabungan, batas request")
+
+
 def PENANDA_TIDAK_BOCOR(lines):
     """Baris ringkasan JSON tidak ikut ke log yang tampil di UI."""
     return not any(l.startswith("##HASIL##") for l in lines)
