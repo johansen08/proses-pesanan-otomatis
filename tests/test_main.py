@@ -601,6 +601,8 @@ def uji_event_jnt_siang_diterima_tanpa_kurir_dan_kelas_jenis_pulihan_per_kurir()
     assert ps.kelas_jenis("JNTNDD-KOMBINASI-REGULER-LAINNYA") == "kombinasi-JNTNDD"
     assert ps.kelas_jenis("SPX-1QTY-REGULER-BLOK-A") == "satuan-SPX"
     assert ps.kelas_jenis("SPX-STANDARD-BLOK-B") == "spx-standard"
+    assert ps.kelas_jenis("SPX-STANDARD-SPESIAL-SKU-A") == ps.kelas_jenis("SHOPEE-PAGI-SPX-STANDARD-SPESIAL-SKU-A") \
+        == "spx-standard-spesial" and ps.bawaan_jenis("spx-standard-spesial") == (None, "SPX-STANDARD-SPESIAL")
     assert ps.kelas_jenis("SHOPEE-PAGI-SPX-STANDARD-BLOK-A") == "spx-pagi"
     assert ps.kelas_jenis("1QTY-REGULER-BLOK-B") == "satuan" and ps.kelas_jenis("KOMBINASI-REGULER-BLOK-A") == "kombinasi"
     assert ps.kelas_jenis("T01-PTAA-5") == "spesial"                     # SKU biasa tetap spesial

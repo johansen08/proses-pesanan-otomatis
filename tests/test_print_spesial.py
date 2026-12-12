@@ -128,6 +128,48 @@ def uji_daftar_label_spesial_folder_kosong():
         print("  daftar_label_spesial: list kosong kalau tidak ada label spesial")
 
 
+def uji_spx_standard_spesial_terpisah_dari_spx_standard():
+    """SPX Standard spesial (seharian & pagi) wajib tidak tercampur dengan SPX Standard per blok / Shopee Pagi
+    spesial - baik di sesi baru (folder SPX-STANDARD-SPESIAL) maupun sesi lama (folder SPX_STANDARD & SPX-PAGI-SPESIAL)."""
+    blok = "PICK-000400001_SPX-STANDARD-BLOK-A_2026-12-12_080000.pdf"
+    spesial = "PICK-000400002_SPX-STANDARD-SPESIAL-SKU-A_2026-12-12_080100.pdf"
+    pagi_spesial = "PICK-000400003_SHOPEE-PAGI-SPX-STANDARD-SPESIAL-SKU-B_2026-12-12_080200.pdf"
+    hemat_spesial = "PICK-000400004_SHOPEE-PAGI-SPESIAL-SKU-C_2026-12-12_080300.pdf"
+    pagi_blok = "PICK-000400005_SHOPEE-PAGI-SPX-STANDARD-BLOK-A_2026-12-12_080400.pdf"
+    with tempfile.TemporaryDirectory() as tmp:
+        baru, lama = Path(tmp) / "1", Path(tmp) / "2"
+        # sesi baru: spesial (seharian + pagi) di folder sendiri
+        for sub, nama in (("SPX_STANDARD", blok), ("SPX-STANDARD-SPESIAL", spesial),
+                          ("SPX-STANDARD-SPESIAL", pagi_spesial), ("SPX-PAGI-SPESIAL", hemat_spesial),
+                          ("SPX_PAGI", pagi_blok)):
+            (baru / sub).mkdir(parents=True, exist_ok=True)
+            _buat(baru / sub, nama)
+        # sesi lama: spesial tercampur di SPX_STANDARD (seharian) & SPX-PAGI-SPESIAL (pagi)
+        for sub, nama in (("SPX_STANDARD", blok), ("SPX_STANDARD", spesial),
+                          ("SPX-PAGI-SPESIAL", pagi_spesial), ("SPX-PAGI-SPESIAL", hemat_spesial)):
+            (lama / sub).mkdir(parents=True, exist_ok=True)
+            _buat(lama / sub, nama)
+        for folder in (baru, lama):
+            nama = lambda j: sorted(f.name for f in ps.daftar_label(folder, j))
+            assert nama("spx-standard") == [blok], (folder, nama("spx-standard"))
+            assert nama("spx-standard-spesial") == sorted([spesial, pagi_spesial]), nama("spx-standard-spesial")
+            assert nama("spx-pagi-spesial") == [hemat_spesial], nama("spx-pagi-spesial")
+            assert not set(nama("spx-standard")) & set(nama("spx-standard-spesial"))
+        # paket SPX Standard: tiap jenis dicetak sendiri-sendiri (spesial dulu), tak ada file ganda/tercampur
+        assert ps.PAKET["spx-standard"][1] == ["spx-standard-spesial", "spx-pagi", "spx-standard"]
+        urut, lap = ps.kumpulkan_label(baru, ps.PAKET["spx-standard"][1], sudah=set())
+        assert [l["jenis"] for l in lap] == ["spx-standard-spesial", "spx-pagi", "spx-standard"]
+        assert [l["akan_dicetak"] for l in lap] == [2, 1, 1], lap
+        assert [f.name for f in urut[:2]] == [spesial, pagi_spesial] and urut[2].name == pagi_blok and urut[3].name == blok
+        assert ps.JENIS_LABEL["spx-standard-spesial"][0] == "SPX-STANDARD-SPESIAL"
+    # tersedia di menu (pilihan satu jenis + grup HARIAN) dan UI
+    assert any(j == ["spx-standard-spesial"] for _, grup in ps.MENU for _, j in grup)
+    import server_ui
+    assert ("SPX Standard Spesial", "spx-standard-spesial") in server_ui.JENIS_UI
+    assert [j for _, j in server_ui.JENIS_UI].index("spx-standard-spesial") < [j for _, j in server_ui.JENIS_UI].index("spx-pagi-spesial")
+    print("  SPX Standard spesial: jenis sendiri, tidak tercampur dengan spx-standard / spx-pagi-spesial (sesi baru & lama)")
+
+
 def uji_daftar_label_gtl_sicepat_hanya_file_gtl_sicepat():
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)

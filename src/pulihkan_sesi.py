@@ -79,8 +79,8 @@ def kelas_jenis(nama: str) -> str:
     n = nama_label_file(nama).upper()
     if (m := POLA_KURIR_BAGIAN.match(n)):
         return f"{'satuan' if m.group(2).startswith('1QTY') else 'kombinasi'}-{m.group(1)}"
-    if n.startswith("SHOPEE-PAGI-SPX-STANDARD-SPESIAL-"):
-        return "spx-pagi-spesial"
+    if n.startswith(("SHOPEE-PAGI-SPX-STANDARD-SPESIAL-", "SPX-STANDARD-SPESIAL-")):
+        return "spx-standard-spesial"
     if n.startswith("SPX-STANDARD"):
         return "spx-standard"
     if n.startswith("1QTY-REGULER"):
@@ -109,7 +109,7 @@ def kelas_jenis(nama: str) -> str:
 # (tag, subfolder) bawaan per jenis kalau tidak ada contoh lain di sesi yang sama
 BAWAAN_JENIS = {"satuan": (None, "SATUAN"), "kombinasi": (None, "KOMBINASI"), "urgent": (None, "URGENT"),
                 "gtl-spesial": (None, "GTL_SICEPAT_SPESIAL"),
-                "spx-pagi-spesial": (None, "SPX-PAGI-SPESIAL"),
+                "spx-pagi-spesial": (None, "SPX-PAGI-SPESIAL"), "spx-standard-spesial": (None, "SPX-STANDARD-SPESIAL"),
                 "jnt-siang-spesial": (None, "JNT-SIANG-SPESIAL"), "jnt-siang-satuan": (None, "JNTSIANG_SATUAN"),
                 "spx-pagi": (None, "SPX_PAGI"), "jnt-siang": (None, "JNT_SIANG"), "sampel": (None, None),
                 "spx-standard": (None, "SPX_STANDARD"), "spesial": ("SPESIAL", None)}

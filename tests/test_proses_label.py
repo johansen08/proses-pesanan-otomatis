@@ -2439,9 +2439,9 @@ def uji_spx_standard_spesial_dulu_lalu_sisanya_per_blok():
     sekarang = dt.datetime(2026, 9, 29, 13, 0, 0, tzinfo=pl.WIB)
     asli = pl.lanjutkan_picklist
     for pagi, label_spesial, sub_spesial, label_blok, sub_blok in (
-            (False, "SPX-STANDARD-SPESIAL-SKU-A", pl.SUBFOLDER_SPX_STANDARD,
+            (False, "SPX-STANDARD-SPESIAL-SKU-A", pl.SUBFOLDER_SPX_STANDARD_SPESIAL,
              "SPX-STANDARD-BLOK", pl.SUBFOLDER_SPX_STANDARD),
-            (True, "SHOPEE-PAGI-SPX-STANDARD-SPESIAL-SKU-A", pl.SUBFOLDER_SPX_PAGI_SPESIAL,
+            (True, "SHOPEE-PAGI-SPX-STANDARD-SPESIAL-SKU-A", pl.SUBFOLDER_SPX_STANDARD_SPESIAL,
              "SHOPEE-PAGI-SPX-STANDARD-BLOK", pl.SUBFOLDER_SPX_PAGI)):
         j = JubelioPalsuStdSpesial()
         if pagi:     # hanya id 1-3 yang jam pesannya <= 12:00; SKU-A x3 tetap spesial
@@ -2465,9 +2465,11 @@ def uji_spx_standard_spesial_dulu_lalu_sisanya_per_blok():
         assert [(s, n, f) for s, n, f in panggilan] == [(label_spesial, 3, sub_spesial)], (pagi, panggilan)
         info = pl._spesial_terpisah(label_spesial)
         assert info and info[1] == sub_spesial, info
-    assert pl.SUBFOLDER_SPX_STANDARD == "SPX_STANDARD"
+        assert info[2] == f"SPX-STANDARD-SPESIAL/{pl.NAMA_DETAIL_SPESIAL_SPX_STANDARD}", info
+    assert pl.SUBFOLDER_SPX_STANDARD == "SPX_STANDARD" and pl.SUBFOLDER_SPX_STANDARD_SPESIAL == "SPX-STANDARD-SPESIAL"
+    assert pl.SUBFOLDER_SPX_STANDARD_SPESIAL not in (pl.SUBFOLDER_SPX_STANDARD, pl.SUBFOLDER_SPX_PAGI_SPESIAL)
     print("  SPX Standard spesial (seharian & pagi): SKU >= MIN_RESI jadi picklist SPESIAL-<SKU> "
-          "(SPX_STANDARD / SPX-PAGI-SPESIAL), detail resi terpetakan lewat SPESIAL_TERPISAH")
+          "(folder SPX-STANDARD-SPESIAL, terpisah dari SPX_STANDARD), detail resi terpetakan lewat SPESIAL_TERPISAH")
 
 
 def uji_spx_standard_shopee_pagi_dibatasi_jam_12():

@@ -47,7 +47,8 @@ perlu buka file PDF satu-satu secara manual. Ada 29 jenis; 4 jenis harian punya 
 | `spesial-jnt-ndd` / `satuan-jnt-ndd` / `kombinasi-jnt-ndd` | menu: EVENT | `JNTNDD_SPESIAL` / `JNTNDD_SATUAN` / `JNTNDD_KOMBINASI` | `--event --kurir jnt-ndd` (J&T NEXT-DAY DELIVERY) |
 | `spesial-spx-hemat` / `satuan-spx-hemat` / `kombinasi-spx-hemat` | menu: EVENT | `SPXHEMAT_SPESIAL` / `SPXHEMAT_SATUAN` / `SPXHEMAT_KOMBINASI` | `--event --kurir spx-hemat` |
 | `spesial-spx-hemat-pagi` / `satuan-spx-hemat-pagi` / `kombinasi-spx-hemat-pagi` | menu: EVENT | `SPXHEMATPAGI_SPESIAL` / `SPXHEMATPAGI_SATUAN` / `SPXHEMATPAGI_KOMBINASI` | `--event --kurir spx-hemat-pagi` (Shopee Pagi, s.d. 12:00) |
-| `spx-standard` | menu: EVENT | `SPX_STANDARD` (`SPX-STANDARD-BLOK-*`) — semua PDF | `--spx-standard` |
+| `spx-standard` | menu: EVENT | `SPX_STANDARD` (`SPX-STANDARD-BLOK-*`) — semua PDF per blok, **tanpa** spesial | `--spx-standard` |
+| `spx-standard-spesial` | menu: HARIAN & EVENT | `SPX-STANDARD-SPESIAL` (`SPX-STANDARD-SPESIAL-<SKU>` seharian + `SHOPEE-PAGI-SPX-STANDARD-SPESIAL-<SKU>` pagi), **selalu dicetak terpisah** dari `spx-standard`/`spx-pagi-spesial`; sesi lama yang menaruhnya di `SPX_STANDARD`/`SPX-PAGI-SPESIAL` dikenali lewat nama file | `--spx-standard [--pagi] --spesial-saja` |
 | `spx-pagi` (sudah ada) | menu: EVENT | `SPX_PAGI` — di mode event juga berisi `SHOPEE-PAGI-SPX-STANDARD-BLOK-*` | `--spx-standard --pagi` |
 
 `tests/test_print_spesial.py` menjaga agar setiap jenis & paket terjangkau dari menu, daftar `.bat`
@@ -158,10 +159,10 @@ Pilih grup, lalu pilihan (0 = kembali). Pilihan berupa **paket** mencetak bebera
 
 | Paket (`--paket`) | Isi, berurutan |
 |---|---|
-| `event-semua` | J&T (spesial, satuan, kombinasi) → J&T NDD (3 jenis) → SPX Hemat Pagi (3 jenis) → SPX Hemat (3 jenis) → SPX Standard (`spx-pagi`, `spx-standard`) |
+| `event-semua` | J&T (spesial, satuan, kombinasi) → J&T NDD (3 jenis) → SPX Hemat Pagi (3 jenis) → SPX Hemat (3 jenis) → SPX Standard (`spx-standard-spesial`, `spx-pagi`, `spx-standard`) |
 | `jnt` / `spx` | spesial → satuan → kombinasi kurir itu |
 | `spx-hemat` / `spx-hemat-pagi` | spesial → satuan → kombinasi |
-| `spx-standard` | `spx-pagi` → `spx-standard` |
+| `spx-standard` | `spx-standard-spesial` → `spx-pagi` → `spx-standard` (tiap jenis satu kelompok cetak, tidak tercampur) |
 | `jnt-ndd` | spesial → satuan → kombinasi J&T NDD |
 | `event-urgent-siang` | `gtl-spesial` → `gtl-sicepat` → `jnt-siang-spesial` → `satuan-jnt-siang` → `jnt-siang` |
 | `pilah-satuan` | `spesial-satuan` → `sisa-satuan` |

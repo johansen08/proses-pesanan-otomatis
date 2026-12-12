@@ -34,7 +34,10 @@ subfolder terkait jenis yang dipilih lewat --jenis (lihat JENIS_LABEL):
                         spx-hemat). J&T mode event memakai jenis yang SUDAH ada (spesial-jnt dst).
   --jenis spesial-spx-hemat-pagi / satuan-spx-hemat-pagi / kombinasi-spx-hemat-pagi -> subfolder
                         SPXHEMATPAGI_* (--event --kurir spx-hemat-pagi, Shopee Pagi s.d. 12:00).
-  --jenis spx-standard -> subfolder SPX_STANDARD (--spx-standard), SEMUA PDF ikut
+  --jenis spx-standard-spesial -> subfolder SPX-STANDARD-SPESIAL (--spx-standard --spesial-saja, seharian + pagi), per
+                        SKU; SELALU terpisah dari spx-standard. Sesi lama (spesial di SPX_STANDARD / SPX-PAGI-SPESIAL)
+                        dikenali lewat nama file (SPX-STANDARD-SPESIAL-*, SHOPEE-PAGI-SPX-STANDARD-SPESIAL-*).
+  --jenis spx-standard -> subfolder SPX_STANDARD (--spx-standard), semua PDF per blok (TANPA spesial)
                         (SPX-STANDARD-BLOK-*). Versi Shopee Pagi-nya (--spx-standard --pagi)
                         masuk SPX_PAGI, tercetak lewat --jenis spx-pagi.
 Beberapa jenis bisa dicetak dalam SATU sesi (printer dipilih sekali, konfirmasi sekali):
@@ -141,8 +144,8 @@ import util_umum
 from proses_label import (KURIR_KODE_FILE_SEMUA, KURIR_LABEL_FILE, KURIR_LABEL_FILE_EVENT,
                            SUBFOLDER_GTL_SPESIAL, SUBFOLDER_JNT_SIANG, SUBFOLDER_JNT_SIANG_SATUAN,
                            SUBFOLDER_JNT_SIANG_SPESIAL, SUBFOLDER_KOMBINASI, SUBFOLDER_SATUAN,
-                           SUBFOLDER_SPX_PAGI, SUBFOLDER_SPX_PAGI_SPESIAL, SUBFOLDER_SPX_STANDARD, SUBFOLDER_URGENT,
-                           TAG_SPESIAL)
+                           SUBFOLDER_SPX_PAGI, SUBFOLDER_SPX_PAGI_SPESIAL, SUBFOLDER_SPX_STANDARD,
+                           SUBFOLDER_SPX_STANDARD_SPESIAL, SUBFOLDER_URGENT, TAG_SPESIAL)
 
 ROOT = Path(__file__).resolve().parent.parent   # root project, bukan folder src/ ini
 FOLDER_LABEL = ROOT / "label-pengiriman"
@@ -182,8 +185,14 @@ POLA_PICK = re.compile(r"^PICK-0*(\d+)_.*\.pdf$", re.IGNORECASE)
 # Subfolder URGENT dipakai bersama Lazada, GTL-SiCepat & JNE-LEX, jadi jenis gtl-sicepat/lazada
 # disaring lewat nama file (memuat nama skenarionya, lihat SKENARIO_URGENT di proses_label.py).
 POLA_LAZADA = re.compile(r"^PICK-\d+_LAZADA_", re.IGNORECASE)
+POLA_SPX_STANDARD_SPESIAL = re.compile(r"^PICK-\d+_(?:SHOPEE-PAGI-)?SPX-STANDARD-SPESIAL-", re.IGNORECASE)
 FILTER_NAMA = {"gtl-sicepat": re.compile(r"^PICK-\d+_GTL-SICEPAT", re.IGNORECASE),
-               "lazada": POLA_LAZADA}
+               "lazada": POLA_LAZADA,
+               # SPX Standard spesial: sesi baru di folder sendiri, sesi lama di SPX_STANDARD / SPX-PAGI-SPESIAL
+               "spx-standard-spesial": POLA_SPX_STANDARD_SPESIAL}
+# Jenis yang TIDAK boleh memuat file ini (SPX Standard spesial wajib terpisah dari SPX Standard & Shopee Pagi
+# spesial, juga di sesi lama yang menaruhnya di folder yang sama).
+FILTER_NAMA_KECUALI = {"spx-standard": POLA_SPX_STANDARD_SPESIAL, "spx-pagi-spesial": POLA_SPX_STANDARD_SPESIAL}
 
 # Label Lazada (template "Label Pengiriman Lazada" = A5 148x210 mm, lihat isFromLz di
 # proses_label.py) dicetak di kertas label 100x150 mm dengan skala 68% - sama dengan cetak
@@ -218,7 +227,9 @@ JENIS_LABEL: dict[str, list[str]] = {
        for dasar, sub in (("spesial", TAG_SPESIAL), ("satuan", SUBFOLDER_SATUAN),
                           ("kombinasi", SUBFOLDER_KOMBINASI))
        for kode in ("jnt-ndd", "spx-hemat", "spx-hemat-pagi")},
-    "spx-standard": [SUBFOLDER_SPX_STANDARD],   # SPX Standard seharian (--spx-standard)
+    "spx-standard": [SUBFOLDER_SPX_STANDARD],   # SPX Standard seharian (--spx-standard), tanpa spesialnya
+    # SKU spesial SPX Standard (seharian & pagi), SELALU terpisah dari spx-standard; folder lama ikut (disaring nama)
+    "spx-standard-spesial": [SUBFOLDER_SPX_STANDARD_SPESIAL, SUBFOLDER_SPX_STANDARD, SUBFOLDER_SPX_PAGI_SPESIAL],
     "spx-pagi-spesial": [SUBFOLDER_SPX_PAGI_SPESIAL],   # SKU spesial Shopee Pagi (SEMUA PDF ikut)
     "spx-pagi": [SUBFOLDER_SPX_PAGI],      # Shopee Pagi (--shopee-pagi), SEMUA PDF ikut
     "jnt-siang-spesial": [SUBFOLDER_JNT_SIANG_SPESIAL],   # SKU spesial J&T Resi Siang (SEMUA PDF ikut)
@@ -243,7 +254,7 @@ _SPX = ["spesial-spx", "satuan-spx", "kombinasi-spx"]
 _JNT_NDD = ["spesial-jnt-ndd", "satuan-jnt-ndd", "kombinasi-jnt-ndd"]
 _HEMAT = ["spesial-spx-hemat", "satuan-spx-hemat", "kombinasi-spx-hemat"]
 _HEMAT_PAGI = ["spesial-spx-hemat-pagi", "satuan-spx-hemat-pagi", "kombinasi-spx-hemat-pagi"]
-_STANDARD = ["spx-pagi", "spx-standard"]
+_STANDARD = ["spx-standard-spesial", "spx-pagi", "spx-standard"]   # spesial (per SKU) dulu, tidak tercampur per blok
 _PILAH = ["spesial-satuan", "sisa-satuan"]
 # Urgent GTL/SiCepat + J&T Resi Siang (langkah event yang bukan per kurir): spesial dulu, lalu satuan, lalu per blok
 _E_URGENT_SIANG = ["gtl-spesial", "gtl-sicepat", "jnt-siang-spesial", "satuan-jnt-siang", "jnt-siang"]
@@ -254,7 +265,7 @@ PAKET: dict[str, tuple[str, list[str]]] = {
     "jnt-ndd": ("Semua J&T NEXT-DAY DELIVERY (spesial + satuan + kombinasi)", _JNT_NDD),
     "spx-hemat": ("Semua SPX Hemat (spesial + satuan + kombinasi)", _HEMAT),
     "spx-hemat-pagi": ("Semua SPX Hemat Pagi (spesial + satuan + kombinasi)", _HEMAT_PAGI),
-    "spx-standard": ("SPX Standard (pagi + seharian)", _STANDARD),
+    "spx-standard": ("SPX Standard (spesial -> pagi -> seharian, dicetak terpisah)", _STANDARD),
     "event-urgent-siang": ("Urgent GTL & SiCepat + J&T Resi Siang (spesial -> satuan -> per blok)", _E_URGENT_SIANG),
     "event-semua": ("SEMUA EVENT berurutan: J&T -> J&T NDD -> SPX Hemat Pagi -> SPX Hemat -> SPX Standard",
                     _JNT + _JNT_NDD + _HEMAT_PAGI + _HEMAT + _STANDARD),
@@ -280,6 +291,7 @@ MENU: list[tuple[str, list[tuple[str, list[str]]]]] = [
         ("GTL & SICEPAT (per blok)", ["gtl-sicepat"]),
         ("SHOPEE PAGI SPESIAL (SPX s.d. 12.00, per SKU)", ["spx-pagi-spesial"]),
         ("SHOPEE PAGI (SPX s.d. 12.00, per blok)", ["spx-pagi"]),
+        ("SPX STANDARD SPESIAL (per SKU, pagi + seharian)", ["spx-standard-spesial"]),
         ("J&T RESI SIANG SPESIAL (s.d. 15.00, per SKU)", ["jnt-siang-spesial"]),
         ("J&T RESI SIANG SATUAN (s.d. 15.00, per blok)", ["satuan-jnt-siang"]),
         ("J&T RESI SIANG (s.d. 15.00, per blok)", ["jnt-siang"]),
@@ -404,13 +416,15 @@ def daftar_label(folder_sesi: Path, jenis: str, saring_nama: bool = True) -> lis
         return kurasi_satuan.daftar_hasil(folder_sesi, JENIS_HASIL_PILAH[jenis])
     pola = POLA_SPESIAL if jenis.startswith("spesial") else POLA_PICK
     filter_nama = FILTER_NAMA.get(jenis) if saring_nama else None
+    kecuali = FILTER_NAMA_KECUALI.get(jenis) if saring_nama else None
     berlabel = []
     for urutan, nama_folder in enumerate(JENIS_LABEL[jenis]):
         folder = folder_sesi / nama_folder
         if not folder.is_dir():
             continue
         for f in folder.iterdir():
-            if f.is_file() and (filter_nama is None or filter_nama.match(f.name)):
+            if f.is_file() and (filter_nama is None or filter_nama.match(f.name)) \
+                    and not (kecuali and kecuali.match(f.name)):
                 cocok = pola.match(f.name)
                 if cocok:
                     berlabel.append(((urutan, int(cocok.group(1))), f))

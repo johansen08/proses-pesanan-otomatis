@@ -162,7 +162,11 @@ TAG_SPESIAL = "SPESIAL"
 # print-out Lazada/GTL-SiCepat (urgent), 1 qty reguler (satuan), dan kombinasi/multi-qty
 # reguler (kombinasi) tanpa harus baca nama file satu-satu.
 SUBFOLDER_URGENT = "URGENT"            # Alur 2: Lazada, GTL-SiCepat & JNE-LEX (semua skenario)
-SUBFOLDER_SPX_STANDARD = "SPX_STANDARD"   # Alur 6 (event): SPX Standard per blok + SKU spesialnya
+SUBFOLDER_SPX_STANDARD = "SPX_STANDARD"   # Alur 6 (event): SPX Standard per blok (SKU spesialnya TERPISAH, lihat bawah)
+# SKU spesial SPX Standard (seharian & pagi) wajib terpisah dari SPX Standard per blok supaya tidak tercampur
+# saat dicetak (jenis cetak spx-standard-spesial). Sesi sebelum 2026-12-12 menaruhnya di SPX_STANDARD (seharian)
+# dan SPX-PAGI-SPESIAL (pagi) - print_spesial.py masih mengenalinya lewat nama file.
+SUBFOLDER_SPX_STANDARD_SPESIAL = "SPX-STANDARD-SPESIAL"
 SUBFOLDER_SPX_PAGI_SPESIAL = "SPX-PAGI-SPESIAL"   # Alur 4: SKU spesial Shopee Pagi (SPX <= 12.00), dipisah dari SPX_PAGI
 SUBFOLDER_GTL_SPESIAL = "GTL_SICEPAT_SPESIAL"   # Alur 2: SKU spesial GTL-SiCepat (dipisah dari URGENT supaya mudah dicetak bulk)
 SUBFOLDER_SATUAN = "SATUAN"            # Alur 3 bagian "1qty" (1 SKU qty 1, bukan spesial)
@@ -355,11 +359,11 @@ AWALAN_LABEL_JNT_SIANG_SPESIAL = "JNT-SIANG-SPESIAL-"
 NAMA_DETAIL_SPESIAL_JNT_SIANG = "detail-resi-spesial-jnt-siang.xlsx"
 
 # SKU spesial SPX Standard (mode event, `--spx-standard --spesial-saja`): seharian label
-# "SPX-STANDARD-SPESIAL-<SKU>" di SUBFOLDER_SPX_STANDARD; versi pagi "SHOPEE-PAGI-SPX-STANDARD-SPESIAL-<SKU>"
-# di SUBFOLDER_SPX_PAGI_SPESIAL (ikut jenis cetak spx-pagi-spesial, detail resi file Shopee Pagi yang sama).
+# "SPX-STANDARD-SPESIAL-<SKU>", versi pagi "SHOPEE-PAGI-SPX-STANDARD-SPESIAL-<SKU>"; KEDUANYA di
+# SUBFOLDER_SPX_STANDARD_SPESIAL (jenis cetak spx-standard-spesial, terpisah dari spx-standard & spx-pagi-spesial).
 AWALAN_LABEL_SPX_STANDARD_SPESIAL = "SPX-STANDARD-SPESIAL-"
 AWALAN_LABEL_SPX_STANDARD_PAGI_SPESIAL = "SHOPEE-PAGI-SPX-STANDARD-SPESIAL-"
-NAMA_DETAIL_SPESIAL_SPX_STANDARD = "detail-resi-spesial-spx-standard.xlsx"   # DI DALAM folder SUBFOLDER_SPX_STANDARD
+NAMA_DETAIL_SPESIAL_SPX_STANDARD = "detail-resi-spesial-spx-standard.xlsx"   # DI DALAM folder SUBFOLDER_SPX_STANDARD_SPESIAL
 
 # awalan label picklist SPESIAL bersubfolder sendiri -> (subfolder, path detail resi relatif folder sesi)
 SPESIAL_TERPISAH = {
@@ -368,10 +372,10 @@ SPESIAL_TERPISAH = {
                                     f"{SUBFOLDER_SPX_PAGI_SPESIAL}/{NAMA_DETAIL_SPESIAL_SPX_PAGI}"),
     AWALAN_LABEL_JNT_SIANG_SPESIAL: (SUBFOLDER_JNT_SIANG_SPESIAL,
                                      f"{SUBFOLDER_JNT_SIANG_SPESIAL}/{NAMA_DETAIL_SPESIAL_JNT_SIANG}"),
-    AWALAN_LABEL_SPX_STANDARD_SPESIAL: (SUBFOLDER_SPX_STANDARD,
-                                        f"{SUBFOLDER_SPX_STANDARD}/{NAMA_DETAIL_SPESIAL_SPX_STANDARD}"),
-    AWALAN_LABEL_SPX_STANDARD_PAGI_SPESIAL: (SUBFOLDER_SPX_PAGI_SPESIAL,
-                                             f"{SUBFOLDER_SPX_PAGI_SPESIAL}/{NAMA_DETAIL_SPESIAL_SPX_PAGI}"),
+    AWALAN_LABEL_SPX_STANDARD_SPESIAL: (SUBFOLDER_SPX_STANDARD_SPESIAL,
+                                        f"{SUBFOLDER_SPX_STANDARD_SPESIAL}/{NAMA_DETAIL_SPESIAL_SPX_STANDARD}"),
+    AWALAN_LABEL_SPX_STANDARD_PAGI_SPESIAL: (SUBFOLDER_SPX_STANDARD_SPESIAL,
+                                             f"{SUBFOLDER_SPX_STANDARD_SPESIAL}/{NAMA_DETAIL_SPESIAL_SPX_STANDARD}"),
 }
 
 
@@ -1878,9 +1882,9 @@ def proses_spx_standard(k: Klien, file_riwayat: Path, folder_label: Path, pagi: 
                         blok_dari_excel: dict[str, str] | None = None,
                         spesial_saja: bool = False) -> list[dict]:
     """Picklist SPX Standard. Dua langkah TERPISAH (alur.py, spesial dulu): `spesial_saja` True = HANYA SKU
-    yang punya >= MIN_RESI pesanan (picklist "SPX-STANDARD-SPESIAL-<SKU>" di SUBFOLDER_SPX_STANDARD +
-    detail-resi-spesial-spx-standard.xlsx; versi pagi "SHOPEE-PAGI-SPX-STANDARD-SPESIAL-<SKU>" di
-    SUBFOLDER_SPX_PAGI_SPESIAL); False = sisanya digabung (TANPA dipisah satuan/kombinasi), dipecah per
+    yang punya >= MIN_RESI pesanan (picklist "SPX-STANDARD-SPESIAL-<SKU>" + versi pagi
+    "SHOPEE-PAGI-SPX-STANDARD-SPESIAL-<SKU>", keduanya di SUBFOLDER_SPX_STANDARD_SPESIAL dengan
+    detail-resi-spesial-spx-standard.xlsx); False = sisanya digabung (TANPA dipisah satuan/kombinasi), dipecah per
     BLOK rak gudang (A/B/C/D/LAINNYA - lihat _kelompok_spx_standard()/_proses_subkelompok()), masing-masing
     dipecah lagi kalau > MAKS_PESANAN_PICKLIST. Label/nama file "SPX-STANDARD-BLOK-A" dst, disimpan di
     SUBFOLDER_SPX_STANDARD. `pagi`: versi Shopee Pagi di hari event - hanya pesanan Shopee jam
