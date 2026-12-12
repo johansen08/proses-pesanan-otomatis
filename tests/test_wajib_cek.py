@@ -768,8 +768,8 @@ def uji_server_ui_endpoint_wajib_cek():
 def uji_halaman_ui_punya_pop_up_wajib_cek():
     """Penjaga statis; perilaku di browser (tampil, tak bisa ditutup Esc/latar, sinkron) diuji manual."""
     html = su.HTML_UI.read_text(encoding="utf-8")
-    for perlu in ('id="wc"', 'role="alertdialog"', "'/api/wajib-cek'", "'/api/wajib-cek/konfirmasi'",
-                  "setInterval(cekWajib", "SUDAH SAYA CEK", "popup_desktop===false"):
+    for perlu in ('id="wc"', 'role="alertdialog"', "'/api/status'", "'/api/wajib-cek/konfirmasi'",
+                  "jadwalStatus", "SUDAH SAYA CEK", "popup_desktop===false"):
         assert perlu in html, perlu
     for kunci in _hasil():           # kunci data dari susun() benar-benar dipakai JS
         if kunci not in ("epoch", "tanggal"):

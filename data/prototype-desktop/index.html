@@ -381,6 +381,11 @@ function tutup(){if(!$('#ov').dataset.wajib)$('#ov').classList.remove('on')}   /
 $('#ov').onclick=e=>{if(e.target.id==='ov')tutup()};
 document.addEventListener('keydown',e=>{if(e.key==='Escape')tutup()});
 const TERSAMBUNG=location.protocol.startsWith('http');   // dibuka lewat server_ui.py = data & proses sungguhan
+/* Polling hemat (RAM/CPU 8 GB): pembaruan berkala berhenti selagi tab tersembunyi, dan hanya SATU tab (pemegang
+   Web Lock) yang memeriksa status latar dengan laju penuh; tab tambahan diperlambat. */
+const berkala=(fn,ms)=>setInterval(()=>{if(!document.hidden)fn()},ms);
+let SEKUNDER=false;
+if(TERSAMBUNG&&navigator.locks)navigator.locks.request('ui-proses-pesanan',{ifAvailable:true},l=>{if(l)return new Promise(()=>{});SEKUNDER=true});
 async function api(url,opt){const r=await fetch(url,opt);const j=await r.json();if(!r.ok)throw new Error(j.error||('HTTP '+r.status));return j}
 const postJ=(u,b)=>api(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
 const simpanLokal=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
@@ -535,7 +540,7 @@ function tampilUlang(){
    <pre id="uLog" class="log" style="max-height:260px;min-height:120px;white-space:pre-wrap"></pre>
    <div class="acts"><button class="btn" id="uTutup" disabled>Tutup</button></div>`);
   $('#uTutup').onclick=()=>{clearInterval(pollT);tutup()};
-  clearInterval(pollT);pollT=setInterval(tickUlang,1500);tickUlang();
+  clearInterval(pollT);pollT=berkala(tickUlang,1500);tickUlang();
 }
 async function tickUlang(){
   try{const d=await muatTerhenti(),j=d.job;if(!j||!$('#uT'))return;
@@ -572,10 +577,9 @@ $('#opAdd').onclick=()=>{modal(`<h2>Tambah operator</h2><input id="opN" maxlengt
   const s=async()=>{try{const n=normOp($('#opN').value);await opUbah('tambah',n);tutup();toast('Operator '+n+' ditambahkan')}catch(x){$('#opE').textContent=x.message}};
   $('#opS').onclick=s;$('#opN').onkeydown=e=>{if(e.key==='Enter')s()};$('#opN').focus()};
 async function initOperator(){
-  gambarOp();setInterval(()=>gambarOp(),1500);
+  gambarOp();
   if(!TERSAMBUNG)return;
-  const muat=async()=>{try{OPAPI=true;gambarOp(await api('/api/operator'))}catch(e){OPAPI=false}};
-  await muat();setInterval(muat,5000);
+  await cekWajib();jadwalStatus();      // operator & WAJIB CEK diambil bersama lewat /api/status
 }
 
 /* ---------- navigasi ---------- */
@@ -591,7 +595,7 @@ function go(v){
 $$('.rail .tab[data-v]').forEach(t=>t.onclick=()=>{const v=t.dataset.v;if(running&&v===runDari){asal=v;return go('runner')}asal=v;go(v)});
 $('#tema').onclick=()=>{const r=document.documentElement;r.dataset.theme=r.dataset.theme==='dark'?'light':'dark';simpanLokal('tema',r.dataset.theme)};
 {const t=bacaLokal('tema',null);if(t)document.documentElement.dataset.theme=t}
-const tickJam=()=>$('#jam').textContent=new Date().toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'}).replace('.',':');setInterval(tickJam,1000);tickJam();
+const tickJam=()=>$('#jam').textContent=new Date().toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'}).replace('.',':');berkala(tickJam,1000);tickJam();
 
 /* =========================================================
    KONFIRMASI & RUNNER (SUNGGUHAN lewat jalankan_harian.py bila tersambung)
@@ -613,7 +617,13 @@ function drawSteps(){
   $('#rSteps').innerHTML=runList.map((x,i)=>`<div class="stp ${runStat[i]||''}"><span class="dot">${ic(runStat[i]==='err'?'x':'check')}</span>${esc(x)}${runStat[i]==='skip'?' <span class="pill m">dilewati</span>':''}</div>`).join('');
   const r=$('#rSteps .run');r&&r.scrollIntoView({block:'nearest'});
 }
-function logBaris(t,c=''){const l=$('#rLog');l.insertAdjacentHTML('beforeend',`<div class="${c}">${esc(t)||'&nbsp;'}</div>`);l.scrollTop=l.scrollHeight}
+const LOG_MAKS=500;   // baris log yang disimpan di DOM; yang lama dibuang (log lengkap ada di logs/)
+function logBanyak(daftar){   // daftar: [[teks,kelas],...] - satu kali sisip & satu kali gulir, bukan per baris
+  if(!daftar.length)return;const l=$('#rLog');
+  l.insertAdjacentHTML('beforeend',daftar.slice(-LOG_MAKS).map(([t,c])=>`<div class="${c||''}">${esc(t)||'&nbsp;'}</div>`).join(''));
+  for(let n=l.childElementCount-LOG_MAKS;n>0;n--)l.firstElementChild.remove();
+  l.scrollTop=l.scrollHeight}
+function logBaris(t,c=''){logBanyak([[t,c]])}
 function setPct(p){$('#rBar').style.width=p+'%';$('#rPct').textContent=p+'%'}
 function selesaiRunner(){running=false;apiJob=false;$('#rStop').style.display='none';gambarOp()}
 $('#kembali').onclick=()=>go(asal);
@@ -637,11 +647,11 @@ async function jalankanAPI(k,list,nama){
   try{await postJ('/api/harian/jalankan',{langkah:list,judul:nama.toUpperCase()})}catch(e){return toast('Gagal mulai: '+e.message)}
   apiJob=true;running=true;gambarOp();siapRunner(k,list,nama);mulaiPoll();
 }
-function logApi(t){const c=/ERROR|GAGAL|Traceback/i.test(t)?'e':/WARNING|PERHATIAN|!!!|DILEWATI|DIHENTIKAN/i.test(t)?'w':/^===/.test(t)?'ok':'';logBaris(t,c)}
-function mulaiPoll(){off=0;gagalPoll=0;clearInterval(poll);poll=setInterval(tickAPI,1000);tickAPI()}
+const kelasApi=t=>/ERROR|GAGAL|Traceback/i.test(t)?'e':/WARNING|PERHATIAN|!!!|DILEWATI|DIHENTIKAN/i.test(t)?'w':/^===/.test(t)?'ok':'';
+function mulaiPoll(){off=0;gagalPoll=0;clearInterval(poll);poll=berkala(tickAPI,1000);tickAPI()}
 async function tickAPI(){
   try{const j=await api('/api/harian/job?dari='+off);gagalPoll=0;
-    j.lines.forEach(logApi);off=j.total;
+    logBanyak(j.lines.map(t=>[t,kelasApi(t)]));off=j.total;
     const map={antri:'',jalan:'run',selesai:'done',gagal:'err'};
     runList=j.langkah.map(x=>x.nama);runStat=j.langkah.map(x=>map[x.status]);drawSteps();
     const sel=j.langkah.filter(x=>x.status==='selesai'||x.status==='gagal').length;setPct(Math.round(sel/Math.max(1,j.langkah.length)*100));
@@ -720,7 +730,8 @@ $('#slist').onclick=e=>{
   gambarCetak()};
 $('#hari').onclick=e=>{const b=e.target.closest('.dchip');if(!b)return;tgl=b.dataset.t;pil.clear();bukaS.clear();bukaJ.clear();gambarCetak()};
 $('#allRow').onclick=()=>{toggleKeys(ss.flatMap(kS));gambarCetak()};
-$('#cari').oninput=e=>{kata=e.target.value.trim().toLowerCase();gambarCetak()};
+let cariT=null;
+$('#cari').oninput=e=>{const v=e.target.value.trim().toLowerCase();clearTimeout(cariT);cariT=setTimeout(()=>{kata=v;gambarCetak()},200)};
 const pangkasPilihan=()=>{const ada=new Set(ss.flatMap(kS));[...pil].forEach(k=>{if(!ada.has(k))pil.delete(k)})};
 $('#swBelum').onclick=()=>{sembunyi=!sembunyi;$('#swBelum').classList.toggle('on',sembunyi);pangkasPilihan();gambarCetak()};
 
@@ -811,7 +822,7 @@ function renderJob(){
 }
 function lacak(p,total){
   if(cjobs[p])clearInterval(cjobs[p].iv);
-  cjobs[p]={status:'jalan',total,maju:0,lines:[],iv:null};cjobs[p].iv=setInterval(()=>tickCetak(p),1000);gambarJobs();
+  cjobs[p]={status:'jalan',total,maju:0,lines:[],iv:null};cjobs[p].iv=berkala(()=>tickCetak(p),1000);gambarJobs();
 }
 async function tickCetak(p){
   const c=cjobs[p];if(!c)return;
@@ -948,7 +959,7 @@ async function pilahJalankan(mode){
   pilahPoll();
 }
 let pilahT=null;
-const pilahPoll=()=>{clearInterval(pilahT);pilahT=setInterval(tickPilah,1000);tickPilah()};
+const pilahPoll=()=>{clearInterval(pilahT);pilahT=berkala(tickPilah,1000);tickPilah()};
 function petaHasil(h){
   const sisa=h.sisa;   // {kurir:{rak:n}}
   return {spesial:h.spesial,sisa,batal:h.tak_cocok,sudahSpesial:h.sudah_spesial||0,bentrok:h.bentrok||{},terlompat:h.terlompat||[],skema:h.skema||{},belumPecah:h.belum_terpecah||0,salahKurir:h.salah_kurir||[],resiSpesial:h.spesial.reduce((a,x)=>a+x.n,0),resiSisa:jumlahSisa(sisa),nPdf:h.n_pdf};
@@ -1206,7 +1217,7 @@ async function plApi(mode,no){
   catch(e){PU.sibuk=false;PU.prog=null;PU.err=e.message;gambarPulih();toast('Gagal mulai: '+e.message);return}
   plPoll();
 }
-const plPoll=()=>{clearInterval(plT);PU.mulaiAt=PU.mulaiAt||Date.now();plT=setInterval(plTick,1000);plTick()};
+const plPoll=()=>{clearInterval(plT);PU.mulaiAt=PU.mulaiAt||Date.now();plT=berkala(plTick,1000);plTick()};
 async function plTick(){
   try{
     const j=await api('/api/pulih/job');
@@ -1271,19 +1282,25 @@ function tampilWajib(d){
 }
 async function cekWajib(){
   if(!TERSAMBUNG||WC.sibuk)return;WC.sibuk=true;
-  try{const {data}=await api('/api/wajib-cek');
+  try{const st=await api('/api/status');
+    OPAPI=true;gambarOp(st.operator);
+    const data=st.wajib;
     if(!data||WC.sudah.has(data.id))tutupWajib();      // sudah dikonfirmasi (mis. dari pop up desktop)
     else if(!WC.data||WC.data.id!==data.id)tampilWajib(data);
   }catch(e){}                                           // server sibuk/mati: pop up yang tampil dibiarkan
   finally{WC.sibuk=false}
 }
+/* Jadwal status latar: 4 dtk saat tab terlihat, 15 dtk saat tersembunyi atau tab tambahan (pop up tetap bisa
+   membuat judul tab berkedip). Kembali terlihat = langsung periksa. */
+function jadwalStatus(){
+  setTimeout(async()=>{await cekWajib();jadwalStatus()},(document.hidden||SEKUNDER)?15000:4000)}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&TERSAMBUNG)cekWajib()});
 $('#wcOk').onclick=async()=>{
   const d=WC.data;if(!d)return;
   WC.sudah.add(d.id);tutupWajib();
   try{await postJ('/api/wajib-cek/konfirmasi',{id:d.id})}catch(e){toast('Konfirmasi belum tersimpan di server: '+e.message)}
   cekWajib();
 };
-if(TERSAMBUNG){setInterval(cekWajib,2500);cekWajib()}
 
 /* ---------- init ---------- */
 async function initHarian(){
