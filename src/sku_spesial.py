@@ -147,6 +147,15 @@ def _rak_dominan(rak: pd.Series) -> str:
     return min(hitung[hitung == hitung.max()].index, key=kunci_rak)
 
 
+def _rak_terkecil(rak: pd.Series) -> str:
+    """Rak PALING KECIL menurut urutan rak alami (A1-2 sebelum A1-10) dari semua rak SKU ini - dasar urutan
+    pembuatan picklist spesial (SKU yang punya rak di A1-1 dibuat lebih dulu walau rak utamanya di tempat lain)
+    dan kolom "No Rak" daftar spesial. "-" kalau tidak ada rak sama sekali."""
+    terisi = rak.dropna()
+    terisi = terisi[terisi != ""]
+    return "-" if terisi.empty else min(terisi.unique(), key=kunci_rak)
+
+
 # Prefix SKU komponen "tali/strap" pada bundle PTAA (mis. TL001, TL003) - item ini SUDAH ada
 # di meja packer (dipasok terpisah), jadi raknya TIDAK dipertimbangkan saat menentukan
 # blok bundle PTAA (picker kadang tidak perlu ambil lagi) - dikonfirmasi tim 03-10-2026
@@ -421,7 +430,7 @@ def hitung_sku_spesial(df: pd.DataFrame, nilai_pesanan: dict[str, float] | None 
     f4 = f4[~f4["SKU"].map(sku_dikecualikan_spesial).astype(bool)]
 
     per_sku = f4.groupby("SKU").size().rename("Jumlah Resi").reset_index()
-    rak_per_sku = f4.groupby("SKU")["Rak"].agg(_rak_dominan).rename("No Rak").reset_index()
+    rak_per_sku = f4.groupby("SKU")["Rak"].agg(_rak_terkecil).rename("No Rak").reset_index()
     per_sku = per_sku.merge(rak_per_sku, on="SKU", how="left")
     tabel = per_sku[per_sku["Jumlah Resi"] >= MIN_RESI]
     urutan = sorted(zip(tabel["No Rak"], tabel["SKU"], tabel.index),

@@ -140,9 +140,9 @@ INPUT : tabel baris (No pesanan, SKU, qty, Kurir)
 7. per_sku = hitung jumlah baris f3 per SKU        # 1 baris f3 = 1 resi
 8. tabel   = per_sku dengan jumlah >= 3            # R4
              urutkan: **No Rak naik, lalu SKU naik (A–Z)** — bukan Jumlah Resi turun.
-             ("No Rak" = rak yang paling sering dipakai SKU itu di kolom `Rak`, diambil
-             dengan `_rak_dominan()`; kalau beberapa rak sama sering, yang terkecil menurut urutan alami
-             dipilih; SKU **tanpa rak (mis. bundle) selalu di akhir**, lihat `kunci_urut_spesial()`;
+             ("No Rak" = rak PALING KECIL menurut urutan alami dari semua rak SKU itu di kolom `Rak`
+             (`_rak_terkecil()`, sejak 2026-12-12; dulu rak yang paling sering dipakai/`_rak_dominan()`,
+             yang kini hanya untuk fallback rak bundle); SKU **tanpa rak (mis. bundle) selalu di akhir**, lihat `kunci_urut_spesial()`;
              urutan ini = urutan pembuatan picklist, dipakai supaya proses per SKU di
              `proses_label.py` mengikuti urutan fisik rak gudang, bukan urutan jumlah resi.)
 

@@ -102,13 +102,26 @@ def uji_urutan_tabel_no_rak_naik_lalu_sku_naik():
     print("  urutan tabel: No Rak naik (angka sebagai angka: A1-2 sebelum A1-10), lalu SKU A-Z")
 
 
-def uji_rak_dominan_pakai_rak_paling_sering_dipakai():
+def uji_no_rak_spesial_pakai_rak_terkecil_bukan_dominan():
+    """SKU X paling sering di B1-1-1 tetapi juga punya rak A1-1-1: No Rak = A1-1-1 sehingga X dibuat lebih dulu
+    dari SKU Y (rak A1-2-1)."""
+    baris = [(f"R{i}", "X", 1, "SPX Hemat", "B1-1-1 /1") for i in range(3)] + \
+            [("R3", "X", 1, "SPX Hemat", "A1-1-1 /1")] + \
+            [(f"S{i}", "Y", 1, "SPX Hemat", "A1-2-1 /1") for i in range(3)]
+    tabel, _ = ss.hitung_sku_spesial(_df(baris))
+    assert list(tabel["SKU"]) == ["X", "Y"], tabel
+    assert tabel.loc[tabel["SKU"] == "X", "No Rak"].iat[0] == "A1-1-1 /1", tabel
+    assert ss._rak_dominan(_df(baris)["Rak"].iloc[:4]) == "B1-1-1 /1"      # rak dominan tetap dipakai fallback bundle
+    print("  No Rak spesial = rak terkecil SKU (bukan rak dominan); rak dominan tetap untuk fallback bundle")
+
+
+def uji_rak_spesial_pakai_rak_terkecil_bila_sering_sama():
     baris = [(f"R{i}", "X", 1, "SPX Hemat", "A1-1-1 /1") for i in range(3)] + \
             [("R3", "X", 1, "SPX Hemat", "B1-1-1 /1")]
     df = _df(baris)
     tabel, _ = ss.hitung_sku_spesial(df)
     assert tabel.loc[tabel["SKU"] == "X", "No Rak"].iat[0] == "A1-1-1 /1", tabel
-    print("  rak dominan: rak yang paling sering muncul untuk SKU itu yang dipakai")
+    print("  rak terkecil: SKU dengan rak A1-1-1 dan B1-1-1 -> A1-1-1")
 
 
 def uji_rak_dominan_kosong_jadi_strip():
