@@ -106,6 +106,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
@@ -139,6 +140,7 @@ FOLDER_PDF = FOLDER_DATA / "laporan-sku-spesial"
 FOLDER_LOG = ROOT / "logs"
 FOLDER_LABEL = ROOT / "label-pengiriman"
 FILE_RIWAYAT = FOLDER_DATA / "riwayat_picklist.xlsx"
+HARI_CEK_TANPA_RESI = 7      # peringatan "tanpa resi" sejauh ini ikut menahan picklist dari jalur salin pemulihan
 MASA_SIMPAN_LAPORAN_HARI = 3   # laporan unduhan lebih tua dari ini dihapus otomatis (hari ini + 2 hari sebelumnya disimpan)
 
 # Folder sesi aktif di dalam FOLDER_LABEL, mis. "label-pengiriman/2026-09-30/4" (folder
@@ -624,6 +626,9 @@ def _main() -> int:
     ap.add_argument("--paralel", type=int, default=None, metavar="N",
                     help="dengan --pulihkan-sesi: jumlah picklist yang dipulihkan bersamaan (1-10, bawaan 5; "
                          "3 di PC ber-RAM <= 8 GB, lihat sumber_daya.py)")
+    ap.add_argument("--tanpa-salin", action="store_true",
+                    help="dengan --pulihkan-sesi: jangan menyalin picklist yang sudah lengkap, pulihkan SEMUA "
+                         "lewat Jubelio (bawaan: yang lengkap cukup disalin dari sesi asal = jauh lebih cepat)")
     ap.add_argument("--tanpa-cek-sisa", action="store_true",
                     help="dipakai bersama --upload-iresis: lewati cek pesanan tak tersentuh (dipakai "
                         "upload ulang otomatis sesudah download ulang picklist gagal)")
@@ -1250,7 +1255,28 @@ def pulihkan_sesi_cli(log: logging.Logger, args) -> int:
              "" if args.jalankan else " (MODE UJI - tambahkan --jalankan untuk memulihkan)")
     if not daftar:
         return 1
-    k = proses_label.Klien(login(log))
+    # Picklist yang sudah LENGKAP di sesi asal cukup disalin (PDF + baris Excel + detail resi), tanpa Jubelio
+    salinan: dict[str, dict] = {}
+    if not getattr(args, "tanpa_salin", False):
+        try:
+            terhenti = {d["picklist"]: d.get("alasan") or "Terhenti" for d in peringatan_gagal.daftar_terhenti()}
+            tanpa_resi = set(peringatan_resi.baca_target(HARI_CEK_TANPA_RESI))
+        except Exception as e:      # noqa: BLE001 - tak bisa memastikan lengkap = semua lewat Jubelio
+            log.warning("Jurnal peringatan tak terbaca (%s) - semua picklist dipulihkan lewat Jubelio", e)
+        else:
+            salinan = pulihkan_sesi.siapkan_salinan(folder, daftar, terhenti, tanpa_resi)
+    if salinan:
+        log.info("%d dari %d picklist sudah lengkap: cukup DISALIN dari sesi asal (tanpa Jubelio), %d dipulihkan "
+                 "lewat Jubelio", len(salinan), len(daftar), len(daftar) - len(salinan))
+    klien_cache: list = []
+    kunci_klien = threading.Lock()
+
+    def klien():
+        with kunci_klien:        # login & Klien hanya dibuat kalau ada picklist yang butuh Jubelio
+            if not klien_cache:
+                klien_cache.append(proses_label.Klien(login(log)))
+            return klien_cache[0]
+
     tujuan = (pulihkan_sesi.folder_pemulihan(FOLDER_LABEL, args.pulihkan_sesi.split("/")[0])
               if args.jalankan else None)
     if tujuan:
@@ -1263,12 +1289,18 @@ def pulihkan_sesi_cli(log: logging.Logger, args) -> int:
     log.info("Dikerjakan paralel: %d picklist sekaligus", pekerja)
 
     def kerja(no: str, v: dict) -> dict:
+        paket = salinan.get(no)
         if not args.jalankan:
-            total, ada = proses_label.cek_picklist(k, no)
+            if paket:
+                return {"total": paket["total"], "ada": paket["resi"], "salin": True}
+            total, ada = proses_label.cek_picklist(klien(), no)
             return {"total": total, "ada": ada}
+        if paket:
+            log.info("=== Salin %s (%s): sudah lengkap, tanpa Jubelio", no, v["nama"])
+            return pulihkan_sesi.salin_picklist(folder, tujuan, no, v["nama"], paket)
         log.info("=== Pulihkan %s (%s)", no, v["nama"])
         return proses_label.pulihkan_picklist(
-            k, no, tujuan, FILE_RIWAYAT, nama=v["nama"], tag=v["tag"], subfolder=v["subfolder"], tulis=False,
+            klien(), no, tujuan, FILE_RIWAYAT, nama=v["nama"], tag=v["tag"], subfolder=v["subfolder"], tulis=False,
             **({"cek_kurir": v["cek_kurir"]} if "cek_kurir" in v else {}))
 
     urut = list(daftar)
@@ -1288,9 +1320,11 @@ def pulihkan_sesi_cli(log: logging.Logger, args) -> int:
             else:
                 selesai[no] = hasil
                 if not args.jalankan:
-                    log.info("  CEK %s: kini %d/%d (%s)", no, hasil["ada"], hasil["total"], daftar[no]["nama"])
+                    log.info("  CEK %s: kini %d/%d (%s)%s", no, hasil["ada"], hasil["total"], daftar[no]["nama"],
+                             " - lengkap, akan DISALIN" if hasil.get("salin") else "")
                 else:
-                    log.info("  OK %s: resi %s/%s%s", no, hasil["Resi Keluar"], hasil["Total Pesanan"],
+                    log.info("  OK %s: resi %s/%s%s%s", no, hasil["Resi Keluar"], hasil["Total Pesanan"],
+                             " (disalin)" if no in salinan else "",
                              f" - belum dapat resi: {', '.join(hasil['Tanpa Resi'])}" if hasil["Tanpa Resi"] else "")
             while args.jalankan and tertulis < len(urut) and urut[tertulis] in selesai:
                 h = selesai[urut[tertulis]]

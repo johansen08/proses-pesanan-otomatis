@@ -232,6 +232,107 @@ def status_sesi(folder_sesi: Path, sesi: str, file_jurnal: Path | None, terhenti
     return {"no": folder_sesi.name, "jam": jam, "pl": pl}
 
 
+# ---------------------------------------------------------------- salin picklist lengkap (tanpa Jubelio)
+# Jenis yang SELALU punya detail resi (detail-resi-*.xlsx) di sesi asalnya.
+KELAS_PUNYA_DETAIL = ("spesial", "gtl-spesial", "spx-pagi-spesial", "spx-standard-spesial", "jnt-siang-spesial")
+BATAS_TANDA_PDF = b"%PDF"
+
+
+def _pdf_sah(file: Path) -> bool:
+    """PDF ada, tidak kosong, dan berkepala %PDF (bukan file rusak/terpotong sejak awal)."""
+    try:
+        if file.stat().st_size <= 0:
+            return False
+        with open(file, "rb") as f:
+            return f.read(4) == BATAS_TANDA_PDF
+    except OSError:
+        return False
+
+
+def _baca_detail_sesi(folder_sesi: Path) -> dict[str, list[tuple[Path, dict]]]:
+    """{no picklist: [(path relatif file detail, baris)]} dari semua `detail-resi*.xlsx` di folder sesi
+    (kolom "No Picklist", "SKU", "No Pesanan", "No Resi"). File tak terbaca dilewati."""
+    hasil: dict[str, list[tuple[Path, dict]]] = {}
+    for f in sorted(folder_sesi.rglob("detail-resi*.xlsx")):
+        try:
+            from openpyxl import load_workbook
+            wb = load_workbook(f, read_only=True, data_only=True)
+            semua = list(wb.worksheets[0].iter_rows(values_only=True))
+            wb.close()
+        except Exception:       # noqa: BLE001 - detail tak terbaca = picklist terkait dipulihkan lewat Jubelio
+            continue
+        if not semua:
+            continue
+        kepala = [str(x) if x is not None else "" for x in semua[0]]
+        if "No Picklist" not in kepala:
+            continue
+        rel = f.relative_to(folder_sesi)
+        for isi in semua[1:]:
+            baris = dict(zip(kepala, isi))
+            no = baris.get("No Picklist")
+            if no:
+                hasil.setdefault(str(no), []).append((rel, baris))
+    return hasil
+
+
+def siapkan_salinan(folder_sesi: Path, daftar: dict[str, dict], terhenti: dict[str, str] | set[str],
+                    tanpa_resi: set[str] | dict) -> dict[str, dict]:
+    """Picklist yang sudah LENGKAP di sesi asal, cukup disalin ke folder pemulihan (tanpa Jubelio):
+    {no: {"pdf": Path, "total", "resi", "detail": [(rel, baris)], "waktu"}}. Lengkap = tidak terhenti, tidak
+    punya peringatan tanpa resi, PICKLIST.xlsx memuat Resi Keluar == Total Pesanan (> 0), TEPAT satu PDF yang sah,
+    dan (jenis spesial) detail resinya ada. Selain itu tidak masuk daftar -> dipulihkan lewat Jubelio seperti biasa."""
+    excel = _baca_excel_sesi(folder_sesi)
+    pdf: dict[str, list[Path]] = {}
+    for f in folder_sesi.rglob("*.pdf"):
+        if (m := POLA_PDF.match(f.name)):
+            pdf.setdefault(m.group(1), []).append(f)
+    detail = _baca_detail_sesi(folder_sesi)
+    hasil: dict[str, dict] = {}
+    for no, v in daftar.items():
+        x = excel.get(int(no.replace("PICK-", "")), {})
+        total, resi = x.get("total"), x.get("resi")
+        if no in terhenti or no in tanpa_resi or not total or resi != total:
+            continue
+        file = pdf.get(no, [])
+        if len(file) != 1 or not _pdf_sah(file[0]):
+            continue
+        baris_detail = detail.get(no, [])
+        if (kelas_jenis(v.get("nama")) in KELAS_PUNYA_DETAIL or (v.get("tag") or "").endswith("SPESIAL")) \
+                and not baris_detail:
+            continue
+        waktu = POLA_WAKTU.search(file[0].name)
+        hasil[no] = {"pdf": file[0], "total": int(total), "resi": int(resi), "detail": baris_detail,
+                     "waktu": f"{waktu.group(1)[8:10]}-{waktu.group(1)[5:7]}-{waktu.group(1)[:4]} "
+                              f"{waktu.group(2)}:{waktu.group(3)}" if waktu else None}
+    return hasil
+
+
+def salin_picklist(folder_sesi: Path, tujuan: Path, no: str, nama: str, paket: dict) -> dict:
+    """Salin PDF picklist lengkap ke folder pemulihan (path relatif & nama file SAMA dengan sesi asal) dan
+    kembalikan `baris` untuk proses_label.tulis_hasil_pulihan() (Excel & detail resi; riwayat tidak ditambah:
+    sudah ada dari proses asal). Hasil salinan diverifikasi ukurannya."""
+    import shutil
+    from datetime import datetime
+
+    asal = paket["pdf"]
+    hasil = tujuan / asal.relative_to(folder_sesi)
+    hasil.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(asal, hasil)
+    if hasil.stat().st_size != asal.stat().st_size:
+        hasil.unlink(missing_ok=True)
+        raise OSError(f"Salinan {asal.name} tidak utuh (ukuran beda)")
+    baris = {"Waktu": paket["waktu"] or datetime.now().strftime("%d-%m-%Y %H:%M"), "SKU": nama,
+             "No Picklist": no, "Total Pesanan": paket["total"], "Resi Keluar": paket["resi"],
+             "File Label": str(hasil), "Catatan": "", "Tanpa Resi": [], "Durasi": "0 detik",
+             "_salinan": True}
+    if paket["detail"]:
+        per_file: dict[Path, list[dict]] = {}
+        for rel, b in paket["detail"]:
+            per_file.setdefault(rel, []).append(b)
+        baris["_detail_salin"] = list(per_file.items())
+    return baris
+
+
 def asal_pemulihan(folder_pemulihan: Path) -> str | None:
     """"YYYY-MM-DD/N" sesi asal folder N-PEMULIHAN dari penanda pulihan.json (None kalau tak ada/rusak)."""
     import json

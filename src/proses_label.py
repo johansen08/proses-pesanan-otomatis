@@ -2967,7 +2967,11 @@ def tulis_hasil_pulihan(folder_label: Path, baris: dict, file_riwayat: Path) -> 
     detail = baris.pop("_detail", None)
     if detail:
         catat_detail_spesial(folder_label, detail[0], detail[1])
-    catat_riwayat(file_riwayat, baris)
+    salinan = baris.pop("_salinan", False)       # picklist lengkap disalin dari sesi asal (pulihkan_sesi.salin_picklist)
+    for rel, baris_detail in baris.pop("_detail_salin", None) or []:
+        catat_detail_spesial(folder_label / rel.parent, rel.name, baris_detail)
+    if not salinan:                              # riwayat sudah memuat picklist ini dari proses asal
+        catat_riwayat(file_riwayat, baris)
     rekap_master_excel.catat(folder_label, baris)
 
 

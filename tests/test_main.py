@@ -401,6 +401,62 @@ def uji_pulihkan_sesi_cli_paralel_excel_berurutan_nomor():
     print("  pulihkan_sesi_cli: dikerjakan paralel, Excel ditulis berurutan nomor, satu gagal tidak menghentikan")
 
 
+def uji_pulihkan_sesi_cli_picklist_lengkap_disalin_tanpa_jubelio():
+    """Picklist lengkap (resi == total, 1 PDF sah, tidak terhenti) cukup DISALIN ke N-PEMULIHAN: Jubelio tidak
+    disentuh untuknya; yang kurang resi tetap lewat Jubelio; --tanpa-salin memaksa semua lewat Jubelio."""
+    import logging
+    from types import SimpleNamespace
+
+    import proses_label
+    import pulihkan_sesi
+
+    nama_pdf = "PICK-00000000{n}_1QTY-REGULER-BLOK-B_2026-10-19_0{n}0000.pdf"
+    excel = {1: {"total": 3, "resi": 3, "jenis": "1QTY-REGULER-BLOK-B", "catatan": ""},
+             2: {"total": 3, "resi": 2, "jenis": "1QTY-REGULER-BLOK-B", "catatan": ""},
+             3: {"total": 2, "resi": 2, "jenis": "1QTY-REGULER-BLOK-B", "catatan": ""}}
+
+    def jalankan(tanpa_salin=False, jalankan_=True):
+        dipulihkan, ditulis = [], []
+
+        def palsu(k, no, tujuan, riwayat, nama=None, tag=None, subfolder=None, tulis=True):
+            dipulihkan.append(no)
+            return {"No Picklist": no, "Resi Keluar": 3, "Total Pesanan": 3, "Tanpa Resi": []}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            label = Path(tmp) / "label"
+            folder = label / "2026-10-19" / "10"
+            (folder / "SATUAN").mkdir(parents=True)
+            for n in range(1, 4):
+                isi = b"%PDF-1.4 isi" if n != 3 else b"rusak"      # nomor 3: PDF tidak sah -> lewat Jubelio
+                (folder / "SATUAN" / nama_pdf.format(n=n)).write_bytes(isi)
+            args = SimpleNamespace(pulihkan_sesi="2026-10-19/10", jalankan=jalankan_, paralel=2,
+                                   tanpa_salin=tanpa_salin)
+            with mock.patch.object(m, "FOLDER_LABEL", label), mock.patch.object(m, "FOLDER_LOG", Path(tmp) / "logs"), \
+                    mock.patch.object(m, "login", return_value="T"), \
+                    mock.patch.object(m.peringatan_gagal, "daftar_terhenti", return_value=[]), \
+                    mock.patch.object(m.peringatan_resi, "baca_target", return_value={}), \
+                    mock.patch.object(pulihkan_sesi, "_baca_excel_sesi", return_value=excel), \
+                    mock.patch.object(proses_label, "pulihkan_picklist", palsu), \
+                    mock.patch.object(proses_label, "cek_picklist", lambda k, no: (3, 2)), \
+                    mock.patch.object(proses_label, "tulis_hasil_pulihan",
+                                      lambda tujuan, h, riwayat: ditulis.append(h)):
+                kode = m.pulihkan_sesi_cli(logging.getLogger("uji-salin"), args)
+            salin_ada = (label / "2026-10-19" / "11-PEMULIHAN" / "SATUAN" / nama_pdf.format(n=1)).exists()
+        return kode, dipulihkan, ditulis, salin_ada
+
+    kode, dipulihkan, ditulis, salin_ada = jalankan()
+    assert kode == 0 and sorted(dipulihkan) == ["PICK-000000002", "PICK-000000003"], dipulihkan
+    assert salin_ada, "PDF picklist lengkap harus disalin ke folder pemulihan"
+    salinan = [h for h in ditulis if h.get("_salinan")]
+    assert [h["No Picklist"] for h in salinan] == ["PICK-000000001"], ditulis
+    assert salinan[0]["Resi Keluar"] == 3 and salinan[0]["Waktu"] == "19-10-2026 01:00", salinan[0]
+    kode, dipulihkan, _, salin_ada = jalankan(tanpa_salin=True)
+    assert len(dipulihkan) == 3 and not salin_ada, dipulihkan
+    kode, dipulihkan, ditulis, salin_ada = jalankan(jalankan_=False)
+    assert dipulihkan == [] and not salin_ada, "mode uji tidak menyalin & tidak memulihkan"
+    print("  pulihkan_sesi_cli: picklist lengkap disalin tanpa Jubelio, yang kurang/rusak tetap lewat Jubelio")
+
+
 def uji_folder_pemulihan_dan_nama_sesi():
     import nama_sesi as ns
     import pulihkan_sesi as ps

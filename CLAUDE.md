@@ -343,6 +343,7 @@ project secara umum, root tidak boleh berisi file `.py`):
   (`cek_kurir` -> `proses_label.tag_spesial_dari_kurir()`; tak pasti = `SPESIAL` + peringatan), jangan dipinjam dari SKU lain.
   Kolom T memakai nama tampilan kurir (`J&T-...`), diterjemahkan ke kode nama file oleh `pulihkan_sesi.nama_label_file()`.
   Tanpa `--jalankan` hanya melapor (folder tidak dibuat). Satu picklist gagal tidak menghentikan yang lain (exit 1 di akhir).
+  **Picklist lengkap cukup DISALIN** (2026-12-15, `pulihkan_sesi.siapkan_salinan()`/`salin_picklist()`): picklist yang tidak terhenti, tanpa peringatan tanpa-resi, `PICKLIST.xlsx` sesi asal Resi Keluar == Total Pesanan, TEPAT 1 PDF sah (`%PDF`) dan (jenis spesial) punya baris `detail-resi*.xlsx` -> PDF disalin (path relatif & nama sama) + baris Excel & detail resi ditulis ulang, TANPA Jubelio (login pun dilewati bila semua lengkap); riwayat tidak ditambah (sudah ada). Yang tidak lengkap tetap lewat Jubelio; `--tanpa-salin` memaksa semua lewat Jubelio. Tes: `tests/test_main.py`.
 - `src/peringatan_sisa.py` — penjaga "pesanan tak tersentuh" (insiden 2026-10-09: 2 resi wajib keluar,
   channel Tokopedia asli `TP-...` id 128 & kurir JNE, tidak pernah masuk picklist apa pun TANPA peringatan).
   Dipanggil `main.py --upload-iresis` (langkah terakhir tiap TIPE; tetap jalan walau upload IRESIS dilewati
