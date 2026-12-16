@@ -230,8 +230,8 @@ project secara umum, root tidak boleh berisi file `.py`):
   (`MAKS_MENUNGGU_RESI` 64) + semaphore `MAKS_WORKER_PARALEL` (5) pekerja AKTIF; picklist yang menunggu resi melepas slot lewat `lepas_slot()` (di `_lanjutkan_picklist_inti`),
   jadi antrean "dibuat -> picking" (median 3 mnt, maks 14 mnt di 12-15) hilang; request resi dibatasi `Klien.gerbang_resi` (6), jeda polling 3,5 -> 7 dtk setelah 60 dtk;
   (3) `minta_resi()` berhenti menunggu bila sebagian sudah dapat resi dan sisanya tidak maju `TUNGGU_RESI_MACET_S` (45 dtk; env, 0 = mati) - sisanya = resi susulan;
-  (4) `rekap_waktu._cek_ulang_tanpa_resi()` sekarang menjalankan `--resi-susulan --hari 1 --jalankan` (label susulan terunduh + Excel diperbarui otomatis; `RESI_SUSULAN_OTOMATIS=0` =
-  hanya membaca) dan tetap jalan bila ada pesanan tanpa resi dari TIPE sebelumnya; (5) metrik rinci jeda awal: jenis `awal` (login, excel_url, excel_unduh, excel_baca,
+  (4) `rekap_waktu._cek_ulang_tanpa_resi()` menjalankan `--resi-susulan --hari 1` HANYA MEMBACA (bawaan sejak 2026-12-16: unduh label susulan & pembaruan Excel DITUNDA, masih manual oleh tim
+  karena pesanan yang diunduh/dicetak manual dari Jubelio tidak tercatat; `RESI_SUSULAN_OTOMATIS=1` = unduh label + Excel diperbarui otomatis, `--resi-susulan --jalankan` manual tetap ada) dan tetap jalan bila ada pesanan tanpa resi dari TIPE sebelumnya; (5) metrik rinci jeda awal: jenis `awal` (login, excel_url, excel_unduh, excel_baca,
   nilai_pesanan, hitung_spesial, pracek, fallback_bundle) dan `picklist` (cari_pesanan, items_to_pick, cek_stok_kosong) - dasar Tahap 4 (pangkas jeda awal; JANGAN mengubah login/token
   tanpa data ini: token pernah kedaluwarsa ~11 mnt setelah login). Tes: `tests/test_proses_label.py`, `tests/test_laporan_sesi.py`.
   **Jeda awal reguler (2026-12-16)**: metrik `awal/daftar_reguler|kombinasi_rak|id_per_blok`; `kombinasi_rak` diambil SEKALI per `Klien` (`_kombinasi_rak_cache()`, satuan & kombinasi berbagi);

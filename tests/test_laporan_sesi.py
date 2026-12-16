@@ -192,14 +192,14 @@ def uji_rekap_waktu_cek_ulang_hanya_bila_ada_peringatan_dan_bukan_mode_uji():
         with mock.patch.object(rekap_waktu.peringatan_resi, "baca_sejak", lambda e: ["x"]):
             cek("TIPE 1")
             assert len(panggilan) == 1 and "--resi-susulan" in panggilan[0][0], panggilan
-            assert "--jalankan" in panggilan[0][0], "resi susulan otomatis: label yang sudah keluar diunduh"
-            with mock.patch.dict(os.environ, {"RESI_SUSULAN_OTOMATIS": "0"}):
+            assert "--jalankan" not in panggilan[0][0], "bawaan: unduh susulan ditunda (manual), hanya membaca"
+            with mock.patch.dict(os.environ, {"RESI_SUSULAN_OTOMATIS": "1"}):
                 cek("TIPE 1")
-            assert "--jalankan" not in panggilan[1][0], "RESI_SUSULAN_OTOMATIS=0 -> hanya membaca"
+            assert "--jalankan" in panggilan[1][0], "RESI_SUSULAN_OTOMATIS=1 -> label yang sudah keluar diunduh"
             with mock.patch.dict(os.environ, {ls.ENV_UJI: "1"}):
                 cek("TIPE 1")
             assert len(panggilan) == 2, "mode uji tidak mengecek"
-    print("  rekap_waktu: resi susulan otomatis (--jalankan), bisa dimatikan, dilewati di mode uji")
+    print("  rekap_waktu: cek ulang susulan hanya membaca (bawaan), unduh otomatis hanya bila RESI_SUSULAN_OTOMATIS=1, dilewati di mode uji")
 
 
 # ------------------------------------------------------------------ penulisan

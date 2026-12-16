@@ -50,7 +50,10 @@ def _cek_ulang_tanpa_resi(judul: str) -> None:
         # semua pesanan tanpa resi sejak kemarin (bukan hanya TIPE ini): resi yang keluar belakangan tetap terambil
         if not peringatan_resi.baca_sejak(awal) and not peringatan_resi.baca_target(1):
             return
-        otomatis = os.environ.get("RESI_SUSULAN_OTOMATIS", "1") != "0"
+        # DITUNDA (2026-12-16): unduh label susulan & pembaruan Excel masih manual oleh tim (pesanan yang sudah
+        # diunduh/dicetak manual dari Jubelio tidak tercatat di sini -> bisa dobel). Aktifkan lagi dengan
+        # RESI_SUSULAN_OTOMATIS=1; bawaan hanya MEMBACA Jubelio (cek ulang status untuk laporan sesi).
+        otomatis = os.environ.get("RESI_SUSULAN_OTOMATIS", "0") == "1"
         print("Resi susulan otomatis: cek pesanan yang belum dapat resi" +
               (" lalu unduh labelnya yang sudah keluar..." if otomatis else " (hanya membaca Jubelio)..."))
         perintah = [sys.executable, str(Path(__file__).resolve().parent / "main.py"), "--resi-susulan", "--hari", "1"]
