@@ -208,14 +208,23 @@ def teks_laporan(ring: list[dict], anomali: list[dict], gagal: list[dict], judul
         baris.append(f"{r['jenis'] + '/' + r['nama']:<34}{r['n']:>6}{_fmt(r['rata']):>9}{_fmt(r['median']):>9}"
                      f"{_fmt(r['p95']):>9}{_fmt(r['maks']):>9}{r['gagal']:>7}")
     baris += ["", f"ANOMALI ({len(anomali)}): durasi jauh di atas biasanya"]
+    petunjuk_terakhir: list[str] | None = None
     for a in anomali[:30]:
         ctx = a.get("ctx") or {}
         baris.append(f"- {a['waktu']} {a['jenis']}/{a['nama']} {_fmt(a['durasi_s'])} = {a['kali_median']}x median "
                      f"({_fmt(a['median_s'])}), batas {_fmt(a['batas_s'])}"
                      + (f" | picklist {ctx['picklist']}" if ctx.get("picklist") else "")
                      + (f" | sesi {a['sesi']}" if a.get("sesi") else ""))
-        for p in a["petunjuk"] or ["(tidak ada kejadian lain yang bertumpuk - cek log teks di jam itu)"]:
-            baris.append(f"    petunjuk: {p}")
+        petunjuk = list(dict.fromkeys(a["petunjuk"]))       # buang baris kembar dalam satu anomali
+        if not petunjuk:
+            baris.append("    petunjuk: (tidak ada kejadian lain yang bertumpuk - cek log teks di jam itu)")
+        elif petunjuk == petunjuk_terakhir:
+            baris.append("    petunjuk: sama dengan anomali di atasnya")     # insiden bersama, jangan diulang
+        else:
+            baris += [f"    petunjuk: {p}" for p in petunjuk]
+        petunjuk_terakhir = petunjuk
+    if len(anomali) > 30:
+        baris.append(f"... dan {len(anomali) - 30} anomali lain (pakai --json atau persempit rentang/--jenis)")
     baris += ["", f"KEGAGALAN ({len(gagal)})"]
     for g in gagal[:30]:
         pesan = (g.get("galat") or {}).get("pesan") or "-"
@@ -286,4 +295,8 @@ def main(argv: list[str] | None = None, folder: Path | None = None, cetak=print)
 
 
 if __name__ == "__main__":
+    # konsol Windows (cp1252) gagal mencetak "≤" di nama langkah -> paksa UTF-8, karakter tak terpetakan diganti
+    for _aliran in (sys.stdout, sys.stderr):
+        if hasattr(_aliran, "reconfigure"):
+            _aliran.reconfigure(encoding="utf-8", errors="replace")
     sys.exit(main())

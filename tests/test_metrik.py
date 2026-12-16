@@ -230,6 +230,22 @@ def uji_analisis_picklist_menyusut_dan_spesial_di_bawah_min_resi():
     print("  analisis: picklist menyusut & spesial < MIN_RESI terdaftar, yang normal tidak")
 
 
+def uji_laporan_petunjuk_kembar_diringkas_dan_nama_dengan_simbol_tercetak():
+    def ano(waktu, petunjuk):
+        return {"jenis": "fase", "nama": "SPX \u2264 12.00", "waktu": waktu, "sesi": "s", "durasi_s": 200.0,
+                "median_s": 3.0, "batas_s": 9.0, "kali_median": 66.7, "ok": True, "galat": None, "ctx": {},
+                "petunjuk": petunjuk}
+    a = ["http_lambat/GET 7s [u]", "http_lambat/GET 7s [u]", "jaringan/pulih 3s"]
+    teks = am.teks_laporan([], [ano("t1", a), ano("t2", a), ano("t3", ["lain"]), ano("t4", [])], [], "J")
+    assert teks.count("http_lambat/GET 7s [u]") == 1, teks          # kembar dalam satu anomali dibuang
+    assert teks.count("sama dengan anomali di atasnya") == 1, teks    # anomali ke-2 tidak mengulang
+    assert "petunjuk: lain" in teks and "tidak ada kejadian lain" in teks
+    teks.encode("utf-8")        # \u2264 harus aman di UTF-8 (konsol dipaksa UTF-8 di __main__)
+    banyak = am.teks_laporan([], [ano(f"t{i}", [f"x{i}"]) for i in range(35)], [], "J")
+    assert "dan 5 anomali lain" in banyak
+    print("  laporan: petunjuk kembar diringkas, pemotongan 30 anomali diberi catatan")
+
+
 if __name__ == "__main__":
     for nama, f in list(globals().items()):
         if nama.startswith("uji_"):
