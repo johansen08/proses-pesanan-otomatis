@@ -305,6 +305,8 @@ TUNGGU_RESI_MACET_S = int(os.environ.get("TUNGGU_RESI_MACET_S", 45))   # berhent
                                         # dapat resi tapi sisanya tidak maju selama ini (0 = mati); sisanya jadi
                                         # resi susulan (insiden 2026-12-15: 39 picklist menahan 180 dtk)
 MAKS_POLLING_RESI = 6                   # request resi BERSAMAAN (menunggu/tidur tidak dihitung)
+# pencarian ID pesanan per blok rak (read-only; 66 kelompok lorong ~12 dtk dengan 5 pekerja)
+MAKS_PARALEL_ID_BLOK = int(os.environ.get("MAKS_PARALEL_ID_BLOK", 8))
 MAKS_MENUNGGU_RESI = 64                 # picklist yang boleh MENUNGGU resi bersamaan (thread tidur, murah)
 # Dokumen label NORMALNYA jadi dalam hitungan detik: 613 label 02-06/10/2026 (selisih jam di
 # nama file vs waktu file ditulis = seluruh unduh_label()) median 3-5 detik, PALING LAMA 25,5
@@ -474,6 +476,8 @@ class Klien:
         self._lock_login = threading.Lock()
         self._jumlah_login_ulang = 0
         self.gerbang_resi = threading.BoundedSemaphore(MAKS_POLLING_RESI)
+        self._kombinasi_rak: list[str] | None = None    # lihat _kombinasi_rak_cache()
+        self._kunci_kombinasi = threading.Lock()
         self.sesi = sesi or requests.Session()
         self.tidur = tidur
         # tidur=lambda: self.tidur supaya tes yang meniru tidur tidak menunggu sungguhan
@@ -1420,6 +1424,18 @@ def ambil_pesanan_reguler(k: Klien, kurir: str | None = None,
         batas)
 
 
+def _kombinasi_rak_cache(k: Klien) -> list[str]:
+    """ambil_kombinasi_rak() sekali per Klien (= per proses): bagian Satuan & Kombinasi reguler
+    sama-sama memintanya (isi sama, 2-4 dtk tiap kali). Gagal tidak disimpan."""
+    kunci = getattr(k, "_kunci_kombinasi", None)
+    if kunci is None:       # klien tiruan tanpa cache
+        return ambil_kombinasi_rak(k)
+    with kunci:
+        if k._kombinasi_rak is None:
+            k._kombinasi_rak = ambil_kombinasi_rak(k)
+        return list(k._kombinasi_rak)
+
+
 def ambil_kombinasi_rak(k: Klien) -> list[str]:
     """Semua kombinasi rak NON-KOSONG (tunggal "A1-1-1 /1" MAUPUN gabungan multi-rak dipisah " - ")
     dari pesanan berstatus PAID, lewat sales/v2/orders/zones-racks-combination (paging sampai
@@ -1510,7 +1526,7 @@ def ambil_id_per_blok(k: Klien, kombinasi_per_blok: dict[str, list[str]],
 
     if not kombinasi_per_blok:
         return {}
-    with ThreadPoolExecutor(max_workers=min(MAKS_WORKER_PARALEL, len(kombinasi_per_blok))) as ex:
+    with ThreadPoolExecutor(max_workers=min(MAKS_PARALEL_ID_BLOK, len(kombinasi_per_blok))) as ex:
         return dict(ex.map(_ambil_blok, kombinasi_per_blok.items()))
 
 
@@ -1763,9 +1779,12 @@ def _kelompok_per_blok(k: Klien, pesanan: list[dict],
     tingkat = _tingkat_efektif(sub_blok, tingkat)
     sub_blok = sub_blok and tingkat != TINGKAT_BLOK
     try:
-        id_per_blok = ambil_id_per_blok(
-            k, kelompokkan_kombinasi_per_blok(ambil_kombinasi_rak(k), gabungan, sub_blok, tingkat),
-            channel_ids, couriers)
+        with metrik.ukur("awal", "kombinasi_rak"):
+            kombinasi_rak = _kombinasi_rak_cache(k)
+        kombinasi_per_blok = kelompokkan_kombinasi_per_blok(kombinasi_rak, gabungan, sub_blok, tingkat)
+        with metrik.ukur("awal", "id_per_blok", kelompok=len(kombinasi_per_blok), gabungan=gabungan,
+                         tingkat=tingkat or ""):
+            id_per_blok = ambil_id_per_blok(k, kombinasi_per_blok, channel_ids, couriers)
     except Exception as e:      # noqa: BLE001 - jangan gagalkan seluruh proses gara2 gagal rak
         log.warning("  Gagal ambil data rak (%s) - semua pesanan masuk kelompok \"%s\"/Excel",
                     e, LABEL_RAK_LAINNYA)
@@ -1829,7 +1848,9 @@ def rencana_reguler(k: Klien, resi_spesial_semua: set[str], bagian: str | None =
     """Mode uji picklist sisa reguler: hanya membaca data, tidak mengubah apa pun di Jubelio.
     `kurir`: lihat cari_pesanan(). Bagian "1qty" & "kombinasi" dipecah per blok rak (lihat
     _kelompok_per_blok(), kombinasi juga per gabungan blok; `blok_dari_excel`: fallback SKU bundling). `batas`: lihat cari_pesanan()."""
-    kelompok = pisah_reguler(ambil_pesanan_reguler(k, kurir, batas), resi_spesial_semua)
+    with metrik.ukur("awal", "daftar_reguler", kurir=kurir or ""):
+        pesanan_reguler = ambil_pesanan_reguler(k, kurir, batas)
+    kelompok = pisah_reguler(pesanan_reguler, resi_spesial_semua)
     for kunci, (nama, _, idx, _subfolder) in _BAGIAN_REGULER.items():
         if bagian and bagian != kunci:
             continue
@@ -1860,7 +1881,9 @@ def proses_reguler(k: Klien, resi_spesial_semua: set[str], file_riwayat: Path,
     SUBFOLDER_KOMBINASI ("KOMBINASI") - kalau --kurir dipakai, subfolder disisipi awalan
     JNT_/SPX_ (lihat _gabung_kurir()). `batas`: lihat cari_pesanan(). `gelombang`: lihat
     _proses_subkelompok()."""
-    kelompok = pisah_reguler(ambil_pesanan_reguler(k, kurir, batas), resi_spesial_semua)
+    with metrik.ukur("awal", "daftar_reguler", kurir=kurir or ""):
+        pesanan_reguler = ambil_pesanan_reguler(k, kurir, batas)
+    kelompok = pisah_reguler(pesanan_reguler, resi_spesial_semua)
     hasil = []
     for kunci, (nama, label, idx, subfolder) in _BAGIAN_REGULER.items():
         if bagian and bagian != kunci:

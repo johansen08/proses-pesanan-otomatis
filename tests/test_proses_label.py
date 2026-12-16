@@ -1060,6 +1060,21 @@ class JubelioPalsuGrupRak:
                           "totalCount": len(cocok)})
 
 
+def uji_kombinasi_rak_diambil_sekali_per_klien():
+    panggilan = []
+    asli = pl.ambil_kombinasi_rak
+    pl.ambil_kombinasi_rak = lambda k: (panggilan.append(1), ["A1-1-1 /1"])[1]
+    try:
+        k = pl.Klien("token")
+        assert pl._kombinasi_rak_cache(k) == ["A1-1-1 /1"]
+        assert pl._kombinasi_rak_cache(k) == ["A1-1-1 /1"]
+        assert len(panggilan) == 1, "pengambilan kedua harus dari cache"
+        assert len(pl._kombinasi_rak_cache(pl.Klien("token"))) == 1 and len(panggilan) == 2
+    finally:
+        pl.ambil_kombinasi_rak = asli
+    print("  kombinasi rak: diambil sekali per Klien (satuan & kombinasi berbagi)")
+
+
 def uji_ambil_id_per_blok_filter_dan_batching():
     # blok "A" sengaja punya 45 kombinasi (> MAKS_KOMBINASI_PER_PANGGILAN=40) supaya
     # batching ikut teruji - cuma 1 pesanan sungguhan nyangkut di kombinasi ke-45.

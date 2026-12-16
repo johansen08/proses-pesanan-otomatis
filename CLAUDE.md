@@ -234,6 +234,8 @@ project secara umum, root tidak boleh berisi file `.py`):
   hanya membaca) dan tetap jalan bila ada pesanan tanpa resi dari TIPE sebelumnya; (5) metrik rinci jeda awal: jenis `awal` (login, excel_url, excel_unduh, excel_baca,
   nilai_pesanan, hitung_spesial, pracek, fallback_bundle) dan `picklist` (cari_pesanan, items_to_pick, cek_stok_kosong) - dasar Tahap 4 (pangkas jeda awal; JANGAN mengubah login/token
   tanpa data ini: token pernah kedaluwarsa ~11 mnt setelah login). Tes: `tests/test_proses_label.py`, `tests/test_laporan_sesi.py`.
+  **Jeda awal reguler (2026-12-16)**: metrik `awal/daftar_reguler|kombinasi_rak|id_per_blok`; `kombinasi_rak` diambil SEKALI per `Klien` (`_kombinasi_rak_cache()`, satuan & kombinasi berbagi);
+  pencarian `id_per_blok` memakai `MAKS_PARALEL_ID_BLOK` (8, env) pekerja (dulu 5). Dry run `--label --kurir jnt`: 65,6 -> 53,5 dtk (satu sampel).
 - `src/pemutus_arus.py` — pemutus arus per `proses_label.Klien` (2026-12-16): >= 5 galat server (HTTP 5xx kecuali 23505 / timeout) dan >= separuh request
   dalam 60 dtk -> semua request ditahan 20 dtk (berlipat s.d. 120), lalu hanya 2 request bersamaan + timeout baca 30 dtk sampai ada yang sukses.
   Hanya memperlambat, tidak pernah menggagalkan request. Per proses (tidak dibagi antar proses `main.py`). Tes: `tests/test_pemutus_arus.py`.
