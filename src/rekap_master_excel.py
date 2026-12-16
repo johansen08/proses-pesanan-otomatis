@@ -551,7 +551,7 @@ def _tulis_baris(buku: _Buku, baris_riwayat: dict, nomor_terlompat: list[int] | 
     if baris_riwayat.get("SKU") is not None:
         ws.cell(r, KOLOM_T_JENIS, baris_riwayat["SKU"])
     catatan = " | ".join(x for x in (
-        _catatan_proses, ", ".join(baris_riwayat.get("Tanpa Resi") or [])) if x)
+        _catatan_proses, baris_riwayat.get("Susut"), ", ".join(baris_riwayat.get("Tanpa Resi") or [])) if x)
     if catatan:
         ws.cell(r, KOLOM_U_CATATAN, catatan)
     _warnai(ws, r, _gagal(baris_riwayat))

@@ -84,13 +84,19 @@ def _file_terhenti() -> Path | None:
 
 
 def _tulis_terhenti(op: str, picklist_no: str, nama: str, folder_label: Path, alasan: str,
-                    tag: str | None, subfolder: str | None) -> None:
-    """Satu baris jurnal picklist_terhenti.jsonl untuk op "tambah" (gagal) / "dibuat" (yatim)."""
+                    tag: str | None, subfolder: str | None,
+                    diminta: int | None = None, dipakai: int | None = None) -> None:
+    """Satu baris jurnal picklist_terhenti.jsonl untuk op "tambah" (gagal) / "dibuat" (yatim).
+    `diminta`/`dipakai`: jumlah pesanan yang diajukan vs yang benar-benar masuk picklist (hanya ditulis
+    bila diisi) - menelusuri picklist yang menyusut (insiden PICK-000216945)."""
     sekarang = datetime.now()
-    jurnal_peringatan.tambah_baris(_file_terhenti(), {
+    baris = {
         "op": op, "epoch": sekarang.timestamp(), "waktu": sekarang.strftime("%d-%m-%Y %H:%M"),
         "picklist": picklist_no, "nama": nama, "tag": tag, "subfolder": subfolder,
-        "sesi": f"{folder_label.parent.name}/{folder_label.name}", "alasan": alasan})
+        "sesi": f"{folder_label.parent.name}/{folder_label.name}", "alasan": alasan}
+    if diminta is not None:
+        baris["diminta"], baris["dipakai"] = diminta, dipakai
+    jurnal_peringatan.tambah_baris(_file_terhenti(), baris)
 
 
 def catat_terhenti(picklist_no: str, nama: str, folder_label: Path, alasan: str,
@@ -103,13 +109,15 @@ def catat_terhenti(picklist_no: str, nama: str, folder_label: Path, alasan: str,
 
 
 def catat_dibuat(picklist_no: str, nama: str, folder_label: Path,
-                 tag: str | None = None, subfolder: str | None = None) -> None:
+                 tag: str | None = None, subfolder: str | None = None,
+                 diminta: int | None = None, dipakai: int | None = None) -> None:
     """Jurnal tulis-dulu: panggil SEGERA setelah picklist berhasil dibuat di Jubelio (aksi yang
     tidak bisa diulang). Kalau proses mati mendadak (PC mati/sleep, konsol ditutup, dimatikan)
     sebelum langkah 3-6 selesai, tidak ada kode yang sempat mencatat apa pun - catatan ini yang
     membuat picklist yatim tetap terlihat di daftar_terhenti() setelah UMUR_YATIM_S. Dihapus
     oleh tandai_selesai() (sukses) atau diganti catat_terhenti() (gagal biasa)."""
-    _tulis_terhenti("dibuat", picklist_no, nama, folder_label, ALASAN_YATIM, tag, subfolder)
+    _tulis_terhenti("dibuat", picklist_no, nama, folder_label, ALASAN_YATIM, tag, subfolder,
+                    diminta, dipakai)
 
 
 def tandai_selesai(picklist_no: str) -> None:

@@ -153,6 +153,27 @@ def daftar_gagal(kejadian: list[dict]) -> list[dict]:
             for k in kejadian if not k.get("ok", True)]
 
 
+def daftar_menyusut(kejadian: list[dict], min_resi: int = 3) -> list[dict]:
+    """Picklist yang MENYUSUT atau spesial berpesanan < `min_resi`: `picklist/buat` dengan diminta > pesanan,
+    dan `picklist/langkah_3_6` ber-SKU "SPESIAL" dengan pesanan < min_resi (insiden PICK-000216945)."""
+    hasil = []
+    for k in kejadian:
+        ctx = k.get("ctx") or {}
+        if k.get("jenis") != "picklist":
+            continue
+        if k.get("nama") == "buat" and ctx.get("diminta") and ctx.get("pesanan") is not None \
+                and ctx["diminta"] > ctx["pesanan"]:
+            alasan = f"diminta {ctx['diminta']}, masuk {ctx['pesanan']}"
+        elif k.get("nama") == "langkah_3_6" and "SPESIAL" in str(ctx.get("sku") or "").upper() \
+                and (ctx.get("pesanan") or 0) < min_resi:
+            alasan = f"picklist spesial hanya {ctx.get('pesanan')} pesanan (< {min_resi})"
+        else:
+            continue
+        hasil.append({"waktu": k.get("waktu"), "sesi": k.get("sesi"), "picklist": ctx.get("picklist"),
+                      "sku": ctx.get("sku"), "alasan": alasan})
+    return hasil
+
+
 # ------------------------------------------------------------------ pembanding periode
 def bandingkan(a: list[dict], b: list[dict], min_sampel: int = 3) -> list[dict]:
     """Perubahan median & p95 per (jenis, nama) dari periode `a` (sebelum) ke `b` (sesudah). Negatif = lebih cepat."""
@@ -179,7 +200,8 @@ def _fmt(d) -> str:
     return f"{d:.1f}s" if d < 120 else f"{d / 60:.1f}m"
 
 
-def teks_laporan(ring: list[dict], anomali: list[dict], gagal: list[dict], judul: str) -> str:
+def teks_laporan(ring: list[dict], anomali: list[dict], gagal: list[dict], judul: str,
+                 menyusut: list[dict] | None = None) -> str:
     baris = [judul, "=" * len(judul), "", "RINGKASAN DURASI per proses (urut total waktu terbanyak)",
              f"{'jenis/nama':<34}{'n':>6}{'rata':>9}{'median':>9}{'p95':>9}{'maks':>9}{'gagal':>7}"]
     for r in ring:
@@ -198,6 +220,11 @@ def teks_laporan(ring: list[dict], anomali: list[dict], gagal: list[dict], judul
     for g in gagal[:30]:
         pesan = (g.get("galat") or {}).get("pesan") or "-"
         baris.append(f"- {g['waktu']} {g['jenis']}/{g['nama']} {_fmt(g['durasi_s'])} sesi {g.get('sesi') or '-'}: {pesan[:160]}")
+    if menyusut:
+        baris += ["", f"PICKLIST MENYUSUT / SPESIAL < MIN_RESI ({len(menyusut)})"]
+        for m in menyusut[:30]:
+            baris.append(f"- {m['waktu']} {m.get('picklist') or '-'} sesi {m.get('sesi') or '-'} "
+                         f"{m.get('sku') or ''}: {m['alasan']}")
     return "\n".join(baris) + "\n"
 
 
@@ -249,10 +276,12 @@ def main(argv: list[str] | None = None, folder: Path | None = None, cetak=print)
     ring = ringkasan(kejadian)
     anomali = deteksi_anomali(kejadian, args.faktor, args.min_sampel, pembanding=pembanding)
     gagal = daftar_gagal(kejadian)
+    menyusut = daftar_menyusut(kejadian)
     if args.json:
-        cetak(json.dumps({"ringkasan": ring, "anomali": anomali, "gagal": gagal}, ensure_ascii=False, indent=1))
+        cetak(json.dumps({"ringkasan": ring, "anomali": anomali, "gagal": gagal, "menyusut": menyusut},
+                         ensure_ascii=False, indent=1))
     else:
-        cetak(teks_laporan(ring, anomali, gagal, f"ANALISIS METRIK - {len(kejadian)} kejadian"))
+        cetak(teks_laporan(ring, anomali, gagal, f"ANALISIS METRIK - {len(kejadian)} kejadian", menyusut))
     return 0
 
 

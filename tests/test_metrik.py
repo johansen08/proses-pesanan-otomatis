@@ -212,6 +212,24 @@ def uji_cli_teks_dan_json_tanpa_menyentuh_data():
     print("  CLI: teks & --json benar, rentang kosong ditangani, file log tidak berubah (read-only)")
 
 
+
+def uji_analisis_picklist_menyusut_dan_spesial_di_bawah_min_resi():
+    k = [
+        {"waktu": "t1", "jenis": "picklist", "nama": "buat", "sesi": "s", "ctx": {"picklist": None, "diminta": 3, "pesanan": 2}},
+        {"waktu": "t2", "jenis": "picklist", "nama": "langkah_3_6", "sesi": "s",
+         "ctx": {"picklist": "PICK-1", "sku": "SHOPEE-PAGI-SPESIAL-X", "pesanan": 2}},
+        {"waktu": "t3", "jenis": "picklist", "nama": "langkah_3_6", "sesi": "s",
+         "ctx": {"picklist": "PICK-2", "sku": "SHOPEE-PAGI-SPESIAL-Y", "pesanan": 3}},
+        {"waktu": "t4", "jenis": "picklist", "nama": "buat", "sesi": "s", "ctx": {"diminta": 3, "pesanan": 3}},
+        {"waktu": "t5", "jenis": "picklist", "nama": "langkah_3_6", "sesi": "s",
+         "ctx": {"picklist": "PICK-3", "sku": "SHOPEE-PAGI-BLOK-A", "pesanan": 2}},
+    ]
+    hasil = am.daftar_menyusut(k)
+    assert [h["waktu"] for h in hasil] == ["t1", "t2"], hasil
+    assert "PICKLIST MENYUSUT" in am.teks_laporan([], [], [], "J", hasil)
+    print("  analisis: picklist menyusut & spesial < MIN_RESI terdaftar, yang normal tidak")
+
+
 if __name__ == "__main__":
     for nama, f in list(globals().items()):
         if nama.startswith("uji_"):

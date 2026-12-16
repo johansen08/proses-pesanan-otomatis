@@ -398,7 +398,11 @@ def detail_spesial_terpisah(nama_file: str | None, picklist_no: str,
     if not baris_ada_resi or not info:
         return None
     sku = nama_file[len(info[0]):]
-    return info[2], [
+    nama_detail = info[2]
+    if len(baris_ada_resi) < MIN_RESI:      # sama seperti NAMA_DETAIL_BUKAN_SPESIAL: SKU gugur jadi tidak spesial
+        folder, _, dasar = nama_detail.rpartition("/")
+        nama_detail = (folder + "/" if folder else "") + dasar.replace("detail-resi-spesial", "detail-resi-bukan-spesial", 1)
+    return nama_detail, [
         {"No Picklist": picklist_no, "SKU": sku, "No Pesanan": r.get("salesorder_no"),
          "No Resi": r.get("tracking_no")} for r in baris_ada_resi]
 
@@ -837,6 +841,10 @@ def _ambil_item_picklist(k: Klien, ids: list[int],
     menerima item mentah (sebelum stok kosong dipisahkan). Return (items, salesorder_id yang
     tersisa); Lewati kalau semuanya kena stok kosong."""
     items = k.post("sales/picklists/items-to-pick/", {"ids": ids}, idempoten=True)     # baca saja
+    hilang = sorted(set(ids) - {x["salesorder_id"] for x in items})
+    if hilang:      # insiden PICK-000216945: 1 dari 3 pesanan lenyap diam-diam (batal/bukan Siap Proses lagi)
+        log.warning("  %d dari %d pesanan tidak muncul di items-to-pick (batal/bukan Siap Proses lagi?): "
+                    "salesorder_id %s", len(hilang), len(ids), hilang[:10])
     if cek:
         cek(items)
     if saring:      # buang pesanan bermasalah saja (lihat _saring_item()), sebelum cek stok kosong
@@ -851,7 +859,7 @@ def _ambil_item_picklist(k: Klien, ids: list[int],
 
 
 def _kirim_picklist(k: Klien, items: list[dict], ids_pakai: list[int], coba: int,
-                    tindak_lanjut: str) -> tuple[int, str, list[int]] | None:
+                    tindak_lanjut: str, diminta: int | None = None) -> tuple[int, str, list[int]] | None:
     """POST pembuatan 1 picklist dari `items`. Return (picklist_id, picklist_no, salesorder_id
     yang diterima Jubelio), atau None kalau ditolak karena pesanan sudah dipakai picklist lain
     (PESAN_SUDAH_DIPAKAI) - pemanggil mengulang dengan `tindak_lanjut` ("ulangi"/"filter
@@ -870,7 +878,7 @@ def _kirim_picklist(k: Klien, items: list[dict], ids_pakai: list[int], coba: int
 
     def _metrik_buat(ok: bool, status=None, galat=None) -> None:
         metrik.catat("picklist", "buat", time.monotonic() - mulai_buat, ok=ok, galat=galat, mulai=mulai_epoch,
-                     pesanan=len(ids_pakai), item=len(items), status=status, percobaan_ke=coba)
+                     pesanan=len(ids_pakai), diminta=diminta, item=len(items), status=status, percobaan_ke=coba)
 
     try:
         r = k.post_mentah("wms/sales/picklists/", body)
@@ -908,13 +916,18 @@ def _kirim_picklist(k: Klien, items: list[dict], ids_pakai: list[int], coba: int
     return picks[0]["picklist_id"], picks[0]["picklist_no"], sorted(set(ids_pakai) - invalid)
 
 
-def buat_picklist_channel(k: Klien, ids: list[int]) -> tuple[int, str, list[int]]:
+def buat_picklist_channel(k: Klien, ids: list[int], min_pesanan: int = 0) -> tuple[int, str, list[int]]:
     """Buat 1 picklist dari daftar salesorder_id apa adanya (lintas SKU/lokasi), dipakai untuk
     picklist urgent per channel. Beda dengan buat_picklist(): tidak ada saring per-SKU/resi
-    spesial (idnya sudah difilter lewat ambil_pesanan_channel)."""
+    spesial (idnya sudah difilter lewat ambil_pesanan_channel). `min_pesanan` (> 0 untuk picklist
+    SPESIAL, = MIN_RESI): kalau pesanan yang tersisa (stok kosong/batal/hilang dari items-to-pick)
+    kurang dari itu, Lewati - picklist spesial TIDAK dibuat dan sisanya jatuh ke picklist per blok."""
     for coba in range(1, MAKS_COBA_PICKLIST + 1):
         items, ids_pakai = _ambil_item_picklist(k, ids)
-        hasil = _kirim_picklist(k, items, ids_pakai, coba, "ulangi")
+        if len(ids_pakai) < min_pesanan:
+            raise Lewati(f"pesanan tersisa {len(ids_pakai)} dari {len(ids)} (< {min_pesanan}) - "
+                         "tidak jadi picklist spesial, sisanya diproses per blok")
+        hasil = _kirim_picklist(k, items, ids_pakai, coba, "ulangi", diminta=len(ids))
         if hasil:
             return hasil
     raise ProsesError(f"Picklist tetap ditolak setelah {MAKS_COBA_PICKLIST} percobaan")
@@ -1096,7 +1109,8 @@ class _AntreanTugas(list):
 def _antre_channel_batch(k: Klien, nama: str, label: str, pesanan: list[dict],
                          label_file: str | None = None,
                          subfolder: str | None = None,
-                         folder_label: Path | None = None) -> _AntreanTugas:
+                         folder_label: Path | None = None,
+                         min_pesanan: int = 0) -> _AntreanTugas:
     """`folder_label`: kalau diisi, picklist yang baru dibuat langsung dijurnal ke disk
     (peringatan_gagal.catat_dibuat()) supaya tidak hilang jejak kalau proses mati mendadak.
     FASE 1 (serial): pecah `pesanan` jadi batch (maks MAKS_PESANAN_PICKLIST) dan buat 1
@@ -1115,7 +1129,8 @@ def _antre_channel_batch(k: Klien, nama: str, label: str, pesanan: list[dict],
     for n, ids in enumerate(batch, 1):
         mulai = time.monotonic()
         try:
-            pid, pno, ids_pakai = buat_picklist_channel(k, ids)
+            pid, pno, ids_pakai = (buat_picklist_channel(k, ids, min_pesanan=min_pesanan)
+                                   if min_pesanan else buat_picklist_channel(k, ids))
         except Lewati as e:
             log.info("  [%d/%d] Dilewati: %s", n, len(batch), e)
             continue
@@ -1125,12 +1140,13 @@ def _antre_channel_batch(k: Klien, nama: str, label: str, pesanan: list[dict],
         nomor_terlompat = peringatan_picklist.ambil_nomor_hilang()
         if folder_label is not None:
             peringatan_gagal.catat_dibuat(pno, label_file or label, folder_label,
-                                          subfolder=subfolder)
-        log.info("  [%d/%d] Picklist %s dibuat, %d pesanan - lanjut diproses paralel",
-                 n, len(batch), pno, len(ids_pakai))
+                                          subfolder=subfolder, diminta=len(ids), dipakai=len(ids_pakai))
+        log.info("  [%d/%d] Picklist %s dibuat, %d pesanan%s - lanjut diproses paralel",
+                 n, len(batch), pno, len(ids_pakai),
+                 f" (diminta {len(ids)})" if len(ids_pakai) != len(ids) else "")
         tugas.append({"mulai": mulai, "pid": pid, "pno": pno, "jumlah": len(ids_pakai),
                       "label": label, "label_file": label_file, "subfolder": subfolder,
-                      "nomor_terlompat": nomor_terlompat})
+                      "nomor_terlompat": nomor_terlompat, "diminta": len(ids)})
     return tugas
 
 
@@ -1166,6 +1182,10 @@ def _jalankan_antrean(k: Klien, tugas: list[dict], file_riwayat: Path, folder_la
     for t in tugas:
         def _pasca(baris: dict, t=t) -> None:
             baris["Durasi"] = durasi(time.monotonic() - t["mulai"])
+            if t.get("diminta") and t["diminta"] != t["jumlah"]:      # picklist menyusut: tinggalkan jejak
+                susut = f"pesanan diminta {t['diminta']}, masuk picklist {t['jumlah']}"
+                baris["Susut"] = susut
+                baris["Catatan"] = "; ".join(x for x in (baris.get("Catatan"), susut) if x)
             catat_riwayat(file_riwayat, baris)
             rekap_master_excel.catat(folder_label, baris, t["nomor_terlompat"])
             log.info("  Selesai %s dalam %s", baris.get("No Picklist"), baris["Durasi"])
@@ -1643,7 +1663,8 @@ def _proses_subkelompok(k: Klien, nama: str, label: str, subkelompok: dict[str, 
             tugas = _antre_channel_batch(k, f"{prefix} {tampil}" if prefix else tampil,
                                          _label_kurir(label_x, kurir), pesanan,
                                          label_file=_label_kurir_file(label_x, kurir),
-                                         subfolder=subfolder_x, folder_label=folder_label)
+                                         subfolder=subfolder_x, folder_label=folder_label,
+                                         min_pesanan=MIN_RESI if info else 0)
             antrean += tugas
             if tugas.galat:
                 raise tugas.galat

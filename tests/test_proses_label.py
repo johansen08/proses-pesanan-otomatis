@@ -3,6 +3,7 @@
 Jalankan:  .venv\\Scripts\\python tests\\test_proses_label.py
 Bagian yang memakai HTML label asli hanya jalan jika rekaman sniff 092943 masih ada.
 """
+import logging
 import json
 import re
 import sys
@@ -1737,7 +1738,7 @@ def uji_jnt_siang_tiga_langkah_spesial_satuan_lalu_per_blok():
     assert folder["JNTSIANG-1QTY-REGULER-BLOK-B1"] == folder["JNTSIANG-1QTY-REGULER-BLOK-D1"] == "JNTSIANG_SATUAN"
     assert folder["JNT-SIANG-BLOK-A"] == "JNT_SIANG"
     # detail resi spesial: file & folder sendiri
-    detail = pl.detail_spesial_terpisah("JNT-SIANG-SPESIAL-SKU-A", "PICK-1", [{"salesorder_no": "SO1", "tracking_no": "R1"}])
+    detail = pl.detail_spesial_terpisah("JNT-SIANG-SPESIAL-SKU-A", "PICK-1", [{"salesorder_no": f"SO{i}", "tracking_no": f"R{i}"} for i in (1, 2, 3)])
     assert detail[0] == "JNT-SIANG-SPESIAL/detail-resi-spesial-jnt-siang.xlsx" and detail[1][0]["SKU"] == "SKU-A", detail
     assert pl.detail_spesial_terpisah("JNT-SIANG-BLOK-A", "PICK-1", [{"salesorder_no": "SO1"}]) is None
     assert pl.detail_spesial_terpisah("JNTSIANG-1QTY-REGULER-BLOK-B1", "PICK-1", [{"salesorder_no": "SO1"}]) is None
@@ -3263,6 +3264,67 @@ def uji_pulihkan_spesial_cek_kurir_masuk_folder_kurirnya():
         assert not (pulih / "JNT_SPESIAL").exists() and not (pulih / "SPESIAL").exists()
         assert (pulih / "detail-resi-spesial-spx.xlsx").exists()
     print("  pulihkan_picklist cek_kurir: label & detail resi spesial SPX tidak masuk folder J&T")
+
+
+def uji_picklist_spesial_channel_batal_kalau_pesanan_tersisa_kurang_dari_min_resi():
+    """Insiden PICK-000216945: items-to-pick hanya mengembalikan 2 dari 3 pesanan -> picklist SPESIAL tidak
+    boleh dibuat (Lewati, sisanya per blok), dan pesanan yang hilang diperingatkan."""
+    class KlienItem:
+        def post(self, jalur, body, idempoten=False):
+            assert jalur == "sales/picklists/items-to-pick/"
+            return [{"salesorder_id": i, "salesorder_no": f"SP-{i}", "location_id": 1, "item_id": 7,
+                     "end_qty": "100", "qty_ordered": "1"} for i in body["ids"] if i != 3]
+
+    pesan = []
+
+    class Tangkap(logging.Handler):
+        def emit(self, rec):
+            pesan.append(rec.getMessage())
+
+    h = Tangkap()
+    pl.log.addHandler(h)
+    try:
+        try:
+            pl.buat_picklist_channel(KlienItem(), [1, 2, 3], min_pesanan=pl.MIN_RESI)
+        except pl.Lewati as e:
+            assert "tersisa 2 dari 3" in str(e), e
+        else:
+            raise AssertionError("harus Lewati: picklist spesial tinggal 2 pesanan")
+    finally:
+        pl.log.removeHandler(h)
+    assert any("tidak muncul di items-to-pick" in m for m in pesan), pesan
+    print("  picklist spesial channel: pesanan tersisa < MIN_RESI = Lewati + peringatan pesanan hilang")
+
+
+
+def uji_detail_spesial_terpisah_bukan_spesial_kalau_resi_kurang_dari_min_resi():
+    baris = [{"salesorder_no": f"SP-{i}", "tracking_no": f"R{i}"} for i in range(3)]
+    nama3, _ = pl.detail_spesial_terpisah("SHOPEE-PAGI-SPESIAL-X", "PICK-1", baris)
+    nama2, isi2 = pl.detail_spesial_terpisah("SHOPEE-PAGI-SPESIAL-X", "PICK-1", baris[:2])
+    assert nama3.endswith("/detail-resi-spesial-spx-pagi.xlsx"), nama3
+    assert nama2.endswith("/detail-resi-bukan-spesial-spx-pagi.xlsx") and len(isi2) == 2, nama2
+    print("  detail resi spesial terpisah: < MIN_RESI masuk file 'bukan-spesial'")
+
+
+def uji_picklist_menyusut_meninggalkan_jejak_di_jurnal_dan_catatan():
+    import time
+    asli = pl.buat_picklist_channel, pl.peringatan_picklist.ambil_nomor_hilang
+    pl.buat_picklist_channel = lambda k, ids, **kw: (7, "PICK-7", ids[:2])
+    pl.peringatan_picklist.ambil_nomor_hilang = lambda: []
+    pg = pl.peringatan_gagal
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            pg.atur_folder(Path(d))
+            sesi = Path(d) / "2026-12-15" / "1"
+            tugas = pl._antre_channel_batch(None, "X", "LBL", [{"salesorder_id": i} for i in (1, 2, 3)],
+                                            folder_label=sesi)
+            assert tugas[0]["diminta"] == 3 and tugas[0]["jumlah"] == 2, tugas
+            baris = [json.loads(l) for l in pg._file_terhenti().read_text(encoding="utf-8").splitlines()]
+            assert baris[-1]["diminta"] == 3 and baris[-1]["dipakai"] == 2, baris[-1]
+    finally:
+        pl.buat_picklist_channel, pl.peringatan_picklist.ambil_nomor_hilang = asli
+        pg._file_peringatan = None
+    print("  picklist menyusut: jurnal 'dibuat' mencatat diminta/dipakai, tugas membawa 'diminta'")
 
 
 if __name__ == "__main__":
