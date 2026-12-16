@@ -1212,11 +1212,20 @@ def resi_susulan(log: logging.Logger, args) -> int:
     baru = {p: ns for p, ns in baru.items() if ns}
     log.info("Resi susulan: %d pesanan di %d picklist (peringatan %d hari terakhir)",
              sum(len(v) for v in baru.values()), len(baru), args.hari)
+    status = {n: peringatan_resi.STATUS_SELESAI for ns in target.values() for n in ns if n in sudah}
     if not baru:
+        peringatan_resi.simpan_hasil_cek(status)
         return 0
     k = proses_label.Klien(login(log))
     folder = FOLDER_LABEL / datetime.now().strftime("%Y-%m-%d") / "SUSULAN"
     hasil = proses_label.resi_susulan(k, baru, folder, args.jalankan)
+    # simpan hasil cek (juga mode uji; hanya membaca Jubelio) -> laporan sesi tidak lagi menyebut pesanan yang sudah beres
+    status.update({n: peringatan_resi.STATUS_KOSONG for n in hasil["masih_kosong"]})
+    status.update({n: peringatan_resi.STATUS_LANJUT for n in hasil.get("hilang", [])})
+    status.update({n: peringatan_resi.STATUS_BATAL for n in hasil["batal"]})
+    status.update({b["pesanan"]: (peringatan_resi.STATUS_SELESAI if args.jalankan and b["file"]
+                                   else peringatan_resi.STATUS_ADA) for b in hasil["label"]})
+    peringatan_resi.simpan_hasil_cek(status)
     for b in hasil["label"]:
         if args.jalankan and b["file"]:
             jurnal_peringatan.tambah_baris(jurnal, {"pesanan": b["pesanan"], "picklist": b["picklist"],

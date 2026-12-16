@@ -18,6 +18,11 @@ import laporan_sesi as ls  # noqa: E402
 import menu_konsol as mk  # noqa: E402
 import rekap_waktu  # noqa: E402
 
+# Cek ulang tanpa resi membuka PROSES main.py (login Jubelio ASLI) - tes lain TIDAK boleh memicunya (insiden 2026-12-16:
+# tes menjalankan --resi-susulan sungguhan). Hanya tes khususnya yang memakai fungsi aslinya.
+_cek_ulang_asli = rekap_waktu._cek_ulang_tanpa_resi
+rekap_waktu._cek_ulang_tanpa_resi = lambda judul: None
+
 jaringan.probe_bawaan = lambda targets=None: True
 
 
@@ -133,6 +138,59 @@ def uji_sesi_kustom_diberi_catatan_dan_wajib_cek_di_paling_atas():
     assert any("Sesi KUSTOM hanya menjalankan sebagian" in b for b in butir_kustom)
     assert not any("Sesi KUSTOM" in b for b in butir_tipe)
     print("  WAJIB CEK paling atas; sesi KUSTOM diberi catatan 'memang belum sempat diproses'")
+
+
+def uji_tanpa_resi_dicek_ulang_yang_beres_dibuang_dan_resi_keluar_jadi_butir_sendiri():
+    pesan = ["1 pesanan picklist PICK-1 (SKU A) belum dapat resi: SO1, SO2, SO3. Kemungkinan cancel",
+             "2 pesanan picklist PICK-2 (SKU B) belum dapat resi: SO3, SO4. Kemungkinan cancel"]   # SO3 tercatat 2x
+    # tanpa hasil cek: nomor dihitung UNIK (4, bukan 5)
+    butir = ls._butir_tanpa_resi(pesan)
+    assert len(butir) == 1 and "4 pesanan belum dapat resi" in butir[0], butir
+    cek = {"SO1": "ada", "SO2": "batal", "SO3": "lanjut", "SO4": "kosong"}
+    butir = ls._butir_tanpa_resi(pesan, cek)
+    teks = " ".join("\n".join(butir).split())
+    assert len(butir) == 2, butir
+    assert "1 pesanan belum dapat resi" in teks and "- SO4" in teks, teks
+    assert "1 pesanan kini SUDAH punya resi, tetapi labelnya belum diunduh" in teks and "- SO1" in teks, teks
+    assert "1 batal" in teks and "sudah lanjut" in teks, teks
+    semua_beres = ls._butir_tanpa_resi(pesan, {n: "batal" for n in ("SO1", "SO2", "SO3", "SO4")})
+    assert semua_beres == [], semua_beres
+    print("  tanpa resi: nomor unik, hasil cek ulang menyaring yang beres; resi sudah keluar = butir sendiri")
+
+
+def uji_hasil_cek_ulang_disimpan_dan_kedaluwarsa_dibaca_bersih():
+    import peringatan_resi as pr
+    with tempfile.TemporaryDirectory() as tmp:
+        lama = pr._file_cek
+        pr.atur_folder(Path(tmp))
+        try:
+            assert pr.baca_hasil_cek(0) == {}
+            pr.simpan_hasil_cek({"SO1": "ada"}, epoch=1000.0)
+            assert pr.baca_hasil_cek(500.0) == {"SO1": "ada"}
+            assert pr.baca_hasil_cek(1500.0) == {}, "hasil lebih tua dari awal TIPE tidak dipakai"
+        finally:
+            pr._file_cek = lama
+
+
+def uji_rekap_waktu_cek_ulang_hanya_bila_ada_peringatan_dan_bukan_mode_uji():
+    panggilan = []
+    cek = _cek_ulang_asli
+    with ExitStack() as s:
+        s.enter_context(mock.patch.object(rekap_waktu.subprocess, "run", lambda *a, **kw: panggilan.append(a)))
+        s.enter_context(mock.patch.dict(os.environ, {"PENJAGA_LAPORAN": ""}))
+        s.enter_context(mock.patch.object(sys, "argv", ["rekap_waktu.py", "TIPE 1", "A:1000:2000"]))
+        s.enter_context(mock.patch.dict(os.environ, {ls.ENV_UJI: ""}))
+        with mock.patch.object(rekap_waktu.peringatan_resi, "baca_sejak", lambda e: []):
+            cek("TIPE 1")
+        assert panggilan == [], "tanpa peringatan tanpa-resi tidak perlu cek"
+        with mock.patch.object(rekap_waktu.peringatan_resi, "baca_sejak", lambda e: ["x"]):
+            cek("TIPE 1")
+            assert len(panggilan) == 1 and "--resi-susulan" in panggilan[0][0], panggilan
+            assert "--jalankan" not in panggilan[0][0], "cek ulang harus READ-ONLY"
+            with mock.patch.dict(os.environ, {ls.ENV_UJI: "1"}):
+                cek("TIPE 1")
+            assert len(panggilan) == 1, "mode uji tidak mengecek"
+    print("  rekap_waktu: cek ulang tanpa resi read-only, hanya bila ada peringatan, dilewati di mode uji")
 
 
 # ------------------------------------------------------------------ penulisan

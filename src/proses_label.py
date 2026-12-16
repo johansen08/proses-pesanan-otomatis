@@ -2915,10 +2915,10 @@ def resi_susulan(k: Klien, target: dict[str, list[str]], folder_tujuan: Path,
     & tidak mengunduh. Mode sungguhan: minta resi sekali lagi (tunggu singkat) lalu unduh
     label HANYA pesanan yang kini punya resi ke `folder_tujuan/<picklist>_SUSULAN_...pdf`.
     Mengembalikan {"label": [{picklist, pesanan, file}], "masih_kosong": [...], "batal": [...],
-    "per_picklist": {picklist: {"masih_kosong": [...], "batal": [...]}}} - `per_picklist` dipakai main.resi_susulan()
+    "hilang": [...], "per_picklist": {picklist: {"masih_kosong": [...], "batal": [...]}}} - `per_picklist` dipakai main.resi_susulan()
     untuk memperbarui baris PICKLIST.xlsx tiap picklist (rekap_master_excel.perbarui_resi_susulan())."""
     sudah = sudah or set()
-    hasil = {"label": [], "masih_kosong": [], "batal": [], "per_picklist": {}}
+    hasil = {"label": [], "masih_kosong": [], "batal": [], "hilang": [], "per_picklist": {}}
     for picklist_no, nomor in target.items():
         nomor = [n for n in nomor if n not in sudah]
         if not nomor:
@@ -2927,6 +2927,7 @@ def resi_susulan(k: Klien, target: dict[str, list[str]], folder_tujuan: Path,
         ids = {n: baris[n]["salesorder_id"] for n in nomor if n in baris}
         hilang = [n for n in nomor if n not in baris]
         if hilang:
+            hasil["hilang"] += hilang
             log.info("  %s: %d pesanan tidak lagi ada di Picking > Selesai (sudah dicetak/dikirim?): %s",
                      picklist_no, len(hilang), ", ".join(hilang))
         if not ids:

@@ -120,20 +120,36 @@ def _butir_picklist_hilang(pesan_list: list[str]) -> list[str]:
                    "cek nomor itu di Jubelio, lalu kabari tim resi.", daftar=nomor)]
 
 
-def _butir_tanpa_resi(pesan_list: list[str]) -> list[str]:
-    nomor, total, gagal_baca = [], 0, []
+def _butir_tanpa_resi(pesan_list: list[str], hasil_cek: dict[str, str] | None = None) -> list[str]:
+    """`hasil_cek` = cek ulang otomatis di akhir TIPE (peringatan_resi.baca_hasil_cek()): pesanan yang kini sudah beres
+    (batal / sudah lanjut / label susulan sudah dibuat) tidak disebut lagi; yang resinya sudah keluar tapi labelnya belum
+    diunduh jadi butir TERSENDIRI (tindakan: resi susulan); sisanya (masih kosong / belum dicek) tetap di butir lama.
+    Nomor pesanan dihitung UNIK (peringatan yang sama bisa tercatat berkali-kali)."""
+    hasil_cek = hasil_cek or {}
+    nomor, gagal_baca = [], []
     for p in pesan_list:
         m = re.search(r"(\d+) pesanan picklist .*?belum dapat resi: (.*?)(?:\. Kemungkinan|$)", p)
         if m:
-            total += int(m.group(1))
             nomor += [x.strip() for x in m.group(2).split(",") if x.strip()]
         else:
             gagal_baca.append(_pendek(p))
+    nomor = list(dict.fromkeys(nomor))
+    ada = [n for n in nomor if hasil_cek.get(n) == "ada"]
+    batal = sum(1 for n in nomor if hasil_cek.get(n) == "batal")
+    lanjut = sum(1 for n in nomor if hasil_cek.get(n) in ("lanjut", "selesai"))
+    tetap = [n for n in nomor if hasil_cek.get(n) not in ("ada", "batal", "lanjut", "selesai")]
     hasil = []
-    if total or nomor:
-        hasil.append(_butir(f"{total or len(nomor)} pesanan belum dapat resi (kemungkinan ada request cancel):",
-                            None, "kabari tim admin/CS. Kalau resi sudah keluar, jalankan resi susulan.",
-                            daftar=nomor))
+    if tetap:
+        ket = [k for k in (f"{batal} batal" if batal else "",
+                           f"{lanjut} sudah lanjut/ada label susulan" if lanjut else "",
+                           f"{len(ada)} resi sudah keluar, lihat butir berikutnya" if ada else "") if k]
+        beres = [f"Dicek ulang otomatis: {batal + lanjut + len(ada)} pesanan lain sudah beres ({', '.join(ket)})."] if ket else None
+        hasil.append(_butir(f"{len(tetap)} pesanan belum dapat resi (kemungkinan ada request cancel):",
+                            beres, "kabari tim admin/CS. Kalau resi sudah keluar, jalankan resi susulan.",
+                            daftar=tetap))
+    if ada:
+        hasil.append(_butir(f"{len(ada)} pesanan kini SUDAH punya resi, tetapi labelnya belum diunduh:", None,
+                            "jalankan resi susulan (label tambahan), lalu cetak labelnya.", daftar=ada))
     if gagal_baca:
         hasil.append(_butir(f"{len(gagal_baca)} peringatan pesanan belum dapat resi:", None,
                             "kabari tim admin/CS.", daftar=gagal_baca))
@@ -233,7 +249,7 @@ def kumpulkan(awal: float, langkah_gagal: list[str] | None = None, wajib: dict |
         butir += _butir_picklist_hilang(hilang)
     tanpa_resi = peringatan_resi.baca_sejak(awal)
     if tanpa_resi:
-        butir += _butir_tanpa_resi(tanpa_resi)
+        butir += _butir_tanpa_resi(tanpa_resi, peringatan_resi.baca_hasil_cek(awal))
     tak_tersentuh = peringatan_sisa.baca_sejak(awal)
     if tak_tersentuh:
         butir += _butir_tak_tersentuh(tak_tersentuh, parsial="KUSTOM" in (judul or "").upper())

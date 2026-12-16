@@ -9,6 +9,7 @@ Pemakaian:
     python src/rekap_waktu.py "TIPE 1" "URGENT LAZADA:<mulai>:<selesai>" "...:<mulai>:<selesai>"
 """
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -32,8 +33,32 @@ def format_durasi(detik):
     return f"{sisa_detik} detik"
 
 
+BATAS_CEK_ULANG_S = 240
+
+
+def _cek_ulang_tanpa_resi(judul: str) -> None:
+    """Cek ulang (READ-ONLY, tanpa --jalankan) pesanan yang tercatat 'belum dapat resi' selama TIPE ini: sebagian sudah
+    beres sendiri sampai akhir TIPE (resi keluar / batal). Hasilnya (logs/resi_dicek.json) dipakai laporan sesi supaya
+    hanya yang benar-benar masih bermasalah yang dilaporkan. Tidak pernah melempar error / menggagalkan rekap."""
+    try:
+        if laporan_sesi.uji_dari_env() or os.environ.get("PENJAGA_LAPORAN"):
+            return      # mode uji / dijalankan di bawah penjaga tes (jangan sampai membuka proses Jubelio sungguhan)
+        awal = _awal_dari_argumen()
+        if awal is None:
+            return
+        peringatan_resi.atur_folder(Path(__file__).resolve().parent.parent / "logs")
+        if not peringatan_resi.baca_sejak(awal):
+            return
+        print("Cek ulang pesanan yang belum dapat resi (hanya membaca Jubelio)...")
+        subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "main.py"), "--resi-susulan", "--hari", "1"],
+                       timeout=BATAS_CEK_ULANG_S, check=False)
+    except Exception as e:      # noqa: BLE001
+        print(f"Cek ulang pesanan tanpa resi dilewati: {e}")
+
+
 def main():
     judul = sys.argv[1]
+    _cek_ulang_tanpa_resi(judul)
     try:
         _cetak_rekap(judul)
     finally:

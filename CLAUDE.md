@@ -333,6 +333,10 @@ project secara umum, root tidak boleh berisi file `.py`):
   ada pesanan tanpa resi & tadinya kuning penuh = TETAP kuning penuh; sesuai = kuning hilang. Baris GAGAL/TERHENTI (N kosong) dibiarkan (pakai `--lanjut`);
   baris tidak ketemu = hanya log + metrik `excel/resi_susulan_tidak_ketemu`. Nomor pesanan dikenali sebagai daftar bila memuat angka (`POLA_NO_PESANAN`).
   Tes: `tests/test_rekap_master_excel.py` (5 skenario), `tests/test_alur_gagal_ulang.py` (end-to-end lewat `main.resi_susulan`).
+  **Cek ulang otomatis di akhir TIPE (2026-12-16)**: `rekap_waktu._cek_ulang_tanpa_resi()` menjalankan `main.py --resi-susulan --hari 1` TANPA `--jalankan` (read-only; dilewati di mode uji /
+  bila tak ada peringatan) sebelum rekap; `main.resi_susulan()` menyimpan status tiap pesanan ke `logs/resi_dicek.json` (`peringatan_resi.simpan_hasil_cek()`: ada/selesai/batal/lanjut/kosong).
+  `laporan_sesi._butir_tanpa_resi()` memakainya: pesanan batal/lanjut/selesai tidak disebut lagi, nomor dihitung UNIK, yang resinya sudah keluar tapi label belum diunduh jadi butir sendiri
+  (tindakan: resi susulan); hasil lebih tua dari awal TIPE diabaikan.
 - `src/pulihkan_sesi.py` — **pemulihan satu sesi** (`main.py --pulihkan-sesi YYYY-MM-DD/N [--jalankan]`):
   TIDAK membuat picklist baru; untuk semua picklist yang sudah dibuat di sesi itu (daftar dari `logs/picklist_terhenti.jsonl`
   per `sesi` + nama PDF di folder sesi + `PICKLIST.xlsx` sesi — Excel menangkap picklist tanpa PDF/jurnal, mis. spesial yang resinya 0: insiden 2026-10-20, 93 dari 103 terdeteksi;
