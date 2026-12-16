@@ -218,7 +218,11 @@ project secara umum, root tidak boleh berisi file `.py`):
   belum terkirim (gagal menyambung/DNS); putus SETELAH terkirim = `HasilTidakPasti`. Buat picklist (`_kirim_picklist`): tunggu koneksi pulih, kirim
   ulang SEKALI (Jubelio menolak pesanan yang sudah dipakai picklist = `PESAN_SUDAH_DIPAKAI`, jadi tidak ganda); kalau ditolak -> `ProsesError`
   "picklist kemungkinan SUDAH terbentuk". POST yang aman diulang (items-to-pick, empty-stock, selesaikan picking, resi, slot pickup) wajib
-  diberi `idempoten=True` secara eksplisit. Episode gangguan dicatat `logs/gangguan_jaringan.jsonl` (`baca_sejak()`, bahan laporan sesi Fase 2).
+  diberi `idempoten=True` secara eksplisit.
+  **Picklist terbentuk dari request yang timeout** (2026-12-16, insiden 12-15: 3 picklist spesial gagal `HTTP 500 23505`, nomor terlompat): sesudah `HasilTidakPasti`
+  (atau 23505 langsung) `_kirim_picklist` menunggu `JEDA_CEK_PICKLIST_TERBENTUK_S` lalu memindai (GET) nomor sekitar `peringatan_picklist.nomor_terakhir()`
+  (`_cari_picklist_terbentuk()`); picklist yang item aktifnya subset pesanan kita DIPAKAI (tanpa kirim ulang POST, metrik `picklist/ditemukan_setelah_putus`),
+  tidak ketemu = kirim ulang seperti dulu, dan 23505 diperlakukan sama dengan `PESAN_SUDAH_DIPAKAI` (ProsesError "kemungkinan SUDAH terbentuk"). Episode gangguan dicatat `logs/gangguan_jaringan.jsonl` (`baca_sejak()`, bahan laporan sesi Fase 2).
   Tes WAJIB mengganti `jaringan.probe_bawaan = lambda targets=None: True` (tes tidak boleh menyentuh jaringan). Tes: `tests/test_jaringan.py`.
 - `src/pemutus_arus.py` — pemutus arus per `proses_label.Klien` (2026-12-16): >= 5 galat server (HTTP 5xx kecuali 23505 / timeout) dan >= separuh request
   dalam 60 dtk -> semua request ditahan 20 dtk (berlipat s.d. 120), lalu hanya 2 request bersamaan + timeout baca 30 dtk sampai ada yang sukses.

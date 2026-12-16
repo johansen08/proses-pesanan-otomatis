@@ -239,6 +239,88 @@ def uji_gagal_menyambung_saat_buat_picklist_diulang_langsung():
     print("  buat picklist: gagal menyambung -> diulang langsung (pasti belum terkirim)")
 
 
+# ------------------------------------------- picklist terbentuk dari request yang timeout (insiden 2026-12-15)
+class SesiPicklistAda(SesiPicklist):
+    """Seperti SesiPicklist, tapi GET sales/picklists/<no> mengembalikan picklist untuk `ada` {no: [salesorder_id]}."""
+
+    def __init__(self, urutan, ada):
+        super().__init__(urutan)
+        self.ada = ada
+        self.get_diminta = []
+
+    def get(self, url, **kw):
+        no = int(url.rsplit("/", 1)[-1])
+        self.get_diminta.append(no)
+        if no not in self.ada:
+            return Resp(404, {})
+        return Resp(200, {"picklist_id": no, "picklist_no": f"PICK-{no:09d}",
+                          "items": [{"salesorder_id": i, "wms_status": "NEW"} for i in self.ada[no]]})
+
+
+def _kirim_ada(urutan, ada, terakhir=100):
+    sesi = SesiPicklistAda(urutan, ada)
+    k = pl.Klien("TKN", sesi=sesi, tidur=lambda s: None)
+    asli = (pl.peringatan_picklist.periksa_nomor, pl.peringatan_picklist.nomor_terakhir, jaringan.probe_bawaan)
+    pl.peringatan_picklist.periksa_nomor = lambda *a, **kw: None
+    pl.peringatan_picklist.nomor_terakhir = lambda: terakhir
+    jaringan.probe_bawaan = lambda targets=None: True
+    k.tunggu_koneksi = lambda batas_s=None: True
+    try:
+        return sesi, pl._kirim_picklist(k, ITEMS, [11], 1, "ulangi")
+    finally:
+        pl.peringatan_picklist.periksa_nomor, pl.peringatan_picklist.nomor_terakhir, jaringan.probe_bawaan = asli
+
+
+def uji_timeout_lalu_picklist_ditemukan_dipakai_tanpa_kirim_ulang():
+    sesi, hasil = _kirim_ada([_putus_setelah_terkirim()], {104: [11]})
+    assert hasil == (104, "PICK-000000104", [11]), hasil
+    assert sesi.jumlah_post == 1, "tidak boleh kirim ulang kalau picklist sudah ditemukan"
+    print("  buat picklist: timeout, picklist ternyata terbentuk -> dipakai, tidak kirim ulang")
+
+
+def uji_timeout_lalu_23505_tapi_picklist_ditemukan_dipakai():
+    bentrok = Resp(500, None, teks="An internal server error occurred | 23505 | Internal Server Error")
+    # cari pertama (sebelum kirim ulang) belum ada; muncul sesudah kirim ulang bentrok
+    sesi = SesiPicklistAda([_putus_setelah_terkirim(), bentrok], {})
+    tidur_ke = []
+    k = pl.Klien("TKN", sesi=sesi, tidur=lambda s: (tidur_ke.append(s), len(tidur_ke) >= 2 and sesi.ada.update({105: [11]})))
+    asli = (pl.peringatan_picklist.periksa_nomor, pl.peringatan_picklist.nomor_terakhir, jaringan.probe_bawaan)
+    pl.peringatan_picklist.periksa_nomor = lambda *a, **kw: None
+    pl.peringatan_picklist.nomor_terakhir = lambda: 100
+    jaringan.probe_bawaan = lambda targets=None: True
+    k.tunggu_koneksi = lambda batas_s=None: True
+    try:
+        hasil = pl._kirim_picklist(k, ITEMS, [11], 1, "ulangi")
+    finally:
+        pl.peringatan_picklist.periksa_nomor, pl.peringatan_picklist.nomor_terakhir, jaringan.probe_bawaan = asli
+    assert hasil[:2] == (105, "PICK-000000105") and sesi.jumlah_post == 2, (hasil, sesi.jumlah_post)
+    print("  buat picklist: kirim ulang bentrok 23505 -> picklist yang sudah terbentuk dipakai")
+
+
+def uji_23505_dan_tidak_ditemukan_tetap_error_jelas():
+    bentrok = Resp(500, None, teks="An internal server error occurred | 23505 | Internal Server Error")
+    try:
+        _kirim_ada([_putus_setelah_terkirim(), bentrok], {})
+    except pl.ProsesError as e:
+        assert "SUDAH terbentuk" in str(e), e
+    else:
+        raise AssertionError("seharusnya ProsesError")
+    print("  buat picklist: 23505, tidak ada picklist ditemukan -> ProsesError jelas")
+
+
+def uji_picklist_orang_lain_dengan_pesanan_berbeda_tidak_dipakai():
+    sesi, hasil = _kirim_ada([_putus_setelah_terkirim(), Resp(200, BERHASIL)], {101: [999], 102: [11, 12]})
+    assert hasil == (5, "PICK-0005", [11]) and sesi.jumlah_post == 2, hasil
+    print("  buat picklist: picklist lain (pesanan berbeda / melebihi pesanan kita) tidak salah dipakai")
+
+
+def uji_23505_tanpa_timeout_juga_dicek():
+    bentrok = Resp(500, None, teks="An internal server error occurred | 23505 | Internal Server Error")
+    sesi, hasil = _kirim_ada([bentrok], {103: [11]})
+    assert hasil[:2] == (103, "PICK-000000103") and sesi.jumlah_post == 1, hasil
+    print("  buat picklist: 23505 langsung (tanpa timeout) -> cek picklist terbentuk")
+
+
 if __name__ == "__main__":
     for nama, f in list(globals().items()):
         if nama.startswith("uji_"):

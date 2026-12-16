@@ -190,6 +190,13 @@ SKU_BUNDLE_DIIZINKAN = "ptaa"
 TIPE_PESANAN_FILTER = ["umum", "prioritas", "po", "dropshipper", "kirim_hari_ini",
                        "cod", "multi_location", "multi_package"]
 PESAN_SUDAH_DIPAKAI = "sudah dipakai di transaksi lain"
+# HTTP 500 berisi kode Postgres 23505 (unique violation) saat buat picklist: biasanya request PERTAMA
+# (yang timeout) ternyata masih berjalan/sudah selesai di server, sehingga kirim ulang bertabrakan
+# (insiden 2026-12-15: 3 picklist spesial gagal, nomor terlompat, picklist terbentuk tanpa tercatat).
+KODE_DATA_GANDA = "23505"
+JEDA_CEK_PICKLIST_TERBENTUK_S = 15      # beri waktu request yang timeout menyelesaikan diri di server
+JANGKAUAN_CARI_MUNDUR = 10              # nomor di bawah "terakhir" yang ikut dipindai (proses lain bisa menggeser catatan)
+JANGKAUAN_CARI_MAJU = 30
 
 # Picklist urgent per channel/kurir (lintas SKU) - alur berdiri sendiri, lihat catatan "Alur 2"
 # di docstring atas (TIDAK otomatis dipanggil sebelum picklist SKU spesial).
@@ -869,6 +876,59 @@ def _ambil_item_picklist(k: Klien, ids: list[int],
     return items, ids_pakai
 
 
+def _cari_picklist_terbentuk(k: Klien, ids_pakai: list[int]) -> tuple[int, str, list[int]] | None:
+    """Setelah request buat picklist putus/bertabrakan: cari picklist yang SUDAH terbentuk dari pesanan
+    `ids_pakai` dengan memindai (GET, read-only) nomor di sekitar nomor picklist terakhir. Satu pesanan
+    hanya bisa ada di satu picklist aktif, jadi picklist yang item aktifnya subset tak-kosong `ids_pakai`
+    pasti hasil request kita. Return (picklist_id, picklist_no, salesorder_id) atau None (tidak ketemu /
+    nomor terakhir tidak diketahui). Tidak pernah melempar error."""
+    terakhir = peringatan_picklist.nomor_terakhir()
+    if terakhir is None:
+        return None
+    target = set(ids_pakai)
+    kandidat = range(max(1, terakhir - JANGKAUAN_CARI_MUNDUR), terakhir + JANGKAUAN_CARI_MAJU + 1)
+
+    def periksa(no: int):
+        try:
+            r = k._kirim(k.sesi.get, f"{jubelio.API}/sales/picklists/{no}",
+                         headers=jubelio._header(k.token), timeout=30)
+            if r.status_code >= 400:
+                return None
+            p = r.json()
+        except Exception:       # noqa: BLE001 - pencarian pelengkap, jangan menggagalkan alur utama
+            return None
+        aktif = {i["salesorder_id"] for i in p.get("items") or [] if i.get("wms_status") != "CANCELED"}
+        if aktif and aktif <= target:
+            return p["picklist_id"], p["picklist_no"], sorted(aktif)
+        return None
+
+    try:
+        with ThreadPoolExecutor(max_workers=MAKS_WORKER_PARALEL) as ex:
+            for hasil in ex.map(periksa, kandidat):
+                if hasil:
+                    return hasil
+    except Exception:       # noqa: BLE001
+        pass
+    return None
+
+
+def _pakai_picklist_terbentuk(k: Klien, ids_pakai: list[int], sebab: str, mulai_epoch: float,
+                              coba: int, diminta: int | None, n_item: int):
+    """Cari (dan bila ketemu, pakai) picklist yang sudah terbentuk dari request yang timeout/bertabrakan.
+    Return tuple seperti _kirim_picklist() atau None."""
+    k.tidur(JEDA_CEK_PICKLIST_TERBENTUK_S)
+    ketemu = _cari_picklist_terbentuk(k, ids_pakai)
+    if not ketemu:
+        return None
+    pid, pno, ids = ketemu
+    log.warning("  %s -> picklist %s ternyata SUDAH terbentuk dari request tadi (%d pesanan); dipakai, "
+                "tidak membuat picklist baru", sebab, pno, len(ids))
+    metrik.catat("picklist", "ditemukan_setelah_putus", time.time() - mulai_epoch, mulai=mulai_epoch,
+                 picklist=pno, pesanan=len(ids), diminta=diminta, item=n_item, percobaan_ke=coba, sebab=sebab[:80])
+    peringatan_picklist.periksa_nomor(pno, k.ada_picklist)
+    return pid, pno, ids
+
+
 def _kirim_picklist(k: Klien, items: list[dict], ids_pakai: list[int], coba: int,
                     tindak_lanjut: str, diminta: int | None = None) -> tuple[int, str, list[int]] | None:
     """POST pembuatan 1 picklist dari `items`. Return (picklist_id, picklist_no, salesorder_id
@@ -902,8 +962,17 @@ def _kirim_picklist(k: Klien, items: list[dict], ids_pakai: list[int], coba: int
             _metrik_buat(False, galat=e)
             raise ProsesError("Koneksi tidak pulih saat membuat picklist - picklist MUNGKIN sudah "
                               f"terbentuk di Jubelio, periksa pesanan {ids_pakai[:5]}...") from e
+        # request yang timeout mungkin SUDAH selesai/masih jalan di server: cari dulu, jangan kirim ulang
+        # (kirim ulang bertabrakan -> HTTP 500 23505 dan nomor picklist terbakar)
+        if (ketemu := _pakai_picklist_terbentuk(k, ids_pakai, "Request buat picklist timeout",
+                                                 mulai_epoch, coba, diminta, len(items))):
+            return ketemu
         r = k.post_mentah("wms/sales/picklists/", body, idempoten=True)
-        if r.status_code >= 400 and PESAN_SUDAH_DIPAKAI in r.text:
+        if r.status_code >= 400 and KODE_DATA_GANDA in r.text:
+            if (ketemu := _pakai_picklist_terbentuk(k, ids_pakai, "Kirim ulang bertabrakan (23505)",
+                                                     mulai_epoch, coba, diminta, len(items))):
+                return ketemu
+        if r.status_code >= 400 and (PESAN_SUDAH_DIPAKAI in r.text or KODE_DATA_GANDA in r.text):
             _metrik_buat(False, r.status_code, galat=e)
             raise ProsesError(
                 "Koneksi putus saat membuat picklist, dan pesanan kini sudah dipakai picklist lain "
@@ -911,6 +980,11 @@ def _kirim_picklist(k: Klien, items: list[dict], ids_pakai: list[int], coba: int
                 f"di Jubelio (Picking) untuk pesanan {ids_pakai[:5]}{'...' if len(ids_pakai) > 5 else ''}"
                 " lalu lanjutkan manual/--pulihkan-sesi.") from e
     _metrik_buat(r.status_code < 400, r.status_code)
+    if r.status_code >= 400 and KODE_DATA_GANDA in r.text:
+        # 23505 tanpa timeout sebelumnya (mis. bersamaan dengan proses/PC lain): cek apakah sudah terbentuk
+        if (ketemu := _pakai_picklist_terbentuk(k, ids_pakai, "Buat picklist bertabrakan (23505)",
+                                                 mulai_epoch, coba, diminta, len(items))):
+            return ketemu
     if r.status_code >= 400 and PESAN_SUDAH_DIPAKAI in r.text:
         log.warning("  Picklist ditolak (percobaan %d): %s -> %s",
                     coba, jubelio._pesan(r)[:250], tindak_lanjut)

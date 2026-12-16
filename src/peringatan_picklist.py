@@ -57,6 +57,11 @@ def _baca_terakhir() -> int | None:
         return None
 
 
+def nomor_terakhir() -> int | None:
+    """Nomor picklist terakhir yang dicatat proses mana pun di PC ini (None = belum ada catatan)."""
+    return _baca_terakhir()
+
+
 def catat(pesan: str) -> None:
     log.warning("  %s", pesan)
     _sesi.append(pesan)
