@@ -1060,6 +1060,42 @@ class JubelioPalsuGrupRak:
                           "totalCount": len(cocok)})
 
 
+def uji_metrik_buat_picklist_mencatat_nomor_picklist():
+    import tempfile
+    import metrik
+
+    class Resp:
+        status_code = 200
+        text = "{}"
+
+        def json(self):
+            return {"data": {"picks": [{"picklist_id": 7, "picklist_no": "PICK-000999001"}]}}
+
+    class KlienBuat:
+        def post_mentah(self, *a, **kw):
+            return Resp()
+
+        def ada_picklist(self, *a, **kw):
+            return False
+
+    peringatan = pl.peringatan_picklist.periksa_nomor
+    pl.peringatan_picklist.periksa_nomor = lambda *a, **kw: None   # tidak menyentuh logs/ asli
+    folder = Path(tempfile.mkdtemp())
+    metrik.atur_folder(folder)
+    try:
+        items = [{"salesorder_detail_id": 1, "item_id": 2, "location_id": 3, "qty_ordered": 1,
+                  "salesorder_id": 10, "bundle_item_id": 0}]
+        hasil = pl._kirim_picklist(KlienBuat(), items, [10], 1, "ulangi", diminta=1)
+        assert hasil[1] == "PICK-000999001"
+        buat = [x for x in metrik.baca(folder=folder) if x["jenis"] == "picklist" and x["nama"] == "buat"]
+        assert len(buat) == 1 and buat[0]["ok"], buat
+        assert buat[0]["ctx"].get("picklist") == "PICK-000999001", buat[0]
+    finally:
+        metrik.atur_folder(None)
+        pl.peringatan_picklist.periksa_nomor = peringatan
+    print("  metrik buat picklist: nomor PICK ikut tercatat (untuk analisis antrean)")
+
+
 def uji_kombinasi_rak_diambil_sekali_per_klien():
     panggilan = []
     asli = pl.ambil_kombinasi_rak

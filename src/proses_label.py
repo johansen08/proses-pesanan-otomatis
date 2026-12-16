@@ -974,9 +974,12 @@ def _kirim_picklist(k: Klien, items: list[dict], ids_pakai: list[int], coba: int
     }
     mulai_buat, mulai_epoch = time.monotonic(), time.time()
 
-    def _metrik_buat(ok: bool, status=None, galat=None) -> None:
+    def _metrik_buat(ok: bool, status=None, galat=None, picklist=None) -> None:
+        # `picklist` (nomor PICK) hanya ada kalau berhasil: dipakai analisis antrean "dibuat -> picking"
+        ctx = {"picklist": picklist} if picklist else {}
         metrik.catat("picklist", "buat", time.monotonic() - mulai_buat, ok=ok, galat=galat, mulai=mulai_epoch,
-                     pesanan=len(ids_pakai), diminta=diminta, item=len(items), status=status, percobaan_ke=coba)
+                     pesanan=len(ids_pakai), diminta=diminta, item=len(items), status=status, percobaan_ke=coba,
+                     **ctx)
 
     try:
         r = k.post_mentah("wms/sales/picklists/", body)
@@ -1006,7 +1009,8 @@ def _kirim_picklist(k: Klien, items: list[dict], ids_pakai: list[int], coba: int
                 "- picklist kemungkinan SUDAH terbentuk di Jubelio tanpa tercatat program. Periksa "
                 f"di Jubelio (Picking) untuk pesanan {ids_pakai[:5]}{'...' if len(ids_pakai) > 5 else ''}"
                 " lalu lanjutkan manual/--pulihkan-sesi.") from e
-    _metrik_buat(r.status_code < 400, r.status_code)
+    if r.status_code >= 400:
+        _metrik_buat(False, r.status_code)
     if r.status_code >= 400 and KODE_DATA_GANDA in r.text:
         # 23505 tanpa timeout sebelumnya (mis. bersamaan dengan proses/PC lain): cek apakah sudah terbentuk
         if (ketemu := _pakai_picklist_terbentuk(k, ids_pakai, "Buat picklist bertabrakan (23505)",
@@ -1017,10 +1021,16 @@ def _kirim_picklist(k: Klien, items: list[dict], ids_pakai: list[int], coba: int
                     coba, jubelio._pesan(r)[:250], tindak_lanjut)
         k.tidur(2)
         return None
-    data = Klien._json(r, "Buat picklist")["data"]
-    picks = data.get("picks") or []
+    try:
+        data = Klien._json(r, "Buat picklist")["data"]
+        picks = data.get("picks") or []
+    except Exception:
+        _metrik_buat(r.status_code < 400, r.status_code)
+        raise
     if len(picks) != 1:
+        _metrik_buat(r.status_code < 400, r.status_code)
         raise ProsesError(f"Terbentuk {len(picks)} picklist, diharapkan 1: {data}")
+    _metrik_buat(True, r.status_code, picklist=picks[0]["picklist_no"])
     peringatan_picklist.periksa_nomor(picks[0]["picklist_no"], k.ada_picklist)
     invalid = set(data.get("invalidSO") or [])
     if invalid:
