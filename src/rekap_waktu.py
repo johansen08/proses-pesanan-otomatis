@@ -47,11 +47,16 @@ def _cek_ulang_tanpa_resi(judul: str) -> None:
         if awal is None:
             return
         peringatan_resi.atur_folder(Path(__file__).resolve().parent.parent / "logs")
-        if not peringatan_resi.baca_sejak(awal):
+        # semua pesanan tanpa resi sejak kemarin (bukan hanya TIPE ini): resi yang keluar belakangan tetap terambil
+        if not peringatan_resi.baca_sejak(awal) and not peringatan_resi.baca_target(1):
             return
-        print("Cek ulang pesanan yang belum dapat resi (hanya membaca Jubelio)...")
-        subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "main.py"), "--resi-susulan", "--hari", "1"],
-                       timeout=BATAS_CEK_ULANG_S, check=False)
+        otomatis = os.environ.get("RESI_SUSULAN_OTOMATIS", "1") != "0"
+        print("Resi susulan otomatis: cek pesanan yang belum dapat resi" +
+              (" lalu unduh labelnya yang sudah keluar..." if otomatis else " (hanya membaca Jubelio)..."))
+        perintah = [sys.executable, str(Path(__file__).resolve().parent / "main.py"), "--resi-susulan", "--hari", "1"]
+        if otomatis:
+            perintah.append("--jalankan")
+        subprocess.run(perintah, timeout=BATAS_CEK_ULANG_S, check=False)
     except Exception as e:      # noqa: BLE001
         print(f"Cek ulang pesanan tanpa resi dilewati: {e}")
 

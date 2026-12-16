@@ -225,6 +225,15 @@ project secara umum, root tidak boleh berisi file `.py`):
   (`_cari_picklist_terbentuk()`); picklist yang item aktifnya subset pesanan kita DIPAKAI (tanpa kirim ulang POST, metrik `picklist/ditemukan_setelah_putus`),
   tidak ketemu = kirim ulang seperti dulu, dan 23505 diperlakukan sama dengan `PESAN_SUDAH_DIPAKAI` (ProsesError "kemungkinan SUDAH terbentuk"). Episode gangguan dicatat `logs/gangguan_jaringan.jsonl` (`baca_sejak()`, bahan laporan sesi Fase 2).
   Tes WAJIB mengganti `jaringan.probe_bawaan = lambda targets=None: True` (tes tidak boleh menyentuh jaringan). Tes: `tests/test_jaringan.py`.
+- **Optimasi waktu proses (2026-12-16)** di `proses_label.py`: (1) timeout baca pendek untuk request yang aman diulang - `Klien.get` 45 dtk (`TIMEOUT_GET_S`),
+  POST `idempoten=True` 30 dtk (`TIMEOUT_POST_IDEMPOTEN_S`), POST yang mengubah data tetap 120 dtk (insiden 12-15: satu POST resi 2 x 120 dtk); (2) `Gelombang` = pool besar
+  (`MAKS_MENUNGGU_RESI` 64) + semaphore `MAKS_WORKER_PARALEL` (5) pekerja AKTIF; picklist yang menunggu resi melepas slot lewat `lepas_slot()` (di `_lanjutkan_picklist_inti`),
+  jadi antrean "dibuat -> picking" (median 3 mnt, maks 14 mnt di 12-15) hilang; request resi dibatasi `Klien.gerbang_resi` (6), jeda polling 3,5 -> 7 dtk setelah 60 dtk;
+  (3) `minta_resi()` berhenti menunggu bila sebagian sudah dapat resi dan sisanya tidak maju `TUNGGU_RESI_MACET_S` (45 dtk; env, 0 = mati) - sisanya = resi susulan;
+  (4) `rekap_waktu._cek_ulang_tanpa_resi()` sekarang menjalankan `--resi-susulan --hari 1 --jalankan` (label susulan terunduh + Excel diperbarui otomatis; `RESI_SUSULAN_OTOMATIS=0` =
+  hanya membaca) dan tetap jalan bila ada pesanan tanpa resi dari TIPE sebelumnya; (5) metrik rinci jeda awal: jenis `awal` (login, excel_url, excel_unduh, excel_baca,
+  nilai_pesanan, hitung_spesial, pracek, fallback_bundle) dan `picklist` (cari_pesanan, items_to_pick, cek_stok_kosong) - dasar Tahap 4 (pangkas jeda awal; JANGAN mengubah login/token
+  tanpa data ini: token pernah kedaluwarsa ~11 mnt setelah login). Tes: `tests/test_proses_label.py`, `tests/test_laporan_sesi.py`.
 - `src/pemutus_arus.py` — pemutus arus per `proses_label.Klien` (2026-12-16): >= 5 galat server (HTTP 5xx kecuali 23505 / timeout) dan >= separuh request
   dalam 60 dtk -> semua request ditahan 20 dtk (berlipat s.d. 120), lalu hanya 2 request bersamaan + timeout baca 30 dtk sampai ada yang sukses.
   Hanya memperlambat, tidak pernah menggagalkan request. Per proses (tidak dibagi antar proses `main.py`). Tes: `tests/test_pemutus_arus.py`.

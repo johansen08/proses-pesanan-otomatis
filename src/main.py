@@ -360,7 +360,8 @@ def login(log: logging.Logger) -> str:
     log.info("Login ke Jubelio sebagai %s", email)
     import proses_label
     proses_label.Klien.login_ulang = staticmethod(lambda: jubelio.login(email, password))
-    return jubelio.login(email, password)
+    with metrik.ukur("awal", "login"):
+        return jubelio.login(email, password)
 
 
 def cek_pesanan_tak_tersentuh(log: logging.Logger) -> None:
@@ -378,9 +379,11 @@ def download(log: logging.Logger, token: str) -> Path:
     import jubelio
 
     log.info("Meminta URL Laporan Siap Proses")
-    url = jubelio.ambil_url_laporan(token)
+    with metrik.ukur("awal", "excel_url"):
+        url = jubelio.ambil_url_laporan(token)
     log.info("Mengunduh Excel")
-    return jubelio.unduh_excel(token, url, FOLDER_EXCEL)
+    with metrik.ukur("awal", "excel_unduh"):
+        return jubelio.unduh_excel(token, url, FOLDER_EXCEL)
 
 
 def atur_operator(args) -> int:
@@ -772,7 +775,8 @@ def _main() -> int:
 
         for kurir in kurir_laporan(args):      # --label selalu 1 kurir (wajib --kurir)
             args_kurir = argparse.Namespace(**{**vars(args), "kurir": kurir})
-            tabel, ringkasan = hitung_sku_spesial(df, nilai, kurir_hitung(args_kurir))
+            with metrik.ukur("awal", "hitung_spesial", kurir=kurir):
+                tabel, ringkasan = hitung_sku_spesial(df, nilai, kurir_hitung(args_kurir))
             log.info("[%s] Baris %d | resi %d | lolos 1 baris %d | qty1 %d | lolos kurir %d | "
                      "nilai 0 (kreator) %d | lolos nilai %d", kurir,
                      ringkasan["total_baris"], ringkasan["total_resi"], ringkasan["resi_1_baris"],
@@ -842,7 +846,8 @@ def proses_label_sku(log: logging.Logger, token: str, df, tabel, ringkasan: dict
     # live API Jubelio selalu melaporkan location_id -1/virtual utk item bundle, padahal kolom
     # Rak di Excel ini tetap berisi rak fisik asli komponennya (ditemukan 03-10-2026).
     mulai_bundle = time.monotonic()
-    blok_dari_excel = _lengkapi_fallback_bundle(k, df)
+    with metrik.ukur("awal", "fallback_bundle"):
+        blok_dari_excel = _lengkapi_fallback_bundle(k, df)
     lama_daftar += time.monotonic() - mulai_bundle      # dulu tidak terhitung di "Total waktu"
     if not args.jalankan:
         if not resi_per_sku:
@@ -969,7 +974,8 @@ def muat_data_excel(log: logging.Logger, args, token: str | None):
     elif not excel:
         excel = download(log, token)
     log.info("Excel: %s", excel)
-    df = baca_excel(excel)
+    with metrik.ukur("awal", "excel_baca"):
+        df = baca_excel(excel)
     nilai = None
     simpan_nilai, tak_ketemu = (data or {}).get("nilai"), (data or {}).get("tak_ketemu", [])
     if not args.tanpa_cek_nilai:
@@ -982,14 +988,16 @@ def muat_data_excel(log: logging.Logger, args, token: str | None):
             belum = kandidat - nilai.keys() - set(tak_ketemu)
             if belum:
                 log.info("Mencari nilai %d resi kandidat yang belum ada di snapshot", len(belum))
-                tambahan = jubelio.ambil_nilai_pesanan(token, belum, semua_halaman=False)
+                with metrik.ukur("awal", "nilai_pesanan_tambahan", kandidat=len(belum)):
+                    tambahan = jubelio.ambil_nilai_pesanan(token, belum, semua_halaman=False)
                 nilai.update(tambahan)
                 simpan_nilai.update(tambahan)
                 tak_ketemu = sorted(set(tak_ketemu) | (belum - tambahan.keys()))
             log.info("Nilai pesanan dari snapshot untuk %d resi kandidat", len(kandidat))
         else:
             log.info("Mengambil nilai pesanan dari API untuk %d resi kandidat", len(kandidat))
-            nilai = simpan_nilai = jubelio.ambil_nilai_pesanan(token, kandidat)
+            with metrik.ukur("awal", "nilai_pesanan", kandidat=len(kandidat)):
+                nilai = simpan_nilai = jubelio.ambil_nilai_pesanan(token, kandidat)
             tak_ketemu = sorted(kandidat - nilai.keys())
     if snap:
         snap.simpan(str(excel), simpan_nilai, tak_ketemu)
@@ -1129,7 +1137,8 @@ def pracek_lewati(k, args) -> str | None:
     else:
         return None
     import proses_label
-    n = proses_label.jumlah_siap_proses(k, args.kurir)
+    with metrik.ukur("awal", "pracek", kurir=args.kurir):
+        n = proses_label.jumlah_siap_proses(k, args.kurir)
     if n is not None and n < minimal:
         return (f"hanya {n} pesanan Siap Proses untuk kurir {args.kurir} "
                 f"(butuh >= {minimal} untuk {apa}) - langkah dilewati")

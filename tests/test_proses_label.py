@@ -3446,6 +3446,53 @@ def uji_minta_resi_polling_dibatasi_gerbang_dan_melambat_setelah_lama():
     print("  minta_resi: jeda polling melambat setelah lama menunggu; request dibatasi gerbang")
 
 
+def uji_minta_resi_berhenti_menunggu_kalau_sebagian_sudah_dan_sisanya_macet():
+    """3 pesanan: 2 dapat resi cepat, 1 tidak pernah -> berhenti setelah TUNGGU_RESI_MACET_S (bukan 180 dtk)."""
+    jam = {"t": 1000.0}
+
+    class SesiMacet:
+        def __init__(self):
+            self.panggilan = 0
+
+        def post(self, url, json=None, **kw):
+            self.panggilan += 1
+            ada = jam["t"] >= 1010
+            return Resp(data=[{"salesorder_id": 1, "salesorder_no": "A", "tracking_no": "R1" if ada else ""},
+                              {"salesorder_id": 2, "salesorder_no": "B", "tracking_no": "R2" if ada else ""},
+                              {"salesorder_id": 3, "salesorder_no": "C", "tracking_no": ""}])
+
+        def get(self, url, **kw):
+            return Resp(data={"internal_status": "PAID", "wms_status": "", "channel_status": ""})
+
+    sesi = SesiMacet()
+    k = pl.Klien("T", sesi=sesi, tidur=lambda d: None)
+    k.tidur = lambda d: jam.__setitem__("t", jam["t"] + 5)
+    asli = pl.time.monotonic
+    pl.time.monotonic = lambda: jam["t"]
+    try:
+        rows = pl.minta_resi(k, [1, 2, 3])
+    finally:
+        pl.time.monotonic = asli
+    assert [pl._ada_resi(r) for r in rows] == [True, True, False], rows
+    lama = jam["t"] - 1000
+    assert lama < 10 + pl.TUNGGU_RESI_MACET_S + 10 and lama < pl.TUNGGU_RESI_S, lama
+    # tanpa satu pun resi: tetap menunggu penuh (bisa jadi Jubelio lambat)
+    jam["t"] = 1000.0
+
+    class SesiKosong(SesiMacet):
+        def post(self, url, json=None, **kw):
+            return Resp(data=[{"salesorder_id": 1, "salesorder_no": "A", "tracking_no": ""}])
+    k2 = pl.Klien("T", sesi=SesiKosong(), tidur=lambda d: None)
+    k2.tidur = lambda d: jam["t"].__class__ and jam.__setitem__("t", jam["t"] + 5)
+    pl.time.monotonic = lambda: jam["t"]
+    try:
+        pl.minta_resi(k2, [1])
+    finally:
+        pl.time.monotonic = asli
+    assert jam["t"] - 1000 >= pl.TUNGGU_RESI_S, jam["t"] - 1000
+    print("  minta_resi: sebagian sudah dapat resi & sisanya macet -> berhenti cepat; tanpa resi sama sekali tetap menunggu penuh")
+
+
 if __name__ == "__main__":
     import logging
     logging.basicConfig(level=logging.WARNING)

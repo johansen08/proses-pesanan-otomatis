@@ -181,17 +181,25 @@ def uji_rekap_waktu_cek_ulang_hanya_bila_ada_peringatan_dan_bukan_mode_uji():
         s.enter_context(mock.patch.dict(os.environ, {"PENJAGA_LAPORAN": ""}))
         s.enter_context(mock.patch.object(sys, "argv", ["rekap_waktu.py", "TIPE 1", "A:1000:2000"]))
         s.enter_context(mock.patch.dict(os.environ, {ls.ENV_UJI: ""}))
+        s.enter_context(mock.patch.object(rekap_waktu.peringatan_resi, "baca_target", lambda h: {}))
         with mock.patch.object(rekap_waktu.peringatan_resi, "baca_sejak", lambda e: []):
             cek("TIPE 1")
         assert panggilan == [], "tanpa peringatan tanpa-resi tidak perlu cek"
+        with mock.patch.object(rekap_waktu.peringatan_resi, "baca_target", lambda h: {"PICK-1": ["X"]}):
+            cek("TIPE 1")
+            assert len(panggilan) == 1, "ada pesanan tanpa resi dari TIPE sebelumnya -> tetap dicek"
+            panggilan.clear()
         with mock.patch.object(rekap_waktu.peringatan_resi, "baca_sejak", lambda e: ["x"]):
             cek("TIPE 1")
             assert len(panggilan) == 1 and "--resi-susulan" in panggilan[0][0], panggilan
-            assert "--jalankan" not in panggilan[0][0], "cek ulang harus READ-ONLY"
+            assert "--jalankan" in panggilan[0][0], "resi susulan otomatis: label yang sudah keluar diunduh"
+            with mock.patch.dict(os.environ, {"RESI_SUSULAN_OTOMATIS": "0"}):
+                cek("TIPE 1")
+            assert "--jalankan" not in panggilan[1][0], "RESI_SUSULAN_OTOMATIS=0 -> hanya membaca"
             with mock.patch.dict(os.environ, {ls.ENV_UJI: "1"}):
                 cek("TIPE 1")
-            assert len(panggilan) == 1, "mode uji tidak mengecek"
-    print("  rekap_waktu: cek ulang tanpa resi read-only, hanya bila ada peringatan, dilewati di mode uji")
+            assert len(panggilan) == 2, "mode uji tidak mengecek"
+    print("  rekap_waktu: resi susulan otomatis (--jalankan), bisa dimatikan, dilewati di mode uji")
 
 
 # ------------------------------------------------------------------ penulisan

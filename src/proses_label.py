@@ -301,6 +301,9 @@ TUNGGU_RESI_S = 180                     # batas tunggu semua nomor resi keluar
 JEDA_RESI_S = 3.5                       # jeda polling resi (sama dengan web)
 JEDA_RESI_LAMA_S = 7                    # jeda polling setelah menunggu > AMBANG_RESI_LAMA_S (resi yang macet)
 AMBANG_RESI_LAMA_S = 60
+TUNGGU_RESI_MACET_S = int(os.environ.get("TUNGGU_RESI_MACET_S", 45))   # berhenti menunggu kalau sebagian sudah
+                                        # dapat resi tapi sisanya tidak maju selama ini (0 = mati); sisanya jadi
+                                        # resi susulan (insiden 2026-12-15: 39 picklist menahan 180 dtk)
 MAKS_POLLING_RESI = 6                   # request resi BERSAMAAN (menunggu/tidur tidak dihitung)
 MAKS_MENUNGGU_RESI = 64                 # picklist yang boleh MENUNGGU resi bersamaan (thread tidur, murah)
 # Dokumen label NORMALNYA jadi dalam hitungan detik: 613 label 02-06/10/2026 (selisih jam di
@@ -717,8 +720,9 @@ def cari_pesanan(k: Klien, sku: str, kurir: str | None = None,
     params = {"q": sku, "is_total_qty": 0, "sku_filter": "true"}
     params.update({f"couriers[{i}]": c for i, c in enumerate(filter_kurir)})
     params.update({f"order_type[{i}]": t for i, t in enumerate(TIPE_PESANAN_FILTER)})
-    hasil = _ambil_berhalaman(k, "wms/sales/v2/orders/ready-to-process/", params,
-                              f"Siap Proses SKU {sku}")
+    with metrik.ukur("picklist", "cari_pesanan", sku=sku):
+        hasil = _ambil_berhalaman(k, "wms/sales/v2/orders/ready-to-process/", params,
+                                  f"Siap Proses SKU {sku}")
     hasil = _urut_waktu(hasil, terbaru_dulu=True)
     return saring_sampai_batas(_buang_kurir_kecuali(hasil, kurir), batas)
 
@@ -875,7 +879,8 @@ def _ambil_item_picklist(k: Klien, ids: list[int],
     (ditandai di Jubelio, dikeluarkan dari picklist). `cek`: fungsi validasi opsional yang
     menerima item mentah (sebelum stok kosong dipisahkan). Return (items, salesorder_id yang
     tersisa); Lewati kalau semuanya kena stok kosong."""
-    items = k.post("sales/picklists/items-to-pick/", {"ids": ids}, idempoten=True)     # baca saja
+    with metrik.ukur("picklist", "items_to_pick", pesanan=len(ids)):
+        items = k.post("sales/picklists/items-to-pick/", {"ids": ids}, idempoten=True)     # baca saja
     hilang = sorted(set(ids) - {x["salesorder_id"] for x in items})
     if hilang:      # insiden PICK-000216945: 1 dari 3 pesanan lenyap diam-diam (batal/bukan Siap Proses lagi)
         log.warning("  %d dari %d pesanan tidak muncul di items-to-pick (batal/bukan Siap Proses lagi?): "
@@ -884,7 +889,8 @@ def _ambil_item_picklist(k: Klien, ids: list[int],
         cek(items)
     if saring:      # buang pesanan bermasalah saja (lihat _saring_item()), sebelum cek stok kosong
         items = saring(items)
-    items, pesan_kosong = _pisahkan_stok_kosong(k, items)
+    with metrik.ukur("picklist", "cek_stok_kosong", pesanan=len(ids)):
+        items, pesan_kosong = _pisahkan_stok_kosong(k, items)
     for p in pesan_kosong:
         log.warning("  Stok kosong (ditandai di Jubelio, dikeluarkan dari picklist): %s", p)
     ids_pakai = sorted({x["salesorder_id"] for x in items})
@@ -2315,6 +2321,7 @@ def minta_resi(k: Klien, ids: list[int], tunggu_s: int | None = None) -> list[di
     mulai = time.monotonic()
     batas = mulai + tunggu_s
     gerbang = getattr(k, "gerbang_resi", None)
+    jumlah_resi, terakhir_maju = -1, mulai
     while True:
         # hanya REQUEST-nya yang dibatasi gerbang; tidur menunggu tidak menahan slot
         if gerbang is None:
@@ -2325,12 +2332,22 @@ def minta_resi(k: Klien, ids: list[int], tunggu_s: int | None = None) -> list[di
         tunggu = [r for r in rows if not _ada_resi(r) and not _batal(r)]
         if not tunggu:
             return rows
-        if time.monotonic() > batas:
+        sekarang = time.monotonic()
+        ada_n = len(rows) - len(tunggu)
+        if ada_n != jumlah_resi:
+            jumlah_resi, terakhir_maju = ada_n, sekarang
+        macet = (TUNGGU_RESI_MACET_S > 0 and any(_ada_resi(r) for r in rows)
+                 and sekarang - terakhir_maju >= TUNGGU_RESI_MACET_S)
+        if macet and sekarang <= batas:
+            log.info("  %d dari %d pesanan sudah dapat resi, %d lainnya tidak maju selama %d detik - label "
+                     "sisanya menyusul (resi susulan), tidak ditunggu sampai %d detik",
+                     ada_n, len(rows), len(tunggu), TUNGGU_RESI_MACET_S, tunggu_s)
+        if sekarang > batas or macet:
             _cek_batal_detail(k, tunggu)
             kosong = [r["salesorder_no"] for r in tunggu if not _batal(r)]
             if kosong:
                 log.warning("  %d pesanan belum dapat resi setelah %d detik: %s",
-                            len(kosong), tunggu_s, kosong)
+                            len(kosong), min(tunggu_s, int(sekarang - mulai)), kosong)
                 # alasan dari marketplace (insiden 2026-10-19: Shopee SPX Hemat "The order is not
                 # valid to ship." berjam-jam) - dicatat supaya sebab tidak perlu ditebak lagi
                 alasan = {}
