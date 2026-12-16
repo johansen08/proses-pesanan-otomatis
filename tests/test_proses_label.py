@@ -9,6 +9,7 @@ import re
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 from unittest import mock
 from urllib.parse import urlsplit
@@ -3325,6 +3326,124 @@ def uji_picklist_menyusut_meninggalkan_jejak_di_jurnal_dan_catatan():
         pl.buat_picklist_channel, pl.peringatan_picklist.ambil_nomor_hilang = asli
         pg._file_peringatan = None
     print("  picklist menyusut: jurnal 'dibuat' mencatat diminta/dipakai, tugas membawa 'diminta'")
+
+
+def uji_timeout_request_idempoten_pendek_request_ubah_data_tetap_panjang():
+    class Sesi:
+        def __init__(self):
+            self.timeouts = []
+
+        def get(self, url, **kw):
+            self.timeouts.append(("get", kw["timeout"]))
+            return Resp(data={})
+
+        def post(self, url, **kw):
+            self.timeouts.append(("post", kw["timeout"]))
+            return Resp(data={})
+    s = Sesi()
+    k = pl.Klien("T", sesi=s, tidur=lambda d: None)
+    k.get("x")
+    k.post("a", {}, idempoten=True)      # aman diulang -> pendek
+    k.post("b", {})                      # mengubah data -> tetap panjang
+    assert s.timeouts == [("get", pl.TIMEOUT_GET_S), ("post", pl.TIMEOUT_POST_IDEMPOTEN_S),
+                          ("post", pl.TIMEOUT_POST_UBAH_S)], s.timeouts
+    assert pl.TIMEOUT_POST_IDEMPOTEN_S < pl.TIMEOUT_POST_UBAH_S and pl.TIMEOUT_GET_S < 60
+    print("  timeout: GET/POST idempoten pendek, POST yang mengubah data tetap 120 dtk")
+
+
+def uji_menunggu_resi_melepas_slot_pekerja_gelombang():
+    """12 picklist menunggu resi bersamaan padahal hanya 5 pekerja: menunggu TIDAK menahan slot,
+    jadi semuanya sedang 'menunggu' sekaligus dan yang bekerja tidak pernah melebihi 5."""
+    lock = threading.Lock()
+    kini = {"kerja": 0, "tunggu": 0}
+    puncak = {"kerja": 0, "tunggu": 0}
+    semua_menunggu = threading.Event()
+    jumlah = 12
+
+    def ubah(kunci, d):
+        with lock:
+            kini[kunci] += d
+            puncak[kunci] = max(puncak[kunci], kini[kunci])
+            if kini["tunggu"] == jumlah:
+                semua_menunggu.set()
+
+    def tugas():
+        ubah("kerja", 1)
+        time.sleep(0.01)
+        ubah("kerja", -1)
+        with pl.lepas_slot():
+            ubah("tunggu", 1)
+            assert semua_menunggu.wait(10), "slot tidak dilepas: pekerja lain tidak sempat mulai"
+        ubah("kerja", 1)
+        time.sleep(0.01)
+        ubah("kerja", -1)
+        return {"ok": True}
+
+    g = pl.Gelombang()
+    hasil = []
+    for _ in range(jumlah):
+        g.kirim(tugas, hasil.append)
+    g.tunggu()
+    assert len(hasil) == jumlah, hasil
+    assert puncak["tunggu"] == jumlah and puncak["kerja"] <= pl.MAKS_WORKER_PARALEL, puncak
+    # slot kembali utuh: gelombang berikutnya tetap jalan
+    g.kirim(lambda: 1, hasil.append)
+    g.tunggu()
+    assert hasil[-1] == 1
+    # di luar Gelombang lepas_slot() tidak berbuat apa-apa
+    with pl.lepas_slot():
+        pass
+    print("  menunggu resi melepas slot: 12 picklist menunggu bersamaan, pekerja aktif maks 5")
+
+
+def uji_minta_resi_polling_dibatasi_gerbang_dan_melambat_setelah_lama():
+    class SesiResi:
+        def __init__(self):
+            self.panggilan = 0
+            self.aktif = 0
+            self.puncak = 0
+            self.lock = threading.Lock()
+
+        def post(self, url, json=None, **kw):
+            with self.lock:
+                self.aktif += 1
+                self.puncak = max(self.puncak, self.aktif)
+            time.sleep(0.02)
+            with self.lock:
+                self.aktif -= 1
+                self.panggilan += 1
+            return Resp(data=[{"salesorder_id": i, "salesorder_no": f"S{i}", "tracking_no": ""} for i in json["ids"]])
+
+        def get(self, url, **kw):
+            return Resp(data={"internal_status": "PAID", "wms_status": "", "channel_status": ""})
+
+    sesi = SesiResi()
+    jeda = []
+    k = pl.Klien("T", sesi=sesi, tidur=lambda d: jeda.append(d))
+    awal = pl.TUNGGU_RESI_S
+    # jam tiruan: tiap tidur memajukan waktu 20 dtk -> melewati AMBANG_RESI_LAMA_S lalu batas habis
+    jam = {"t": 0.0}
+    asli_mono = pl.time.monotonic
+    pl.time.monotonic = lambda: jam["t"]
+    k.tidur = lambda d: (jeda.append(d), jam.__setitem__("t", jam["t"] + 20))
+    try:
+        rows = pl.minta_resi(k, [1], tunggu_s=awal)
+    finally:
+        pl.time.monotonic = asli_mono
+    assert rows and not pl._ada_resi(rows[0])
+    assert jeda[0] == pl.JEDA_RESI_S and jeda[-1] == pl.JEDA_RESI_LAMA_S, jeda
+    # request bersamaan dibatasi gerbang
+    sesi2 = SesiResi()
+    k3 = pl.Klien("T", sesi=sesi2, tidur=lambda d: None)
+    selesai = []
+    def satu():
+        pl.minta_resi(k3, [1], tunggu_s=-1)       # satu putaran saja (batas sudah lewat)
+        selesai.append(1)
+    ts = [threading.Thread(target=satu) for _ in range(20)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert len(selesai) == 20 and sesi2.puncak <= pl.MAKS_POLLING_RESI, sesi2.puncak
+    print("  minta_resi: jeda polling melambat setelah lama menunggu; request dibatasi gerbang")
 
 
 if __name__ == "__main__":

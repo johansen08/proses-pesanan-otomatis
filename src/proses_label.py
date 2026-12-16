@@ -81,9 +81,11 @@ dan menampilkan rencana. Langkah 2-6 hanya dijalankan lewat proses*()/lanjutkan(
 """
 from __future__ import annotations
 
+import contextlib
 import csv
 import json
 import logging
+import os
 import re
 import threading
 import time
@@ -297,6 +299,10 @@ TUNGGU_PICKING_S = 90                   # batas tunggu status FINISH_PICK
 TUNGGU_FINISH_PICK_S = 90               # batas tunggu pesanan muncul di Picking > Selesai
 TUNGGU_RESI_S = 180                     # batas tunggu semua nomor resi keluar
 JEDA_RESI_S = 3.5                       # jeda polling resi (sama dengan web)
+JEDA_RESI_LAMA_S = 7                    # jeda polling setelah menunggu > AMBANG_RESI_LAMA_S (resi yang macet)
+AMBANG_RESI_LAMA_S = 60
+MAKS_POLLING_RESI = 6                   # request resi BERSAMAAN (menunggu/tidur tidak dihitung)
+MAKS_MENUNGGU_RESI = 64                 # picklist yang boleh MENUNGGU resi bersamaan (thread tidur, murah)
 # Dokumen label NORMALNYA jadi dalam hitungan detik: 613 label 02-06/10/2026 (selisih jam di
 # nama file vs waktu file ditulis = seluruh unduh_label()) median 3-5 detik, PALING LAMA 25,5
 # detik - termasuk label 198 halaman (7,2 detik), jadi ukuran label bukan penyebab lambat.
@@ -448,6 +454,14 @@ class DokumenMacet(ProsesError):
 # apa adanya seperti dulu). Maks MAKS_LOGIN_ULANG per Klien supaya tidak berputar kalau kredensial memang salah.
 MAKS_LOGIN_ULANG = 3
 
+# Timeout baca per request (detik). Request yang aman diulang (GET / POST idempoten) diberi timeout
+# PENDEK lalu diulang cepat oleh jaringan.kirim_tahan_putus: insiden 2026-12-15 10.26 satu POST resi
+# (normalnya 6 dtk) menunggu 2 x 120 dtk. POST yang MENGUBAH data tetap 120 dtk (hasil tidak pasti
+# kalau diputus, lihat jaringan.HasilTidakPasti). Env TIMEOUT_GET_S / TIMEOUT_POST_IDEMPOTEN_S menimpa.
+TIMEOUT_GET_S = float(os.environ.get("TIMEOUT_GET_S", 45))
+TIMEOUT_POST_IDEMPOTEN_S = float(os.environ.get("TIMEOUT_POST_IDEMPOTEN_S", 30))
+TIMEOUT_POST_UBAH_S = 120
+
 
 class Klien:
     login_ulang = None          # callable() -> token baru; lihat main.login()
@@ -456,6 +470,7 @@ class Klien:
         self.token = token
         self._lock_login = threading.Lock()
         self._jumlah_login_ulang = 0
+        self.gerbang_resi = threading.BoundedSemaphore(MAKS_POLLING_RESI)
         self.sesi = sesi or requests.Session()
         self.tidur = tidur
         # tidur=lambda: self.tidur supaya tes yang meniru tidur tidak menunggu sungguhan
@@ -586,7 +601,7 @@ class Klien:
 
     def get(self, path: str, params=None):
         r = self._kirim(self.sesi.get, f"{jubelio.API}/{path}", params=params,
-                        headers=jubelio._header(self.token), timeout=60)
+                        headers=jubelio._header(self.token), timeout=TIMEOUT_GET_S)
         return self._json(r, f"GET {path}")
 
     def ada_picklist(self, picklist_id: int) -> bool:
@@ -603,7 +618,9 @@ class Klien:
         sama bila diulang); bawaan False = mengubah data: kalau koneksi putus setelah mungkin terkirim
         dilempar jaringan.HasilTidakPasti, tidak diulang buta."""
         return self._kirim(self.sesi.post, f"{jubelio.API}/{path}", json=body,
-                           headers=jubelio._header(self.token), timeout=120, idempoten=idempoten)
+                           headers=jubelio._header(self.token),
+                           timeout=TIMEOUT_POST_IDEMPOTEN_S if idempoten else TIMEOUT_POST_UBAH_S,
+                           idempoten=idempoten)
 
     def post(self, path: str, body, idempoten: bool = False):
         return self._json(self.post_mentah(path, body, idempoten), f"POST {path}")
@@ -1160,6 +1177,24 @@ def rencana_urgent(k: Klien, skenario: list[tuple] | None = None,
         _log_rencana_subkelompok(_subkelompok_gtl(k, pesanan, channel_ids, couriers, per_blok))
 
 
+_konteks = threading.local()      # slot Gelombang milik thread ini (None di luar Gelombang)
+
+
+@contextlib.contextmanager
+def lepas_slot():
+    """Lepas slot pekerja Gelombang milik thread ini selama menunggu (resi) lalu ambil lagi. Di luar
+    Gelombang (jalur serial/pemulihan/tes) tidak melakukan apa-apa."""
+    slot = getattr(_konteks, "slot", None)
+    if slot is None:
+        yield
+        return
+    slot.release()
+    try:
+        yield
+    finally:
+        slot.acquire()          # tunggu giliran kerja lagi (antre unduh label)
+
+
 class Gelombang:
     """Pool paralel BERSAMA untuk langkah 3-6 (tunggu picking, minta resi, unduh PDF). Tugas
     dikirim lewat kirim() begitu picklist-nya dibuat (pembuatan picklist TETAP serial di thread
@@ -1169,11 +1204,25 @@ class Gelombang:
     berurutan sesuai urutan kirim(). Pakai try/finally: tunggu() aman dipanggil berulang."""
 
     def __init__(self):
-        self._ex = ThreadPoolExecutor(max_workers=MAKS_WORKER_PARALEL)
+        # Pool besar, tapi hanya MAKS_WORKER_PARALEL yang BEKERJA sekaligus (self._slot): picklist yang
+        # sedang MENUNGGU resi melepas slotnya (lepas_slot()) sehingga picklist lain boleh picking/unduh
+        # label - dulu 5 pekerja tertahan menunggu resi ~14 dtk+ sementara puluhan picklist antre
+        # (median antre 3 menit, maks 14 menit pada 2026-12-15).
+        self._slot = threading.BoundedSemaphore(MAKS_WORKER_PARALEL)
+        self._ex = ThreadPoolExecutor(max_workers=MAKS_MENUNGGU_RESI)
         self._item: list = []
 
+    def _jalan(self, fn):
+        self._slot.acquire()
+        _konteks.slot = self._slot
+        try:
+            return fn()
+        finally:
+            _konteks.slot = None
+            self._slot.release()
+
     def kirim(self, fn, pasca) -> None:
-        self._item.append((self._ex.submit(fn), pasca))
+        self._item.append((self._ex.submit(self._jalan, fn), pasca))
 
     def tunggu(self) -> None:
         item, self._item = self._item, []
@@ -1182,8 +1231,7 @@ class Gelombang:
                 pasca(masa_depan.result())
         finally:
             self._ex.shutdown(wait=True)
-            self._ex = ThreadPoolExecutor(max_workers=MAKS_WORKER_PARALEL)
-
+            self._ex = ThreadPoolExecutor(max_workers=MAKS_MENUNGGU_RESI)
 
 class _AntreanTugas(list):
     """list tugas picklist yang sudah dibuat + `galat` (error yang menghentikan pembuatan
@@ -1252,14 +1300,18 @@ def _jalankan_antrean(k: Klien, tugas: list[dict], file_riwayat: Path, folder_la
                                        folder_label, nama_file=t["label_file"],
                                        subfolder=t["subfolder"])
         except Exception as e:     # noqa: BLE001 - tugas lain tetap lanjut
-            log.exception("  TERHENTI di %s: %s", t["pno"], e)
-            lanjut = perintah_lanjut(t["pno"], folder_label, t["label_file"] or t["label"],
-                                     subfolder=t["subfolder"])
-            baris = {"Waktu": datetime.now().strftime("%d-%m-%Y %H:%M"), "SKU": t["label"],
-                     "No Picklist": t["pno"], "Total Pesanan": t["jumlah"],
-                     "Catatan": f"TERHENTI: {e}. Lanjutkan: {lanjut}"}
-            peringatan_gagal.catat_terhenti(t["pno"], t["label_file"] or t["label"],
-                                            folder_label, str(e), subfolder=t["subfolder"])
+            baris = _gagal(e, t)
+        return baris
+
+    def _gagal(e: BaseException, t: dict) -> dict:
+        log.error("  TERHENTI di %s: %s", t["pno"], e, exc_info=(type(e), e, e.__traceback__))
+        lanjut = perintah_lanjut(t["pno"], folder_label, t["label_file"] or t["label"],
+                                 subfolder=t["subfolder"])
+        baris = {"Waktu": datetime.now().strftime("%d-%m-%Y %H:%M"), "SKU": t["label"],
+                 "No Picklist": t["pno"], "Total Pesanan": t["jumlah"],
+                 "Catatan": f"TERHENTI: {e}. Lanjutkan: {lanjut}"}
+        peringatan_gagal.catat_terhenti(t["pno"], t["label_file"] or t["label"],
+                                        folder_label, str(e), subfolder=t["subfolder"])
         return baris
 
     hasil = keluar if keluar is not None else []
@@ -2260,9 +2312,16 @@ def minta_resi(k: Klien, ids: list[int], tunggu_s: int | None = None) -> list[di
     """Ulangi seperti web sampai semua nomor resi terisi (atau batas waktu habis).
     Pesanan yang dibatalkan tidak ditunggu."""
     tunggu_s = TUNGGU_RESI_S if tunggu_s is None else tunggu_s
-    batas = time.monotonic() + tunggu_s
+    mulai = time.monotonic()
+    batas = mulai + tunggu_s
+    gerbang = getattr(k, "gerbang_resi", None)
     while True:
-        rows = k.post("wms/sales/shipments/orders/", {"ids": ids}, idempoten=True)   # sengaja diulang seperti web
+        # hanya REQUEST-nya yang dibatasi gerbang; tidur menunggu tidak menahan slot
+        if gerbang is None:
+            rows = k.post("wms/sales/shipments/orders/", {"ids": ids}, idempoten=True)   # sengaja diulang seperti web
+        else:
+            with gerbang:
+                rows = k.post("wms/sales/shipments/orders/", {"ids": ids}, idempoten=True)
         tunggu = [r for r in rows if not _ada_resi(r) and not _batal(r)]
         if not tunggu:
             return rows
@@ -2284,7 +2343,7 @@ def minta_resi(k: Klien, ids: list[int], tunggu_s: int | None = None) -> list[di
                     log.warning("  Alasan dari Jubelio untuk %d pesanan: %s (mis. %s)",
                                 len(nomor), a, ", ".join(nomor[:3]))
             return rows
-        k.tidur(JEDA_RESI_S)
+        k.tidur(JEDA_RESI_S if time.monotonic() - mulai < AMBANG_RESI_LAMA_S else JEDA_RESI_LAMA_S)
 
 
 # ============================================================== 6. label PDF
@@ -2676,24 +2735,9 @@ def _catat_metrik_fase(picklist_no: str, sku: str, jumlah: int, t_fase: dict[str
         log.debug("Metrik fase tidak tertulis: %s", e)
 
 
-def _lanjutkan_picklist_inti(k: Klien, picklist_id: int, picklist_no: str, jumlah: int,
-                             sku: str, folder_label: Path, nama_file: str | None, tag: str | None,
-                             subfolder: str | None, t_fase: dict[str, float]) -> dict:
-    """Langkah 3-6. Aman dipanggil ulang untuk picklist yang prosesnya terhenti.
-    `nama_file`: varian `sku` yang dipakai untuk nama file PDF (mis. tanpa "&"); default
-    sama dengan `sku`. `tag`: penanda opsional disisipkan setelah No Picklist di nama file
-    (mis. TAG_SPESIAL untuk Alur 1 - SKU spesial); default tanpa penanda. Kalau `tag` diisi,
-    file PDF-nya juga disimpan di subfolder `folder_label/<tag>` (bukan langsung di
-    `folder_label`), supaya folder sesi tidak penuh puluhan file SPESIAL bercampur label
-    lain - lihat TAG_SPESIAL. `subfolder`: subfolder tujuan yang TIDAK ikut disisipkan ke
-    nama file (beda dari `tag`) - dipakai Alur 2/3 (lihat SUBFOLDER_URGENT/SUBFOLDER_SATUAN/
-    SUBFOLDER_KOMBINASI di proses_urgent()/proses_reguler()) supaya nama file tetap seperti
-    semula, cuma lokasi penyimpanannya yang pindah. Default (keduanya None) tanpa subfolder;
-    kalau keduanya diisi (tidak terjadi di kode saat ini), `subfolder` menang.
-    Kalau `tag` menandakan SKU spesial (lihat TAG_SPESIAL/_tag_spesial()), tiap pesanan yang
-    resinya benar-benar keluar dicatat juga ke catat_detail_spesial() - NAMA_DETAIL_SPESIAL
-    kalau jumlahnya masih >= MIN_RESI, NAMA_DETAIL_BUKAN_SPESIAL kalau kurang (sebagian resi
-    di picklist ini batal/tidak keluar saat proses, jadi SKU-nya gugur jadi tidak spesial)."""
+def _tahap_picking(k: Klien, picklist_id: int, picklist_no: str, jumlah: int,
+                   t_fase: dict[str, float]) -> list[dict]:
+    """Langkah 3-5 (selesaikan picking, cari pesanan di Picking > Selesai, info slot pickup) - sebelum menunggu resi."""
     log.info("  [3] Selesaikan picking %s", picklist_no)
     selesaikan_picking(k, picklist_id)
 
@@ -2709,8 +2753,13 @@ def _lanjutkan_picklist_inti(k: Klien, picklist_id: int, picklist_no: str, jumla
 
     log.info("  [5] Siap dikirim: minta resi untuk %d pesanan", len(ids))
     info_slot_pickup(k, pesanan)
-    rows = minta_resi(k, ids)
-    t_fase["resi"] = time.monotonic()
+    return pesanan
+
+
+def _tahap_label(k: Klien, rows: list[dict], pesanan: list[dict], picklist_no: str, jumlah: int,
+                 sku: str, folder_label: Path, nama_file: str | None, tag: str | None,
+                 subfolder: str | None, t_fase: dict[str, float]) -> dict:
+    """Langkah 6 + pencatatan, sesudah nomor resi terisi (`rows` = hasil minta_resi())."""
     baris_ada_resi = [r for r in rows if _ada_resi(r)]
     ada_resi = [r["salesorder_id"] for r in baris_ada_resi]
     batal = [str(r.get("salesorder_no")) for r in rows if not _ada_resi(r) and _batal(r)]
@@ -2752,6 +2801,35 @@ def _lanjutkan_picklist_inti(k: Klien, picklist_id: int, picklist_no: str, jumla
     return {"Waktu": datetime.now().strftime("%d-%m-%Y %H:%M"), "SKU": sku,
             "No Picklist": picklist_no, "Total Pesanan": jumlah, "Resi Keluar": len(ada_resi),
             "File Label": file_label, "Catatan": catatan, "Tanpa Resi": tanpa_resi}
+
+
+
+def _lanjutkan_picklist_inti(k: Klien, picklist_id: int, picklist_no: str, jumlah: int,
+                             sku: str, folder_label: Path, nama_file: str | None, tag: str | None,
+                             subfolder: str | None, t_fase: dict[str, float]) -> dict:
+    """Langkah 3-6. Aman dipanggil ulang untuk picklist yang prosesnya terhenti.
+    `nama_file`: varian `sku` yang dipakai untuk nama file PDF (mis. tanpa "&"); default
+    sama dengan `sku`. `tag`: penanda opsional disisipkan setelah No Picklist di nama file
+    (mis. TAG_SPESIAL untuk Alur 1 - SKU spesial); default tanpa penanda. Kalau `tag` diisi,
+    file PDF-nya juga disimpan di subfolder `folder_label/<tag>` (bukan langsung di
+    `folder_label`), supaya folder sesi tidak penuh puluhan file SPESIAL bercampur label
+    lain - lihat TAG_SPESIAL. `subfolder`: subfolder tujuan yang TIDAK ikut disisipkan ke
+    nama file (beda dari `tag`) - dipakai Alur 2/3 (lihat SUBFOLDER_URGENT/SUBFOLDER_SATUAN/
+    SUBFOLDER_KOMBINASI di proses_urgent()/proses_reguler()) supaya nama file tetap seperti
+    semula, cuma lokasi penyimpanannya yang pindah. Default (keduanya None) tanpa subfolder;
+    kalau keduanya diisi (tidak terjadi di kode saat ini), `subfolder` menang.
+    Kalau `tag` menandakan SKU spesial (lihat TAG_SPESIAL/_tag_spesial()), tiap pesanan yang
+    resinya benar-benar keluar dicatat juga ke catat_detail_spesial() - NAMA_DETAIL_SPESIAL
+    kalau jumlahnya masih >= MIN_RESI, NAMA_DETAIL_BUKAN_SPESIAL kalau kurang (sebagian resi
+    di picklist ini batal/tidak keluar saat proses, jadi SKU-nya gugur jadi tidak spesial)."""
+    pesanan = _tahap_picking(k, picklist_id, picklist_no, jumlah, t_fase)
+    with lepas_slot():          # menunggu resi tidak menahan pekerja Gelombang
+        rows = minta_resi(k, [o["salesorder_id"] for o in pesanan])
+    t_fase["resi"] = time.monotonic()
+    return _tahap_label(k, rows, pesanan, picklist_no, jumlah, sku, folder_label, nama_file, tag,
+                        subfolder, t_fase)
+
+
 
 
 def rencana(k: Klien, resi_per_sku: dict[str, list[str]],
@@ -2814,17 +2892,21 @@ def proses(k: Klien, resi_per_sku: dict[str, list[str]], folder_label: Path,
 
     def _lanjutkan(t: tuple) -> tuple:
         idx, mulai, pid, pno, jumlah, sku, nomor_terlompat = t
-        baris = {"Waktu": datetime.now().strftime("%d-%m-%Y %H:%M"), "SKU": sku,
-                 "No Picklist": pno, "Total Pesanan": jumlah}
-        tag = _tag_spesial(kurir)
         try:
-            baris = lanjutkan_picklist(k, pid, pno, jumlah, sku, folder_label, tag=tag)
+            baris = lanjutkan_picklist(k, pid, pno, jumlah, sku, folder_label, tag=_tag_spesial(kurir))
         except Exception as e:     # noqa: BLE001 - satu SKU gagal, SKU lain tetap jalan
-            log.exception("  TERHENTI di %s: %s", pno, e)
-            baris["Catatan"] = (f"TERHENTI: {e}. Lanjutkan: "
-                                f"{perintah_lanjut(pno, folder_label, sku, tag=tag)}")
-            peringatan_gagal.catat_terhenti(pno, sku, folder_label, str(e), tag=tag)
+            baris = _gagal(e, t)
         return idx, mulai, nomor_terlompat, baris
+
+    def _gagal(e: BaseException, t: tuple) -> dict:
+        idx, mulai, pid, pno, jumlah, sku, nomor_terlompat = t
+        tag = _tag_spesial(kurir)
+        log.error("  TERHENTI di %s: %s", pno, e, exc_info=(type(e), e, e.__traceback__))
+        baris = {"Waktu": datetime.now().strftime("%d-%m-%Y %H:%M"), "SKU": sku,
+                 "No Picklist": pno, "Total Pesanan": jumlah,
+                 "Catatan": f"TERHENTI: {e}. Lanjutkan: {perintah_lanjut(pno, folder_label, sku, tag=tag)}"}
+        peringatan_gagal.catat_terhenti(pno, sku, folder_label, str(e), tag=tag)
+        return baris
 
     def _pasca(res: tuple) -> None:
         idx, mulai, nomor_terlompat, baris = res
