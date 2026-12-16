@@ -234,6 +234,9 @@ project secara umum, root tidak boleh berisi file `.py`):
   WAJIB CEK bukan "aman", gangguan jaringan yang `menyerah`/`tidak-pasti` — yang `pulih` sendiri TIDAK dilaporkan) + langkah yang exit code != 0
   (`menu_konsol`/`jalankan_harian` meneruskan lewat env `LAPORAN_SESI_GAGAL`; mode uji = env `LAPORAN_SESI_UJI=1` -> file tidak ditulis).
   Kegagalan menulis tidak menggagalkan TIPE; TIPE yang dihentikan (Ctrl+C/tombol Hentikan) tidak membuat laporan. Tes: `tests/test_laporan_sesi.py`.
+  **Laporan lebih jujur (2026-12-16)**: langkah exit code != 0 digabung jadi SATU butir (`_butir_langkah_gagal()`; kalau ada picklist belum selesai -> "N langkah tidak selesai penuh",
+  bukan "berhenti karena error"); gangguan jaringan sejenis (hasil+layanan) digabung dengan jumlah & rentang jam; butir WAJIB CEK selalu paling atas; butir "pesanan lama belum
+  masuk picklist" di sesi KUSTOM diberi catatan sesi parsial (`kumpulkan(judul=)`).
   **Unggah ulang memperbaiki laporan** (`unggah_gdrive.py --sesi/--tanggal` -> `unggah_gdrive.unggah_dan_perbarui_laporan()`): laporan yang SUDAH ADA dibaca balik
   (`baca_laporan()`), butir berawalan `AWALAN_BUTIR_GDRIVE` ("Zip sesi TIDAK terunggah ke Google Drive", "Google Drive: ") dibuang SEBELUM zip dibuat (jadi laporan di
   dalam zip & salinan polos di Drive ikut bersih), lalu butir baru ditambah hanya kalau unggah ini sendiri gagal/ada peringatan (`perbarui_butir_gdrive()`); butir

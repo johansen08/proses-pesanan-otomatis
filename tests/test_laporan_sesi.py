@@ -94,6 +94,47 @@ def uji_butir_berlebih_dipotong():
     print("  >15 butir sejenis -> diringkas '... dan N lainnya'")
 
 
+def uji_langkah_gagal_digabung_satu_butir_dan_jujur_bila_ada_picklist_tertunda():
+    langkah = ["A", "B", "C", "A"]
+    with tempfile.TemporaryDirectory() as tmp:
+        teks = " ".join(_tulis(tmp, langkah_gagal=langkah).read_text("utf-8").split())
+        assert teks.count("berhenti karena error") == 1 and "3 langkah berhenti karena error:" in teks, teks
+        assert "- A - B - C" in teks, teks
+        satu = " ".join(_tulis(tmp, langkah_gagal=["A"], sesi="2026-12-03/2").read_text("utf-8").split())
+        assert 'Langkah "A" berhenti karena error.' in satu, satu
+    sumber = _sumber(gagal=["[03-12 09:00] PICK-0001: HTTP 503"])
+    with tempfile.TemporaryDirectory() as tmp:
+        teks = " ".join(_tulis(tmp, sumber=sumber, langkah_gagal=langkah).read_text("utf-8").split())
+    assert "3 langkah tidak selesai penuh" in teks and "berhenti karena error" not in teks, teks
+    assert "Jalankan ulang langkah hanya kalau masih ada pesanan" in teks, teks
+    print("  langkah gagal: 1 butir; ada picklist tertunda -> 'tidak selesai penuh', bukan 'berhenti karena error'")
+
+
+def uji_gangguan_jaringan_sejenis_digabung_dengan_rentang_jam():
+    g = [{"nama": "Jubelio", "hasil": "menyerah", "lama_s": 122.0, "waktu": f"2026-12-15T10:{m}:00"}
+         for m in ("26", "26", "26", "27", "30")]
+    g += [{"nama": "Jubelio", "hasil": "tidak-pasti", "lama_s": 0, "waktu": "2026-12-15T11:41:00"},
+          {"nama": "Jubelio", "hasil": "tidak-pasti", "lama_s": 0, "waktu": "2026-12-15T11:45:00"}]
+    with tempfile.TemporaryDirectory() as tmp:
+        teks = " ".join(_tulis(tmp, jaringan_gangguan=g).read_text("utf-8").split())
+    assert teks.count("tidak pulih") == 1 and "5 kali, jam 10.26 sampai 10.30" in teks, teks
+    assert "putus 2 kali saat mengirim data, jam 11.41 sampai 11.45" in teks, teks
+    print("  gangguan jaringan sejenis: digabung 1 butir (jumlah + rentang jam)")
+
+
+def uji_sesi_kustom_diberi_catatan_dan_wajib_cek_di_paling_atas():
+    sisa = ["[15-12 12:05] 3 pesanan Siap Proses dipesan SEBELUM hari ini tapi belum masuk picklist - tidak ikut "
+            "picklist (cek stok kosong): SP-1 (SPX, 13/12 15:14), SP-2 (SPX, 13/12 15:15), SP-3 (SPX, 13/12 15:16)"]
+    wajib = {"level": "bahaya", "pesan": "5 PESANAN BATAS HARI INI BELUM DIPROSES", "kartu": []}
+    with tempfile.TemporaryDirectory() as tmp, _sumber(sisa=sisa, terlompat=["setelah PICK-1 langsung PICK-3 PICK-2"]):
+        butir_kustom = ls.kumpulkan(0.0, wajib=wajib, jaringan_gangguan=[], judul="KUSTOM")
+        butir_tipe = ls.kumpulkan(0.0, wajib=wajib, jaringan_gangguan=[], judul="TIPE 1")
+    assert butir_kustom[0].startswith("WAJIB CEK"), butir_kustom
+    assert any("Sesi KUSTOM hanya menjalankan sebagian" in b for b in butir_kustom)
+    assert not any("Sesi KUSTOM" in b for b in butir_tipe)
+    print("  WAJIB CEK paling atas; sesi KUSTOM diberi catatan 'memang belum sempat diproses'")
+
+
 # ------------------------------------------------------------------ penulisan
 def uji_nama_file_sesi_pemulihan_dan_mode_uji_tidak_menulis():
     assert ls.nama_file("2026-12-03/3-PEMULIHAN") == "laporan-sesi-3-PEMULIHAN.txt"

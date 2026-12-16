@@ -140,7 +140,11 @@ def _butir_tanpa_resi(pesan_list: list[str]) -> list[str]:
     return hasil
 
 
-def _butir_tak_tersentuh(pesan_list: list[str]) -> list[str]:
+CATATAN_SESI_PARSIAL = ("Sesi KUSTOM hanya menjalankan sebagian langkah, jadi sebagian pesanan ini memang belum "
+                        "sempat diproses oleh sesi ini.")
+
+
+def _butir_tak_tersentuh(pesan_list: list[str], parsial: bool = False) -> list[str]:
     hasil = []
     for p in pesan_list:
         m = re.search(r"(\d+) pesanan Siap Proses dipesan SEBELUM hari ini tapi belum masuk picklist - "
@@ -155,7 +159,7 @@ def _butir_tak_tersentuh(pesan_list: list[str]) -> list[str]:
         dalam = re.search(r"\((.*)\)", m.group(2))
         sebab = "Kemungkinan " + _pendek(re.sub(r"^cek ", "", dalam.group(1)), 90) if dalam else f"Alasan: {_pendek(m.group(2), 90)}"
         hasil.append(_butir(f"{n} pesanan lama belum masuk picklist:",
-                            [f"{sebab}."],
+                            [f"{sebab}."] + ([CATATAN_SESI_PARSIAL] if parsial else []),
                             "cek di Jubelio, proses manual sebelum batas kirim.",
                             daftar=nomor + [f"dan {n - len(nomor)} lainnya"] * (n > len(nomor))))
     return hasil
@@ -215,17 +219,13 @@ def susun_wa(butir: list[str], judul: str, sesi: str, waktu: datetime | None = N
 
 
 def kumpulkan(awal: float, langkah_gagal: list[str] | None = None, wajib: dict | None = None,
-              jaringan_gangguan: list[dict] | None = None) -> list[str]:
+              jaringan_gangguan: list[dict] | None = None, judul: str | None = None) -> list[str]:
     """Daftar butir tindakan (teks, belum bernomor) untuk TIPE yang mulai pada `awal` (epoch). Kosong =
     proses lancar. `wajib` = hasil WAJIB CEK terbaru (dict dari wajib_cek.susun()) atau None."""
     butir: list[str] = []
 
-    for nama in langkah_gagal or []:
-        butir.append(_butir(f"Langkah \"{nama}\" berhenti karena error.", None,
-                            "jalankan ulang langkah ini (pesanan yang belum diproses tetap aman di Siap Proses). "
-                            "Kalau berulang, hubungi tim IT."))
-
     gagal = peringatan_gagal.baca_belum_pulih(awal)
+    butir += _butir_langkah_gagal(list(dict.fromkeys(langkah_gagal or [])), bool(gagal))
     if gagal:
         butir += _butir_picklist_gagal(gagal)
     hilang = peringatan_picklist.baca_sejak(awal)
@@ -236,30 +236,59 @@ def kumpulkan(awal: float, langkah_gagal: list[str] | None = None, wajib: dict |
         butir += _butir_tanpa_resi(tanpa_resi)
     tak_tersentuh = peringatan_sisa.baca_sejak(awal)
     if tak_tersentuh:
-        butir += _butir_tak_tersentuh(tak_tersentuh)
+        butir += _butir_tak_tersentuh(tak_tersentuh, parsial="KUSTOM" in (judul or "").upper())
 
     butir += _butir_jaringan(jaringan_gangguan if jaringan_gangguan is not None
                              else jaringan.baca_sejak(awal))
-    butir += _butir_wajib_cek(wajib)
-    return butir
+    # yang paling mendesak (batas kirim hari ini belum diproses) di paling atas
+    return _butir_wajib_cek(wajib) + butir
+
+
+def _butir_langkah_gagal(langkah: list[str], ada_picklist_tertunda: bool) -> list[str]:
+    """SATU butir untuk semua langkah yang exit code-nya != 0. Kalau ada picklist yang belum selesai, kemungkinan besar
+    langkahnya cuma selesai SEBAGIAN (satu-dua picklist gagal, sisanya beres) - jangan menyuruh menjalankan ulang
+    semuanya (insiden 2026-12-15: 6 butir "berhenti karena error" padahal hanya 13 picklist yang tertunda)."""
+    if not langkah:
+        return []
+    if ada_picklist_tertunda:
+        return [_butir(f"{len(langkah)} langkah tidak selesai penuh:",
+                       "Kemungkinan hanya sebagian picklist yang gagal (lihat butir picklist belum selesai).",
+                       "selesaikan dulu picklist yang tertunda lewat Download ulang / Pulih. Jalankan ulang langkah "
+                       "hanya kalau masih ada pesanan tersisa di Siap Proses.", daftar=langkah)]
+    if len(langkah) == 1:
+        return [_butir(f"Langkah \"{langkah[0]}\" berhenti karena error.", None,
+                       "jalankan ulang langkah ini (pesanan yang belum diproses tetap aman di Siap Proses). "
+                       "Kalau berulang, hubungi tim IT.")]
+    return [_butir(f"{len(langkah)} langkah berhenti karena error:", None,
+                   "jalankan ulang langkah-langkah ini (pesanan yang belum diproses tetap aman di Siap Proses). "
+                   "Kalau berulang, hubungi tim IT.", daftar=langkah)]
 
 
 def _butir_jaringan(gangguan: list[dict]) -> list[str]:
-    """Hanya gangguan yang TIDAK pulih sendiri yang perlu tindakan; yang pulih tidak dilaporkan."""
-    hasil = []
+    """Hanya gangguan yang TIDAK pulih sendiri yang perlu tindakan; yang pulih tidak dilaporkan. Gangguan sejenis
+    (hasil + layanan sama) digabung jadi SATU butir dengan jumlah & rentang jam - satu insiden bisa mencatat
+    puluhan baris (5 pekerja paralel masing-masing menyerah)."""
+    kelompok: dict[tuple, list[dict]] = {}
     for g in gangguan:
-        if g.get("hasil") == "menyerah":
-            hasil.append(_butir(
-                f"Internet ke {g.get('nama')} putus jam {_jam(g.get('waktu'))} dan tidak pulih "
-                f"(menunggu {round(float(g.get('lama_s') or 0))} detik).", None,
-                "cek internet/wifi, lalu pastikan langkah saat itu tidak gagal (lihat butir lain); "
-                "jalankan ulang bila perlu."))
-        elif g.get("hasil") == "tidak-pasti":
-            hasil.append(_butir(
-                f"Internet ke {g.get('nama')} putus jam {_jam(g.get('waktu'))} saat mengirim data; "
-                "hasilnya tidak pasti.", None,
-                "cek di Jubelio apakah picklist/perubahan itu sudah terbentuk sebelum menjalankan ulang "
-                "(supaya tidak ganda)."))
+        if g.get("hasil") in ("menyerah", "tidak-pasti"):
+            kelompok.setdefault((g["hasil"], g.get("nama")), []).append(g)
+    hasil = []
+    for (jenis, nama), gs in kelompok.items():
+        jam = sorted(_jam(g.get("waktu")) for g in gs)
+        n, rentang = len(gs), (jam[0] if jam[0] == jam[-1] else f"{jam[0]} sampai {jam[-1]}")
+        if jenis == "menyerah":
+            lama = round(max(float(g.get("lama_s") or 0) for g in gs))
+            judul = (f"Internet ke {nama} putus jam {jam[0]} dan tidak pulih (menunggu {lama} detik)." if n == 1 else
+                     f"Internet ke {nama} putus dan tidak pulih {n} kali, jam {rentang} "
+                     f"(paling lama menunggu {lama} detik).")
+            tindakan = ("cek internet/wifi, lalu pastikan langkah saat itu tidak gagal (lihat butir lain); "
+                        "jalankan ulang bila perlu.")
+        else:
+            judul = (f"Internet ke {nama} putus jam {jam[0]} saat mengirim data; hasilnya tidak pasti." if n == 1 else
+                     f"Internet ke {nama} putus {n} kali saat mengirim data, jam {rentang}; hasilnya tidak pasti.")
+            tindakan = ("cek di Jubelio apakah picklist/perubahan itu sudah terbentuk sebelum menjalankan ulang "
+                        "(supaya tidak ganda).")
+        hasil.append(_butir(judul, None, tindakan))
     return hasil[:MAKS_PER_JENIS]
 
 
@@ -386,7 +415,7 @@ def tulis(judul: str, awal: float, sesi: str | None = None, langkah_gagal: list[
         cetak("Laporan sesi tidak ditulis (folder sesi tidak diketahui).")
         return None
     try:
-        butir = kumpulkan(awal, langkah_gagal, wajib, jaringan_gangguan) + list(butir_tambahan or [])
+        butir = kumpulkan(awal, langkah_gagal, wajib, jaringan_gangguan, judul) + list(butir_tambahan or [])
         sesi = sesi.replace("\\", "/").strip("/")
         file = (folder_label or FOLDER_LABEL) / sesi / nama_file(sesi)
         tulis_atomik(file, susun_teks(butir, judul, sesi))
