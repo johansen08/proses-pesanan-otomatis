@@ -697,9 +697,13 @@ def _main() -> int:
     bersihkan_laporan_lama(log)
     if (args.jalankan or args.lanjut) and not args.upload_iresis and not args.abaikan_transfer_stok \
             and (teks := transfer_stok.pesan()):
-        log.error(teks.replace(chr(10), " "))
-        transfer_stok.popup(teks)
-        return 1
+        if transfer_stok.mau_tunggu():
+            # tunggu jendela selesai lalu lanjut (insiden 2026-12-15: gagal beruntun di 11.00-11.10)
+            transfer_stok.tunggu_selesai(log)
+        else:
+            log.error(teks.replace(chr(10), " "))
+            transfer_stok.popup(teks)
+            return 1
     if (galat := ambil_kunci(log, args)):
         log.error(galat)
         return 1

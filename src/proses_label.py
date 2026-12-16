@@ -100,6 +100,7 @@ import jubelio
 import metrik
 import peringatan_gagal
 import peringatan_picklist
+import pemutus_arus
 import peringatan_resi
 import rekap_master_excel
 from sku_spesial import (AWALAN_JNT_NDD, AWALAN_KOMPONEN_DIABAIKAN, BLOK_RAK, GABUNGAN_BLOK, KURIR_DIIZINKAN,
@@ -450,6 +451,8 @@ class Klien:
         self._jumlah_login_ulang = 0
         self.sesi = sesi or requests.Session()
         self.tidur = tidur
+        # tidur=lambda: self.tidur supaya tes yang meniru tidur tidak menunggu sungguhan
+        self.pemutus = pemutus_arus.PemutusArus(tidur=lambda detik: self.tidur(detik))
         self.cookie = {"JB_OMNI_ACCESS_TOKEN": token}
         # Load balancer report-prod memilih node dari token di Referer; client Telerik
         # hanya ada di memori node itu, jadi Referer harus URL halaman label (seperti web).
@@ -500,7 +503,15 @@ class Klien:
         """Satu request dengan penanganan koneksi putus (jaringan.kirim_tahan_putus). `idempoten=False`
         = request mengubah data: hanya diulang kalau pasti belum terkirim, kalau tidak
         `jaringan.HasilTidakPasti` (periksa status dulu sebelum mengulang)."""
-        return jaringan.kirim_tahan_putus(lambda: fn(*a, **kw), idempoten=idempoten,
+        def sekali():
+            # lewat pemutus arus: selagi Jubelio sakit request ditahan/dibatasi, dan request baca
+            # memakai timeout pendek (insiden 2026-12-15, lihat pemutus_arus.py)
+            kw_kirim = kw
+            if (idempoten and self.pemutus.sakit and isinstance(kw.get("timeout"), (int, float))
+                    and kw["timeout"] > pemutus_arus.TIMEOUT_SAAT_SAKIT_S):
+                kw_kirim = {**kw, "timeout": pemutus_arus.TIMEOUT_SAAT_SAKIT_S}
+            return self.pemutus.jalankan(lambda: fn(*a, **kw_kirim))
+        return jaringan.kirim_tahan_putus(sekali, idempoten=idempoten,
                                           nama="Jubelio", tidur=self.tidur,
                                           jeda_awal=JEDA_COBA_KONEKSI_S,
                                           maks_coba=MAKS_COBA_KONEKSI)

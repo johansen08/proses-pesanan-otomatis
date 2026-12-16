@@ -220,6 +220,9 @@ project secara umum, root tidak boleh berisi file `.py`):
   "picklist kemungkinan SUDAH terbentuk". POST yang aman diulang (items-to-pick, empty-stock, selesaikan picking, resi, slot pickup) wajib
   diberi `idempoten=True` secara eksplisit. Episode gangguan dicatat `logs/gangguan_jaringan.jsonl` (`baca_sejak()`, bahan laporan sesi Fase 2).
   Tes WAJIB mengganti `jaringan.probe_bawaan = lambda targets=None: True` (tes tidak boleh menyentuh jaringan). Tes: `tests/test_jaringan.py`.
+- `src/pemutus_arus.py` — pemutus arus per `proses_label.Klien` (2026-12-16): >= 5 galat server (HTTP 5xx kecuali 23505 / timeout) dan >= separuh request
+  dalam 60 dtk -> semua request ditahan 20 dtk (berlipat s.d. 120), lalu hanya 2 request bersamaan + timeout baca 30 dtk sampai ada yang sukses.
+  Hanya memperlambat, tidak pernah menggagalkan request. Per proses (tidak dibagi antar proses `main.py`). Tes: `tests/test_pemutus_arus.py`.
 - `src/laporan_sesi.py` — `label-pengiriman/<tanggal>/<N>/laporan-sesi-<N>.txt` (sesi pemulihan: `laporan-sesi-N-PEMULIHAN.txt`), ditulis SEKALI per TIPE
   oleh `rekap_waktu._tulis_laporan()` (SESUDAH pop up WAJIB CEK, hasilnya `wajib_cek.baca()` ikut dibaca bila milik TIPE itu) - jadi sama untuk
   menu konsol & job UI. Baris pertama selalu `PERLU TINDAKAN:`: lancar = persis `PERLU TINDAKAN: Proses berjalan lancar.`; ada masalah = daftar
@@ -445,7 +448,9 @@ project secara umum, root tidak boleh berisi file `.py`):
   UI web: polling berhenti saat tab tersembunyi, satu tab aktif (Web Lock), log maks 500 baris, menu Cetak memuat isi sesi/jenis hanya yang dibuka (maks 100 file per jenis).
   Ukur sebelum/sesudah: `python src/ukur_ui.py --simpan a.json` lalu `--bandingkan a.json b.json`. Tes: `tests/test_sumber_daya.py`.
 - `src/transfer_stok.py` — jendela Transfer Stok (07.50-08.00, 09.00-09.10, 11.00-11.10, 13.00-13.10,
-  15.00-15.10, 16.00-16.10): `main.py --jalankan/--lanjut` menolak (pop up Windows + log, exit 1) dan
+  15.00-15.10, 16.00-16.10): `main.py --jalankan/--lanjut` yang mulai di dalam jendela kini MENUNGGU sampai jendela selesai lalu lanjut
+  sendiri (`tunggu_selesai()`, 2026-12-16; insiden 12-15: 3 langkah SPX + 13 percobaan ulang gagal beruntun di 11.00-11.10); `TRANSFER_STOK_TUNGGU=0` = perilaku lama
+  (pop up Windows + log, exit 1). Penolakan awal di `jalankan_harian.mulai()` (UI) tetap, dan
   `jalankan_harian.mulai()` melempar `HarianError` (muncul di UI) — kecuali job hanya berisi upload IRESIS.
   Mode uji tidak terpengaruh; paksa dengan `--abaikan-transfer-stok`. Ubah jam di `JENDELA`. Tes: `tests/test_transfer_stok.py`.
 - `src/iresis.py` — upload Excel "Daftar Penjualan Faktur" (diunduh lewat

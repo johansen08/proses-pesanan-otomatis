@@ -42,7 +42,40 @@ def test_ui_menolak_saat_transfer_stok():
         ts.pesan = asli
 
 
+def test_tunggu_selesai_menunggu_jendela_lalu_lanjut():
+    jam_palsu = [datetime(2026, 12, 15, 11, 7, 0)]
+    tidur_log = []
+
+    def tidur(d):
+        tidur_log.append(d)
+        jam_palsu[0] = datetime.fromtimestamp(jam_palsu[0].timestamp() + 60)   # 1 menit per tidur
+    lama = ts.tunggu_selesai(sekarang=lambda: jam_palsu[0], tidur=tidur)
+    assert tidur_log, "harus menunggu"
+    assert ts.jendela_aktif(jam_palsu[0]) is None and jam_palsu[0].minute == 10
+    assert len(tidur_log) == 3 and lama >= 0
+
+
+def test_tunggu_selesai_di_luar_jendela_tidak_menunggu():
+    def tidak_boleh(d):
+        raise AssertionError("tidak boleh tidur")
+    assert ts.tunggu_selesai(sekarang=lambda: datetime(2026, 12, 15, 10, 30), tidur=tidak_boleh) == 0.0
+
+
+def test_mau_tunggu_bisa_dimatikan_lewat_env():
+    import os
+    os.environ.pop(ts.ENV_TANPA_TUNGGU, None)
+    assert ts.mau_tunggu()
+    os.environ[ts.ENV_TANPA_TUNGGU] = "0"
+    try:
+        assert not ts.mau_tunggu()
+    finally:
+        os.environ.pop(ts.ENV_TANPA_TUNGGU, None)
+
+
 if __name__ == "__main__":
+    test_tunggu_selesai_menunggu_jendela_lalu_lanjut()
+    test_tunggu_selesai_di_luar_jendela_tidak_menunggu()
+    test_mau_tunggu_bisa_dimatikan_lewat_env()
     test_batas_jendela()
     test_ui_menolak_saat_transfer_stok()
     print("OK")
