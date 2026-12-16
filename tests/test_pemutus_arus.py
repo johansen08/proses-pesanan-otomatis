@@ -161,6 +161,23 @@ def test_klien_5xx_beruntun_membuka_pemutus_tanpa_menunggu_sungguhan():
     assert k.pemutus.total_buka >= 1 and tidur, (k.pemutus.total_buka, tidur)
 
 
+def test_buka_dan_pulih_dicatat_ke_metrik():
+    import tempfile
+
+    import metrik
+    with tempfile.TemporaryDirectory() as tmp:
+        metrik.atur_folder(Path(tmp))
+        try:
+            p, jam, tidur = buat()
+            for _ in range(pa.AMBANG):
+                p.jalankan(lambda: Resp(500, "boom"))
+            p.jalankan(lambda: Resp(200))
+            kej = [(k["jenis"], k["nama"], k["ok"]) for k in metrik.baca(folder=Path(tmp))]
+        finally:
+            metrik.atur_folder(None)
+    assert ("pemutus", "buka", False) in kej and ("pemutus", "pulih", True) in kej, kej
+
+
 if __name__ == "__main__":
     for nama, fn in sorted(globals().items()):
         if nama.startswith("test_") and callable(fn):

@@ -48,6 +48,7 @@ bat\jalankan.bat --label --kurir jnt --sku <SKU> --jalankan
 .venv\Scripts\python tests\test_unggah_gdrive.py # zip sesi -> folder Google Drive for Desktop
 .venv\Scripts\python tests\test_metrik.py # metrik JSONL + analisis anomali/pembanding
 .venv\Scripts\python tests\test_alur_gagal_ulang.py # gagal di picking/resi/PDF -> ulang -> Excel 1 baris, warna, metrik (Jubelio tiruan)
+.venv\Scripts\python tests\test_ringkasan_harian.py # ringkasan harian (TIPE molor, gangguan per jam, WAJIB CEK, laporan sesi)
 .venv\Scripts\python tests\test_penjaga_tes.py # penjaga tes (jaringan & tulis data asli diblokir)
 .venv\Scripts\python tests\jalankan_semua.py # SEMUA tes di bawah penjaga + snapshot sebelum/sesudah (bukti data tak tersentuh)
 .venv\Scripts\python tests\test_sumber_daya.py # mode hemat RAM 8 GB, prioritas proses, gerbang RAM, pandas dimuat saat dibutuhkan
@@ -265,6 +266,12 @@ project secara umum, root tidak boleh berisi file `.py`):
   per proses, ANOMALI (> max(3x median, median+3xMAD, median+2 dtk), min 5 sampel) + petunjuk penyebab dari kejadian yang waktunya bertumpuk (request
   lambat, `gangguan_jaringan.jsonl`, kegagalan, picklist sama), daftar kegagalan, `--bandingkan A_dari A_sampai B_dari B_sampai` (sebelum/sesudah optimasi), `--json`.
   Tes: `tests/test_metrik.py`.
+- `src/ringkasan_harian.py` — `label-pengiriman/<tanggal>/ringkasan-harian-<tanggal>.txt` (2026-12-16), SATU file jawaban "bagaimana proses hari ini?": TIPE hari itu
+  (jam, durasi, ditandai MOLOR bila > 1,5x median 14 hari terakhir dan >= 5 menit lebih lama, ADA LANGKAH GAGAL), 5 langkah terlama, gangguan Jubelio per JAM
+  (request lambat, koneksi menyerah/tidak pasti, fase/buat picklist gagal, pemutus arus terbuka; >= 10 kejadian = "ramai"), ringkasan picklist, sisa pesanan batas kirim
+  (WAJIB CEK terakhir hari itu) dan butir PERLU TINDAKAN tiap sesi. READ-ONLY (metrik, `gangguan_jaringan.jsonl`, `wajib_cek.json`, `laporan-sesi-N.txt`); ditulis ulang di akhir tiap TIPE
+  oleh `rekap_waktu._tulis_ringkasan_harian()` (sesudah laporan, dilewati mode uji / penjaga tes, gagal tidak menggagalkan TIPE); manual: `python src/ringkasan_harian.py [--tanggal D] [--tulis]`.
+  `pemutus_arus` mencatat metrik `pemutus/buka|pulih`. Tes: `tests/test_ringkasan_harian.py`.
 - **Tes tidak boleh menyentuh data asli** (insiden 2026-12-03: `test_main.py` memanggil `isi_scan_picklist` tanpa tiruan -> login ke IRESIS ASLI dengan kredensial
   palsu `bot`/`x`; `main.main()` di tes menulis `logs/serah_terima.json` & `metrik` asli; `test_print_spesial.py` memakai `logs/cetak_sebagian.json(.lock)` asli;
   tes rekap/laporan menulis `logs/metrik-*.jsonl` asli). Pagarnya: `python tests\jalankan_semua.py` = snapshot SHA-256 `logs/`, `data/`, `label-pengiriman/`, `.env`,

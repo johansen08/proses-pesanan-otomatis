@@ -56,6 +56,18 @@ def _cek_ulang_tanpa_resi(judul: str) -> None:
         print(f"Cek ulang pesanan tanpa resi dilewati: {e}")
 
 
+def _tulis_ringkasan_harian() -> None:
+    """Tulis ulang label-pengiriman/<hari ini>/ringkasan-harian-<hari ini>.txt (tahap akhir; tidak pernah menggagalkan TIPE)."""
+    try:
+        if laporan_sesi.uji_dari_env() or os.environ.get("PENJAGA_LAPORAN"):
+            return
+        import ringkasan_harian
+        file = ringkasan_harian.tulis(time.strftime("%Y-%m-%d"), Path(__file__).resolve().parent.parent / "logs")
+        print(f"Ringkasan harian: {file}")
+    except Exception as e:      # noqa: BLE001
+        print(f"Ringkasan harian gagal ditulis: {e}")
+
+
 def main():
     judul = sys.argv[1]
     _cek_ulang_tanpa_resi(judul)
@@ -66,6 +78,7 @@ def main():
         # muncul walau pencetakan rekap/peringatan di atas error
         wajib_cek.jalankan(judul)
     _tulis_laporan(judul)
+    _tulis_ringkasan_harian()
 
 
 def _awal_dari_argumen() -> float | None:

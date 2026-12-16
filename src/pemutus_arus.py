@@ -23,6 +23,7 @@ import time
 from collections import deque
 
 import jaringan
+import metrik
 
 log = logging.getLogger("sku-spesial")
 
@@ -91,6 +92,8 @@ class PemutusArus:
         log.warning("  PEMUTUS ARUS %s: %s -> semua request ditahan %.0f detik, sesudahnya dibatasi "
                     "maks %d bersamaan (pembukaan ke-%d)", self.nama, alasan, jeda,
                     self._maks_sakit, self.jumlah_buka)
+        metrik.catat("pemutus", "buka", jeda, ok=False, layanan=self.nama, pembukaan_ke=self.jumlah_buka,
+                     alasan=alasan[:120])
 
     def _catat(self, galat: bool) -> None:
         with self._lock:
@@ -107,6 +110,7 @@ class PemutusArus:
                     self._peristiwa.clear()
                     log.info("  PEMUTUS ARUS %s: server pulih setelah %.0f detik - kembali normal",
                              self.nama, lama)
+                    metrik.catat("pemutus", "pulih", lama, layanan=self.nama)
                 return
             self._peristiwa.append((sekarang, galat))
             self._pangkas(sekarang)

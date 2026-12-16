@@ -22,6 +22,7 @@ import rekap_waktu  # noqa: E402
 # tes menjalankan --resi-susulan sungguhan). Hanya tes khususnya yang memakai fungsi aslinya.
 _cek_ulang_asli = rekap_waktu._cek_ulang_tanpa_resi
 rekap_waktu._cek_ulang_tanpa_resi = lambda judul: None
+rekap_waktu._tulis_ringkasan_harian = lambda: None      # tes tidak menulis ke label-pengiriman/ asli
 
 jaringan.probe_bawaan = lambda targets=None: True
 
