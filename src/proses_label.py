@@ -2877,6 +2877,14 @@ def rencana(k: Klien, resi_per_sku: dict[str, list[str]],
             batas: datetime | None = None) -> list[dict]:
     """Mode uji: hanya membaca data, tidak mengubah apa pun di Jubelio. `kurir`, `batas`:
     lihat cari_pesanan()."""
+    with metrik.ukur("awal", "rencana_spesial", sku=len(resi_per_sku), kurir=kurir or ""):
+        return _rencana_per_sku(k, resi_per_sku, rak_per_sku, kurir, batas)
+
+
+def _rencana_per_sku(k: Klien, resi_per_sku: dict[str, list[str]],
+                     rak_per_sku: dict[str, str] | None, kurir: str | None,
+                     batas: datetime | None) -> list[dict]:
+    """Isi rencana(): cari_pesanan() BERURUTAN per SKU (mode uji tidak memakai prefetch)."""
     rak_per_sku = rak_per_sku or {}
     hasil = []
     for sku, resi in resi_per_sku.items():
