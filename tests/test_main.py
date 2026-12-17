@@ -398,6 +398,12 @@ def uji_pulihkan_sesi_cli_paralel_excel_berurutan_nomor():
         assert ditulis == ["PICK-000000001", "PICK-000000002", "PICK-000000004", "PICK-000000005"], ditulis
         assert puncak[0] > 1, "harus berjalan paralel"
         assert (label / "2026-10-19" / "11-PEMULIHAN" / "pulihan.json").exists()
+        # yang gagal tetap tercatat di PICKLIST.xlsx pemulihan (baris kuning), tidak hilang diam-diam
+        from openpyxl import load_workbook
+        ws = load_workbook(label / "2026-10-19" / "11-PEMULIHAN" / "PICKLIST.xlsx").worksheets[0]
+        assert ws["L6"].value == 3 and ws["N6"].value is None, (ws["L6"].value, ws["N6"].value)
+        assert ws["B6"].fill.fgColor.rgb == "FFFFFF00", "baris gagal harus kuning"
+        m.rekap_master_excel._buku.clear()
     print("  pulihkan_sesi_cli: dikerjakan paralel, Excel ditulis berurutan nomor, satu gagal tidak menghentikan")
 
 

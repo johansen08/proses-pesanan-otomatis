@@ -317,6 +317,19 @@ def uji_pesanan_batal_tidak_ditunggu():
     print("  pesanan batal: tidak ditunggu, sisanya tetap dicetak, dihitung selesai")
 
 
+def uji_picking_selesai_tidak_menunggu_item_request_cancel():
+    """Insiden 2026-12-15: PICK-000217114 gagal dipulihkan karena item REQUEST_CANCEL ditunggu jadi FINISH_PICK."""
+    def p(*status, selesai=True):
+        return {"is_completed": selesai, "items": [{"wms_status": s} for s in status]}
+
+    assert pl._picking_selesai(p("FINISH_PICK", "CANCELED", "REQUEST_CANCEL"))
+    assert pl._picking_selesai(p("REQUEST_CANCEL", "CANCELED"))
+    assert not pl._picking_selesai(p("FINISH_PICK", "PICK", "REQUEST_CANCEL"))
+    assert not pl._picking_selesai(p("FINISH_PICK", "REQUEST_CANCEL", selesai=False))
+    assert not pl._picking_selesai(p())
+    print("  picking selesai: item REQUEST_CANCEL/CANCELED tidak ditunggu")
+
+
 def uji_pesanan_batal_terlihat_di_detail():
     j = JubelioPalsu(_html_label())
     k = pl.Klien("TKN", sesi=j, tidur=lambda s: None)

@@ -296,6 +296,7 @@ MAKS_WORKER_PARALEL = 5
 # BACA) selagi picklist SKU sebelumnya dibuat; pembuatan picklist TETAP serial (urutan nomor PICK).
 JENDELA_PREFETCH_SKU = 4
 TUNGGU_PICKING_S = 90                   # batas tunggu status FINISH_PICK
+STATUS_BATAL_PICKING = ("CANCELED", "REQUEST_CANCEL")   # item ini tidak akan pernah FINISH_PICK
 TUNGGU_FINISH_PICK_S = 90               # batas tunggu pesanan muncul di Picking > Selesai
 TUNGGU_RESI_S = 180                     # batas tunggu semua nomor resi keluar
 JEDA_RESI_S = 3.5                       # jeda polling resi (sama dengan web)
@@ -2247,10 +2248,12 @@ def _mulai_backoff(awal: float, maks: float, faktor: float = 1.5):
 # ============================================================== 3. selesaikan picking
 def _picking_selesai(p: dict) -> bool:
     # item CANCELED (pesanan dibatalkan customer setelah masuk picklist) tidak akan pernah
-    # FINISH_PICK — jangan ditunggu (insiden 2026-10-10: JNT-1QTY-REGULER-1B/2A macet 90 dtk)
-    aktif = [i for i in p.get("items") or [] if i.get("wms_status") != "CANCELED"]
-    return bool(p.get("is_completed")) and bool(aktif) and all(
-        i.get("wms_status") == "FINISH_PICK" for i in aktif)
+    # FINISH_PICK — jangan ditunggu (insiden 2026-10-10: JNT-1QTY-REGULER-1B/2A macet 90 dtk).
+    # Begitu juga REQUEST_CANCEL (insiden 2026-12-15: PICK-000217114 gagal dipulihkan).
+    items = p.get("items") or []
+    return bool(p.get("is_completed")) and bool(items) and all(
+        i.get("wms_status") == "FINISH_PICK" for i in items
+        if i.get("wms_status") not in STATUS_BATAL_PICKING)
 
 
 def selesaikan_picking(k: Klien, picklist_id: int) -> None:
@@ -3176,6 +3179,11 @@ def pulihkan_picklist(k: Klien, picklist_no: str, folder_label: Path, file_riway
     batal = [str(r.get("salesorder_no")) for r in rows if not _ada_resi(r) and _batal(r)]
     tanpa_resi = [str(r.get("salesorder_no")) for r in rows if not _ada_resi(r) and not _batal(r)]
     peringatan_resi.catat_tanpa_resi(picklist_no, sku, tanpa_resi)
+    id_batal = {i["salesorder_id"] for i in p["items"] if i.get("wms_status") in STATUS_BATAL_PICKING}
+    ikut_cetak = [str(r.get("salesorder_no")) for r in baris_ada_resi if r["salesorder_id"] in id_batal]
+    if ikut_cetak:
+        log.warning("  %s: %d pesanan batal/request cancel tapi sudah punya resi, labelnya IKUT di PDF - cek dulu "
+                    "sebelum dikirim: %s", picklist_no, len(ikut_cetak), ", ".join(ikut_cetak))
     catatan = "; ".join(teks for teks in (
         "PULIHAN SESI", f"batal, tidak dicetak: {', '.join(batal)}" if batal else "",
         f"belum dapat resi: {', '.join(tanpa_resi)}" if tanpa_resi else "") if teks)
