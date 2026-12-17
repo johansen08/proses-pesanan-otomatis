@@ -579,12 +579,17 @@ class JubelioPalsuUrgent:
             {"salesorder_id": 503, "salesorder_no": "LZ-LEX-503", "source": 4,
              "shipper": "LEX ID", "grand_total": "35900.0000"},
         ]
+        self.pesanan_instant: list[dict] = []     # diisi tes SPX Instant
         self.picklist_no = 0
         self.stok_kosong_ids: set[int] = set()
 
     def get(self, url, params=None, headers=None, timeout=None, cookies=None):
         self.log.append(("GET", url, params))
         assert headers.get("authorization") == "TKN"
+        if url.endswith("ready-to-process/") and params.get("couriers[0]") == "spx instant":
+            assert "channel_ids[0]" not in params and "order_type[0]" not in params, \
+                "SPX Instant: tanpa filter channel & tipe pesanan supaya tidak ada yang terbuang"
+            return Resp(data={"data": self.pesanan_instant, "totalCount": len(self.pesanan_instant)})
         if url.endswith("zones-racks-combination"):
             assert params.get("status") == "PAID" and params.get("combination_type") == "racks"
             data = [{"combination": c} for c in self.kombinasi_rak_gtl_sicepat]
@@ -812,7 +817,9 @@ def uji_urgent_menyaring_channel_bocor_dan_membagi_batch():
     assert per_channel["GTL-SICEPAT-LAINNYA"][0]["Total Pesanan"] == 30, \
         "id 420-449 (rak 4C, di luar BLOK_RAK) -> LAINNYA"
     assert len(per_channel["JNE-LEX"]) == 1 and per_channel["JNE-LEX"][0]["Total Pesanan"] == 2,         "JNE (Tokopedia asli) + LEX (Shopee) lintas channel -> 1 picklist gabungan JNE-LEX"
-    assert [s[0] for s in pl.SKENARIO_URGENT] == ["Lazada", "GTL-SiCepat-Spesial", "GTL-SiCepat", "JNE-LEX"],         "Spesial GTL-SiCepat SEBELUM GTL-SiCepat per blok, JNE-LEX paling akhir"
+    assert [s[0] for s in pl.SKENARIO_URGENT] == [
+        "SPX-Instant", "Lazada", "GTL-SiCepat-Spesial", "GTL-SiCepat", "JNE-LEX"], \
+        "SPX Instant paling awal, Spesial GTL-SiCepat SEBELUM GTL-SiCepat per blok, JNE-LEX paling akhir"
     assert len(baris) == 1 + 5 + 1,         "1 Lazada + 4 picklist GTL/SiCepat (per blok) + 1 JNE-LEX tercatat di riwayat"
     print("  proses_urgent: 3 pesanan Lazada -> 1 picklist, 250 GTL/SiCepat -> 4 picklist "
           "per BLOK (100+70+50+30), nama file pakai label skenario+blok (mis. "
@@ -853,6 +860,62 @@ def uji_urgent_menyaring_channel_bocor_dan_membagi_batch():
                                            dt.datetime(2026, 10, 2, 10, 0, tzinfo=pl.WIB))
     assert ditahan == 0 and len(pakai) == 2, (pakai, ditahan)
     print("  JNE-LEX tanpa jam tunda (jam_cutoff None): tidak pernah ditahan")
+
+
+def _o_instant(i, shipper, **lain):
+    return {"salesorder_id": i, "salesorder_no": f"SP-{i}", "source": 64, "shipper": shipper,
+            "total_qty": "1.0000", "grand_total": "35900.0000",
+            "transaction_date": "2026-10-02T09:30:00Z", **lain}
+
+
+def uji_spx_instant_picklist_sendiri_di_subfolder_sendiri():
+    """Skenario SPX-Instant: semua "SPX Instant"/"SPX Instant Prioritas" jadi 1 picklist di folder SPX_INSTANT,
+    tanpa jam tunda; SPX lain yang bocor dari filter API tidak ikut."""
+    j = JubelioPalsuUrgent()
+    j.pesanan_instant = [_o_instant(600, "SPX Instant"), _o_instant(601, "SPX Instant Prioritas"),
+                         _o_instant(602, "SPX Hemat"), _o_instant(603, "SPX Instant", total_qty="3.0000")]
+    k = pl.Klien("TKN", sesi=j)
+    skenario = [s for s in pl.SKENARIO_URGENT if s[0].lower() == "spx-instant"]
+    panggilan = []
+
+    def stub(k_, pid, pno, jumlah, label, folder_label, **kw):
+        panggilan.append((label, jumlah, kw.get("subfolder")))
+        return {"Waktu": "x", "SKU": label, "No Picklist": pno, "Total Pesanan": jumlah,
+                "Resi Keluar": jumlah, "File Label": "x.pdf"}
+
+    asli, pl.lanjutkan_picklist = pl.lanjutkan_picklist, stub
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            pl.proses_urgent(k, Path(d) / "riwayat.xlsx", Path(d) / "label", skenario)
+            pl.tutup_riwayat()
+    finally:
+        pl.lanjutkan_picklist = asli
+    assert panggilan == [("SPX-INSTANT", 3, pl.SUBFOLDER_SPX_INSTANT)], panggilan
+    print("  SPX Instant: 1 picklist (termasuk Prioritas & multi qty) di folder SPX_INSTANT, SPX Hemat tidak ikut")
+
+
+def uji_spx_instant_tidak_masuk_spesial_satuan_kombinasi_shopee():
+    """Pesanan SPX Instant (jumlahnya cukup untuk spesial) tidak boleh ikut alur spesial (cari_pesanan/saring),
+    satuan/kombinasi reguler, maupun Shopee Pagi."""
+    data = [_o_instant(1, "SPX Hemat"), _o_instant(2, "SPX Instant"), _o_instant(3, "SPX Instant Prioritas"),
+            _o_instant(4, "SPX Standard"), _o_instant(5, "SPX Instant", total_qty="2.0000")]
+
+    class Sesi:
+        def get(self, url, params=None, **kw):
+            assert url.endswith("ready-to-process/"), url
+            return Resp(data={"data": [dict(o) for o in data], "totalCount": len(data)})
+
+    k = pl.Klien("TKN", sesi=Sesi())
+    ids = lambda xs: sorted(o["salesorder_id"] for o in xs)   # noqa: E731
+    for kurir in ("spx", None):
+        assert ids(pl.cari_pesanan(k, "SKU-A", kurir)) == [1, 4], kurir
+        assert ids(pl.ambil_pesanan_reguler(k, kurir)) == [1, 4], kurir
+    pakai, buang = pl.saring([dict(o) for o in data[:4]], {f"SP-{i}" for i in range(1, 5)}, "spx")
+    assert ids(pakai) == [1, 4] and len(buang) == 2, (pakai, buang)
+    import datetime as dt
+    pagi = pl.ambil_pesanan_shopee_pagi(k, jam=23, sekarang=dt.datetime(2026, 10, 2, 20, 0, tzinfo=pl.WIB))
+    assert ids(pagi) == [1, 4], pagi
+    print("  SPX Instant dibuang dari spesial, satuan/kombinasi reguler & Shopee Pagi")
 
 
 def uji_urgent_jam_tunda_ditahan_lalu_lanjut_setelah_jam_16():

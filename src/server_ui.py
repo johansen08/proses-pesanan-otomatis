@@ -95,7 +95,7 @@ JENIS_UI = [(f"{dasar} {kurir}", f"{kode}-{kk}")
             for kurir, kk in (("J&T", "jnt"), ("J&T NDD", "jnt-ndd"), ("SPX", "spx"),
                               ("SPX Hemat", "spx-hemat"), ("SPX Hemat Pagi", "spx-hemat-pagi"))]
 JENIS_UI += [("Spesial", "spesial"), ("Satuan", "satuan"), ("Kombinasi", "kombinasi"),
-             ("GTL-SiCepat Spesial", "gtl-spesial"), ("GTL-SiCepat", "gtl-sicepat"), ("Urgent Lazada · skala 68%", "lazada"),
+             ("SPX Instant", "spx-instant"), ("GTL-SiCepat Spesial", "gtl-spesial"), ("GTL-SiCepat", "gtl-sicepat"), ("Urgent Lazada · skala 68%", "lazada"),
              ("SPX Standard Spesial", "spx-standard-spesial"), ("Shopee Pagi Spesial", "spx-pagi-spesial"), ("Shopee Pagi Satuan", "satuan-spx-pagi"), ("Shopee Pagi", "spx-pagi"), ("J&T Resi Siang Spesial", "jnt-siang-spesial"), ("J&T Resi Siang Satuan", "satuan-jnt-siang"), ("J&T Resi Siang", "jnt-siang"), ("SPX Standard", "spx-standard")]
 BARIS_LOG_MAKS = 400
 MAKS_REQUEST_BERSAMAAN = 12      # tab/polling berlebih mengantre, bukan menambah beban CPU/RAM

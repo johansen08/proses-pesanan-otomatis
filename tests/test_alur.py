@@ -24,9 +24,9 @@ import menu_konsol as mk  # noqa: E402
 
 coba_ulang.FOLDER_LOG = Path(tempfile.mkdtemp())     # jangan baca logs/ sungguhan
 
-JUMLAH_LANGKAH = {"TIPE 1": 13, "TIPE 2": 16, "TIPE 3": 13, "TIPE 4": 16, "MALAM": 10,
-                  "EVENT - TIPE 1": 18, "EVENT - TIPE 2": 23, "EVENT - TIPE 3": 18,
-                  "EVENT - TIPE 4": 21, "EVENT - MALAM": 15}
+JUMLAH_LANGKAH = {"TIPE 1": 14, "TIPE 2": 17, "TIPE 3": 14, "TIPE 4": 17, "MALAM": 11,
+                  "EVENT - TIPE 1": 19, "EVENT - TIPE 2": 24, "EVENT - TIPE 3": 19,
+                  "EVENT - TIPE 4": 22, "EVENT - MALAM": 16}
 
 
 def _katalog(judul):
@@ -137,9 +137,23 @@ def uji_aturan_bisnis_harian():
           "J&T & SPX selalu dipisah, MALAM tanpa IRESIS, non wajib 6/3/3/6 langkah")
 
 
-LANGKAH_MALAM_HARIAN = ["Urgent Lazada", "Spesial GTL & SiCepat", "Urgent GTL & SiCepat", "Urgent JNE & LEX",
+LANGKAH_MALAM_HARIAN = ["Urgent SPX Instant", "Urgent Lazada", "Spesial GTL & SiCepat", "Urgent GTL & SiCepat", "Urgent JNE & LEX",
                         "J&T Spesial", "J&T 1 qty reguler", "J&T Kombinasi",
                         "SPX Spesial", "SPX 1 qty reguler", "SPX Kombinasi"]
+
+
+def uji_spx_instant_di_semua_tipe_sebelum_shopee():
+    """Langkah SPX Instant ada di SEMUA preset, mendahului setiap langkah SPX/Shopee, dan tidak pernah dilewati
+    di jendela malam (langkah SPX lain tidak mengambil pesanannya)."""
+    for judul in alur.PRESET:
+        urut = _urut(judul)
+        i = urut.index("Urgent SPX Instant")
+        shopee = [n for n, nama in enumerate(urut) if "SPX" in nama and nama != "Urgent SPX Instant"]
+        assert shopee and i < min(shopee), (judul, urut)
+        for uji in (False, True):
+            argumen = alur.susun_argumen(judul, "Urgent SPX Instant", uji)
+            assert argumen == ["--urgent", "--channel", "spx-instant"] + ([] if uji else ["--jalankan"]), argumen
+    print("  SPX Instant: ada di semua preset, sebelum langkah SPX mana pun, tanpa --lewati-malam")
 
 
 def uji_aturan_bisnis_event():
@@ -154,9 +168,9 @@ def uji_aturan_bisnis_event():
                 assert "--event" in flag and flag[flag.index("--kurir") + 1] in (
                     "jnt", "jnt-ndd", "spx-hemat", "spx-hemat-pagi"), (judul, nama)
         urgent = [n for n in urut if alur.FLAG_EVENT[n][:1] == ["--urgent"]]
-        assert len(urgent) == 4, (judul, urgent)
+        assert len(urgent) == 5 and urgent[0] == "Urgent SPX Instant", (judul, urgent)
         lewati = {judul in alur.JUDUL_LEWATI_MALAM}
-        assert all(("--lewati-malam" in alur.susun_argumen(judul, n)) in lewati for n in urgent), judul
+        assert all(("--lewati-malam" in alur.susun_argumen(judul, n)) in lewati for n in urgent[1:]), judul
         assert (urut[-1] == alur.LANGKAH_IRESIS) == (not malam), judul
         assert (urut[0] == "Recheck stok" and urut[1] == "Sampel TikTok (nilai 0)") == (not malam), judul
         assert ("J&T ≤ 15.00 (Resi Siang)" in urut) == (judul == "EVENT - TIPE 4"), judul
@@ -233,7 +247,7 @@ def uji_menu_tiap_tipe_menjalankan_tepat_langkah_alur_sekali():
             assert papan.rekap() == [judul], (judul, papan.rekap())
             rekap_argv = papan.panggilan[-1][0]
             assert len(rekap_argv) == 3 + len(harapan) and rekap_argv[3].startswith("RECHECK STOK:" if "MALAM" not in judul
-                                                                                    else "URGENT LAZADA:"), rekap_argv
+                                                                                    else "URGENT SPX INSTANT:"), rekap_argv
             assert all(env["LABEL_SESI_DIR"] == "2026-10-12/3" and float(env["WAKTU_MENU_MULAI"]) > 0
                        for _, env in papan.panggilan)
             assert "--jalankan" in harapan[0] and all("--jalankan" in h for h in papan.flag_main())
@@ -310,7 +324,7 @@ def uji_malam_langsung_tanpa_menu_dan_tanpa_iresis():
     papan = Papan("Y", "")
     mk.malam(True, "s/1", masukan=papan.masukan, cetak=papan.cetak, jalankan=papan.jalankan)
     assert papan.flag_main() and not any("--jalankan" in f for f in papan.flag_main())
-    print("  malam: tanpa menu, 10 langkah, tanpa IRESIS; N membatalkan; --uji tanpa --jalankan")
+    print("  malam: tanpa menu, 11 langkah, tanpa IRESIS; N membatalkan; --uji tanpa --jalankan")
 
 
 def uji_nama_langkah_aman_untuk_konsol():

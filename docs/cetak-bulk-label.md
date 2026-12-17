@@ -35,6 +35,7 @@ perlu buka file PDF satu-satu secara manual. Ada 29 jenis; 4 jenis harian punya 
 | `gtl-spesial` | menu: HARIAN | `GTL_SICEPAT_SPESIAL` — semua PDF | `--urgent --channel gtl-sicepat-spesial` |
 | `spx-pagi-spesial` | menu: HARIAN | `SPX-PAGI-SPESIAL` — semua PDF | `--shopee-pagi --spesial-saja` |
 | `spesial-satuan` / `sisa-satuan` | menu: HARIAN (paket `pilah-satuan`) | `SPESIAL-SATUAN-<sesi>-<kurir>` / `SISA-SATUAN-<sesi>-<kurir>` di folder **tanggal** | `src/pilah_satuan.py` |
+| `spx-instant` | menu: HARIAN & EVENT (pilihan terakhir; UI: "SPX Instant") | `SPX_INSTANT` — semua PDF | `--urgent --channel spx-instant` |
 | `lazada` | menu: SATU JENIS (& UI desktop: "Urgent Lazada · skala 68%") | `URGENT` — hanya file `PICK-..._LAZADA_...`, dicetak **skala 68%** | `--urgent` (Alur 2, Lazada) |
 | `kombinasi` | `bat\cetak-label-kombinasi.bat` | `KOMBINASI`, `JNT_KOMBINASI`, `SPX_KOMBINASI` — semua PDF | `--reguler --bagian kombinasi` (Alur 3); J&T dulu, lalu SPX |
 

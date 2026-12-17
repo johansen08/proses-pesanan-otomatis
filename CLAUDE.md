@@ -71,6 +71,14 @@ menampilkan rencana) kecuali diberi flag `--jalankan`, yang baru benar-benar men
 Jubelio. `bat\proses-harian-uji.bat` adalah kembaran `bat\proses-harian.bat` yang selalu memakai mode
 uji — pakai ini untuk mencoba perubahan sebelum menjalankan `bat\proses-harian.bat` sungguhan.
 
+## SPX Instant punya langkah sendiri (2026-12-17)
+
+`SPX Instant` & `SPX Instant Prioritas` HANYA diproses langkah "Urgent SPX Instant" (`--urgent --channel spx-instant`, SEMUA TIPE/EVENT/MALAM, sebelum
+langkah Shopee mana pun; picklist `SPX-INSTANT`, folder `SPX_INSTANT`, jenis cetak `spx-instant`; tanpa jam tunda, tanpa filter `order_type`, tidak pernah
+`--lewati-malam`). Semua alur spesial/satuan/kombinasi/Shopee Pagi membuangnya: saringan klien `proses_label._buang_kurir_kecuali()` dan
+`sku_spesial.AWALAN_SPX_INSTANT` (hitungan spesial dari Excel). Alur BARU yang mengambil pesanan SPX WAJIB lewat saringan itu (filter `spx` Jubelio
+mencocokkan sebagian teks, jadi Instant ikut terambil). Tes: `tests/test_proses_label.py`, `tests/test_sku_spesial.py`, `tests/test_alur.py`.
+
 ## Rak gudang = blok A-D (bukan lantai)
 
 Nomor rak berformat `A1-1-1 /1`: huruf pertama = **blok**. Semua picklist lintas SKU dipecah

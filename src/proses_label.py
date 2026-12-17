@@ -105,7 +105,7 @@ import peringatan_picklist
 import pemutus_arus
 import peringatan_resi
 import rekap_master_excel
-from sku_spesial import (AWALAN_JNT_NDD, AWALAN_KOMPONEN_DIABAIKAN, BLOK_RAK, GABUNGAN_BLOK, KURIR_DIIZINKAN,
+from sku_spesial import (AWALAN_SPX_INSTANT, AWALAN_JNT_NDD, AWALAN_KOMPONEN_DIABAIKAN, BLOK_RAK, GABUNGAN_BLOK, KURIR_DIIZINKAN,
                          LABEL_RAK_LAINNYA, MIN_RESI, PECAH_SATUAN_PER_SUB_BLOK, TINGKAT_BLOK, TINGKAT_LORONG,
                          TINGKAT_SUB_BLOK, blok_induk, kedalaman_kelompok, kunci_urut_kelompok,
                          kunci_urut_spesial, label_kelompok, label_sub_blok, lorong_rak, potong_tingkat, sku_dikecualikan_spesial,
@@ -143,8 +143,14 @@ KURIR_PILIHAN = {"jnt": "j&t", "spx": "spx", "spx-hemat": "spx hemat",
 KURIR_KECUALI_SHIPPER = {"jnt-event": AWALAN_JNT_NDD}
 
 
+def _spx_instant(o: dict) -> bool:
+    return str(o.get("shipper", "")).upper().startswith(AWALAN_SPX_INSTANT)
+
+
 def _buang_kurir_kecuali(pesanan: list[dict], kurir: str | None) -> list[dict]:
-    """Buang pesanan yang shipper-nya diawali KURIR_KECUALI_SHIPPER[kurir] (NDD untuk jnt-event)."""
+    """Saringan sisi klien untuk alur spesial/satuan/kombinasi/Shopee Pagi: buang SPX Instant (selalu - punya
+    langkah sendiri) dan shipper berawalan KURIR_KECUALI_SHIPPER[kurir] (NDD untuk jnt-event)."""
+    pesanan = [o for o in pesanan if not _spx_instant(o)]
     kecuali = KURIR_KECUALI_SHIPPER.get(kurir) if kurir else None
     if not kecuali:
         return pesanan
@@ -165,6 +171,7 @@ TAG_SPESIAL = "SPESIAL"
 # print-out Lazada/GTL-SiCepat (urgent), 1 qty reguler (satuan), dan kombinasi/multi-qty
 # reguler (kombinasi) tanpa harus baca nama file satu-satu.
 SUBFOLDER_URGENT = "URGENT"            # Alur 2: Lazada, GTL-SiCepat & JNE-LEX (semua skenario)
+SUBFOLDER_SPX_INSTANT = "SPX_INSTANT"     # Alur 2: SPX Instant (dipisah supaya dicetak & dikirim lebih dulu)
 SUBFOLDER_SPX_STANDARD = "SPX_STANDARD"   # Alur 6 (event): SPX Standard per blok (SKU spesialnya TERPISAH, lihat bawah)
 # SKU spesial SPX Standard (seharian & pagi) wajib terpisah dari SPX Standard per blok supaya tidak tercampur
 # saat dicetak (jenis cetak spx-standard-spesial). Sesi sebelum 2026-12-12 menaruhnya di SPX_STANDARD (seharian)
@@ -211,6 +218,10 @@ CHANNEL_ID_LAZADA = 4
 # DILEPAS di sini, cukup filter kurir.
 KURIR_FILTER_URGENT_GTL_SICEPAT = ["gtl", "sicepat"]
 KURIR_FILTER_URGENT_JNE_LEX = ["jne", "lex"]
+# SPX Instant ("SPX Instant" & "SPX Instant Prioritas"): langkah tersendiri, PALING AWAL di kelompok urgent (sebelum
+# langkah Shopee mana pun), tanpa jam tunda & tanpa filter tipe pesanan supaya tidak ada yang terbuang diam-diam.
+NAMA_URGENT_SPX_INSTANT = "SPX-Instant"
+KURIR_FILTER_URGENT_SPX_INSTANT = [AWALAN_SPX_INSTANT.lower()]
 MAKS_PESANAN_PICKLIST = 200             # gabung sebanyak mungkin, pecah kalau lebih dari ini
 # Jam tunda per skenario urgent (WIB, HARI INI): pesanan yang jam pesannya di atas jam ini
 # belum "mendesak" - sengaja DITAHAN dulu (tidak masuk picklist) sampai JAM_LANJUT_URGENT,
@@ -232,6 +243,7 @@ JAM_LANJUT_URGENT = 16
 BAGIAN_SPESIAL, BAGIAN_SATUAN = "spesial", "satuan"   # bagian J&T Resi Siang & satuan Shopee Pagi
 MODE_GTL_SPESIAL = "spesial"   # nilai `per_blok` skenario: hanya SKU spesial, tanpa pecah blok
 SKENARIO_URGENT = [
+    (NAMA_URGENT_SPX_INSTANT, None, KURIR_FILTER_URGENT_SPX_INSTANT, None, False),
     ("Lazada", [CHANNEL_ID_LAZADA], None, JAM_CUTOFF_URGENT_LAZADA, False),
     # SKU spesial GTL-SiCepat (>= MIN_RESI pesanan/SKU, lihat pisah_spesial_per_sku()) DULU, di langkah
     # tersendiri sebelum "GTL-SiCepat" per blok; mode "spesial" hanya membuat picklist per SKU.
@@ -793,7 +805,8 @@ def saring(pesanan: list[dict], resi_spesial: set[str],
 
 # ============================================== 1a. picklist sampel (TikTok Shop nilai 0)
 def _ambil_pesanan_channel_mentah(k: Klien, channel_ids: list[int] | None = None,
-                                  couriers: list[str] | None = None) -> list[dict]:
+                                  couriers: list[str] | None = None,
+                                  filter_tipe: bool = True) -> list[dict]:
     """Pengambilan mentah dipakai ambil_pesanan_channel() & ambil_pesanan_sampel() - BELUM
     dikeluarkan pesanan sampelnya (lihat masing-masing fungsi itu). Semua pesanan Siap Proses,
     lintas SKU, diurutkan tanggal transaksi TERLAMA dulu (ASC) supaya resi yang lebih lama
@@ -811,7 +824,7 @@ def _ambil_pesanan_channel_mentah(k: Klien, channel_ids: list[int] | None = None
         params.update({f"channel_ids[{i}]": c for i, c in enumerate(channel_ids)})
     if couriers:
         params.update({f"couriers[{i}]": c for i, c in enumerate(couriers)})
-    if pakai_filter_tipe:
+    if pakai_filter_tipe and filter_tipe:
         params.update({f"order_type[{i}]": t for i, t in enumerate(TIPE_PESANAN_FILTER)})
     # terlama dulu: kalau totalnya > MAKS_PESANAN_PICKLIST dan dipecah beberapa picklist
     # (bagi_batch()), resi yang lebih lama (mis. pesanan sebelum jam 12 saat program baru jalan
@@ -1069,6 +1082,9 @@ def _ambil_pesanan_urgent(k: Klien, nama: str, channel_ids: list[int] | None,
                           couriers: list[str] | None) -> list[dict]:
     """ambil_pesanan_channel() untuk skenario urgent `nama`, minus channel di
     KECUALI_CHANNEL_URGENT (disaring di sisi kita, bukan cuma percaya filter API)."""
+    if nama == NAMA_URGENT_SPX_INSTANT:     # hanya SPX Instant, jangan andalkan filter API saja
+        return [o for o in _ambil_pesanan_channel_mentah(k, channel_ids, couriers, filter_tipe=False)
+                if _spx_instant(o) and not _is_sampel(o)]
     pesanan = ambil_pesanan_channel(k, channel_ids, couriers)
     kecuali = KECUALI_CHANNEL_URGENT.get(nama)
     return [o for o in pesanan if o.get("source") not in kecuali] if kecuali else pesanan
@@ -1420,7 +1436,8 @@ def proses_urgent(k: Klien, file_riwayat: Path, folder_label: Path,
             else:
                 hasil += _proses_channel_batch(k, f"Urgent {nama}", label, pesanan,
                                                file_riwayat, folder_label,
-                                               subfolder=SUBFOLDER_URGENT)
+                                               subfolder=SUBFOLDER_SPX_INSTANT if nama == NAMA_URGENT_SPX_INSTANT
+                                               else SUBFOLDER_URGENT)
         except Exception as e:      # noqa: BLE001 - channel lain & SKU spesial tetap lanjut
             log.exception("  GAGAL urgent %s: %s", nama, e)
             hasil.append({"Waktu": datetime.now().strftime("%d-%m-%Y %H:%M"), "SKU": label,
@@ -1921,7 +1938,7 @@ def ambil_pesanan_shopee_pagi(k: Klien, jam: int = JAM_CUTOFF_SHOPEE_PAGI,
     yang masuk sebelum jam 12 siang harus sudah masuk picklist ini). `sekarang`: dipakai
     tes, default waktu sungguhan (WIB) saat dipanggil."""
     pesanan = ambil_pesanan_channel(k, [CHANNEL_ID_SHOPEE], KURIR_FILTER_SHOPEE_PAGI)
-    return saring_sampai_batas(pesanan, batas_jam_hari_ini(jam, sekarang))
+    return saring_sampai_batas(_buang_kurir_kecuali(pesanan, "spx"), batas_jam_hari_ini(jam, sekarang))
 
 
 def rencana_shopee_pagi(k: Klien, spesial_saja: bool = False, satuan_saja: bool = False) -> None:

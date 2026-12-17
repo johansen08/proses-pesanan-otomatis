@@ -16,6 +16,7 @@ from __future__ import annotations
 _LANGKAH_DASAR: list[tuple[str, list[str]]] = [
     ("Recheck stok", ["--recheck-stok"]),
     ("Sampel TikTok (nilai 0)", ["--sampel"]),
+    ("Urgent SPX Instant", ["--urgent", "--channel", "spx-instant"]),   # sebelum langkah Shopee mana pun
     ("Urgent Lazada", ["--urgent", "--channel", "lazada"]),
     ("Spesial GTL & SiCepat", ["--urgent", "--channel", "gtl-sicepat-spesial"]),
     ("Urgent GTL & SiCepat", ["--urgent", "--channel", "gtl-sicepat"]),
@@ -102,7 +103,7 @@ def flag_non_wajib(judul: str, nama_langkah: str) -> str | None:
 
 # ----------------------------------------------------------------------------- isi tiap TIPE
 _PERSIAPAN = ["Recheck stok", "Sampel TikTok (nilai 0)"]
-_URGENT = ["Urgent Lazada", "Spesial GTL & SiCepat", "Urgent GTL & SiCepat", "Urgent JNE & LEX"]
+_URGENT = ["Urgent SPX Instant", "Urgent Lazada", "Spesial GTL & SiCepat", "Urgent GTL & SiCepat", "Urgent JNE & LEX"]
 _JNT = list(LANGKAH_JNT)
 _SPX = list(LANGKAH_SPX)
 _PAGI = ["Spesial SPX ≤ 12.00 (Resi Pagi)", "Satuan SPX ≤ 12.00 (Resi Pagi)", "SPX ≤ 12.00 (Resi Pagi)"]   # urut: spesial, satuan, sisanya (kombinasi) per blok
@@ -167,7 +168,8 @@ def susun_argumen(judul: str, nama_langkah: str, uji: bool = False) -> list[str]
     argumen = list(flag)
     if not uji:
         argumen.append("--jalankan")
-    if judul in JUDUL_LEWATI_MALAM and flag[:1] == ["--urgent"]:
+    # SPX Instant tidak pernah dilewati di jendela malam: langkah SPX lain tidak mengambilnya
+    if judul in JUDUL_LEWATI_MALAM and flag[:1] == ["--urgent"] and "spx-instant" not in flag:
         argumen.append("--lewati-malam")
     if (nw := flag_non_wajib(judul, nama_langkah)):
         argumen.append(nw)

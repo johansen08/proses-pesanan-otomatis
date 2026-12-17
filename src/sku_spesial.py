@@ -53,7 +53,10 @@ AWALAN_JNT_NDD = "J&T EXPRESS NEXT-DAY"
 KURIR_AWALAN_HITUNG = {"jnt": "J&T", "spx": "SPX", "spx-hemat": "SPX HEMAT",
                        "spx-hemat-pagi": "SPX HEMAT", "spx-standard": "SPX STANDARD",
                        "jnt-event": "J&T", "jnt-ndd": AWALAN_JNT_NDD}
-KURIR_KECUALI_HITUNG = {"jnt-event": AWALAN_JNT_NDD}
+# SPX Instant ("SPX Instant"/"SPX Instant Prioritas") punya langkah SENDIRI (--urgent --channel spx-instant) sebelum
+# langkah Shopee mana pun, jadi tidak pernah ikut spesial/satuan/kombinasi/Shopee Pagi.
+AWALAN_SPX_INSTANT = "SPX INSTANT"
+KURIR_KECUALI_HITUNG = {"jnt-event": AWALAN_JNT_NDD, "spx": AWALAN_SPX_INSTANT}
 
 # Awalan SKU yang SENGAJA tidak pernah dihitung spesial walau jumlah resinya >= MIN_RESI -
 # dicocokkan dengan awalan teks SKU (bukan exact match), jadi semua varian seperti
@@ -128,7 +131,8 @@ def _lolos_kurir(df: pd.DataFrame, kurir_hitung: str | None = None) -> pd.Series
     """Baris yang kurirnya ikut dihitung. `kurir_hitung` None = J&T atau SPX (digabung, seperti
     semula); selain itu salah satu kunci KURIR_AWALAN_HITUNG = hanya kurir/varian itu."""
     if kurir_hitung is None:
-        return df["grup_kurir"] != "Lain"
+        instant = df["Kurir"].fillna("").str.upper().str.startswith(AWALAN_SPX_INSTANT)
+        return (df["grup_kurir"] != "Lain") & ~instant
     if kurir_hitung not in KURIR_AWALAN_HITUNG:
         raise ValueError(f"kurir_hitung tidak dikenal: {kurir_hitung!r} "
                          f"(pilihan: {sorted(KURIR_AWALAN_HITUNG)})")
