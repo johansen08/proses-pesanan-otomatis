@@ -203,6 +203,12 @@ def _baca_excel_sesi(folder_sesi: Path) -> dict[int, dict]:
         return {}
 
 
+def total_pesanan(folder_sesi: Path, no: str) -> int | None:
+    """Total Pesanan picklist `no` menurut PICKLIST.xlsx sesi (None kalau tidak tercatat)."""
+    total = _baca_excel_sesi(folder_sesi).get(int(no.replace("PICK-", "")), {}).get("total")
+    return int(total) if total is not None else None
+
+
 def status_sesi(folder_sesi: Path, sesi: str, file_jurnal: Path | None, terhenti: dict[str, str],
                 tanpa_resi: set[str]) -> dict:
     """Satu sesi untuk tab Pulih: {no, jam, pl: [{no, sub, nama, total, resi, st, catatan}]}. Status dari data

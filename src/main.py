@@ -1352,6 +1352,13 @@ def pulihkan_sesi_cli(log: logging.Logger, args) -> int:
                 h = selesai[urut[tertulis]]
                 if isinstance(h, dict):
                     proses_label.tulis_hasil_pulihan(tujuan, h, FILE_RIWAYAT)
+                else:       # gagal tetap tercatat (baris kuning), tidak hilang diam-diam dari Excel
+                    no = urut[tertulis]
+                    total = pulihkan_sesi.total_pesanan(folder, no)
+                    rekap_master_excel.catat(tujuan, {
+                        "Waktu": datetime.now().strftime("%d-%m-%Y %H:%M"), "SKU": daftar[no]["nama"],
+                        "No Picklist": no, "Total Pesanan": total,
+                        "Catatan": f"GAGAL dipulihkan: {h}"})
                 tertulis += 1
     if args.jalankan:
         log.info("SELESAI pemulihan sesi %s -> %s: %d picklist, %d gagal", args.pulihkan_sesi,
