@@ -28,6 +28,7 @@ perlu buka file PDF satu-satu secara manual. Ada 29 jenis; 4 jenis harian punya 
 | `satuan-jnt` / `satuan-spx` | menu: PER KURIR | `JNT_SATUAN` / `SPX_SATUAN` saja | `--reguler --bagian 1qty --kurir jnt/spx` |
 | `kombinasi-jnt` / `kombinasi-spx` | menu: PER KURIR | `JNT_KOMBINASI` / `SPX_KOMBINASI` saja | `--reguler --bagian kombinasi --kurir jnt/spx` |
 | `spx-pagi` | menu: HARIAN | `SPX_PAGI` (Shopee Pagi, `SHOPEE-PAGI-BLOK-*`) — sesi lama (sebelum 2026-10-07) masih di root folder sesi, tidak ikut | `--shopee-pagi` |
+| `satuan-spx-pagi` | menu: HARIAN | `SPXPAGI_SATUAN` — semua PDF | `--shopee-pagi --satuan-saja` |
 | `jnt-siang` | menu: HARIAN | `JNT_SIANG` (`JNT-SIANG-BLOK-*`) — sesi lama tidak ikut | `--jnt-siang` |
 | `jnt-siang-spesial` | menu: HARIAN | `JNT-SIANG-SPESIAL` — semua PDF | `--jnt-siang --spesial-saja` |
 | `satuan-jnt-siang` | menu: HARIAN | `JNTSIANG_SATUAN` — semua PDF | `--jnt-siang --satuan-saja` |

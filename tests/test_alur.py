@@ -24,7 +24,7 @@ import menu_konsol as mk  # noqa: E402
 
 coba_ulang.FOLDER_LOG = Path(tempfile.mkdtemp())     # jangan baca logs/ sungguhan
 
-JUMLAH_LANGKAH = {"TIPE 1": 13, "TIPE 2": 15, "TIPE 3": 13, "TIPE 4": 16, "MALAM": 10,
+JUMLAH_LANGKAH = {"TIPE 1": 13, "TIPE 2": 16, "TIPE 3": 13, "TIPE 4": 16, "MALAM": 10,
                   "EVENT - TIPE 1": 18, "EVENT - TIPE 2": 23, "EVENT - TIPE 3": 18,
                   "EVENT - TIPE 4": 21, "EVENT - MALAM": 15}
 
@@ -112,8 +112,11 @@ def uji_aturan_bisnis_harian():
         assert urut[-1] == alur.LANGKAH_IRESIS, judul
         pagi, siang = "SPX ≤ 12.00 (Resi Pagi)" in urut, "J&T ≤ 15.00 (Resi Siang)" in urut
         assert (pagi, siang) == (judul == "TIPE 2", judul == "TIPE 4"), judul
-        if pagi:   # spesial dulu, tepat sebelum langkah per blok
-            assert urut.index("Spesial SPX ≤ 12.00 (Resi Pagi)") + 1 == urut.index("SPX ≤ 12.00 (Resi Pagi)"), judul
+        if pagi:   # urut: spesial -> satuan -> sisanya (kombinasi) per blok
+            i = urut.index("Spesial SPX ≤ 12.00 (Resi Pagi)")
+            assert urut[i:i + 3] == ["Spesial SPX ≤ 12.00 (Resi Pagi)", "Satuan SPX ≤ 12.00 (Resi Pagi)",
+                                     "SPX ≤ 12.00 (Resi Pagi)"], judul
+            assert alur.susun_argumen(judul, "Satuan SPX ≤ 12.00 (Resi Pagi)")[:2] == ["--shopee-pagi", "--satuan-saja"]
             assert alur.susun_argumen(judul, "Spesial SPX ≤ 12.00 (Resi Pagi)")[:2] == ["--shopee-pagi", "--spesial-saja"]
         else:
             assert "Spesial SPX ≤ 12.00 (Resi Pagi)" not in urut, judul

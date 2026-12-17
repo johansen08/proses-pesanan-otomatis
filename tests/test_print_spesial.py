@@ -497,6 +497,20 @@ def uji_jnt_siang_spesial_dan_satuan_folder_sendiri():
         print("  jnt-siang-spesial & satuan-jnt-siang: folder sendiri (JNT-SIANG-SPESIAL, JNTSIANG_SATUAN), terpisah dari jnt-siang (JNT_SIANG)")
 
 
+def uji_shopee_pagi_satuan_folder_sendiri():
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        for sub in ("SPXPAGI_SATUAN", "SPX_PAGI", "SPX_SATUAN"):
+            (folder / sub).mkdir()
+        _buat(folder / "SPXPAGI_SATUAN", "PICK-000000001_SPXPAGI-1QTY-REGULER-BLOK-B1-2_2026-10-23_130000.pdf")
+        _buat(folder / "SPX_PAGI", "PICK-000000002_SHOPEE-PAGI-BLOK-A_2026-10-23_130001.pdf")
+        _buat(folder / "SPX_SATUAN", "PICK-000000003_SPX-1QTY-REGULER-BLOK-A_2026-10-23_130002.pdf")
+        assert [p.name[:14] for p in ps.daftar_label(folder, "satuan-spx-pagi")] == ["PICK-000000001"]
+        assert [p.name[:14] for p in ps.daftar_label(folder, "spx-pagi")] == ["PICK-000000002"]
+        assert [p.name[:14] for p in ps.daftar_label(folder, "satuan-spx")] == ["PICK-000000003"]
+        print("  satuan-spx-pagi: folder sendiri (SPXPAGI_SATUAN), terpisah dari spx-pagi (SPX_PAGI) & satuan-spx")
+
+
 def uji_cari_nomor_terlompat_jenis_gtl_sicepat_hitung_dari_semua_urgent():
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
