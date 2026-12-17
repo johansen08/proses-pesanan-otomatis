@@ -209,8 +209,8 @@ reguler (bagian 3 di bawah), sama-sama lewat `ambil_pesanan_channel()`.
 
 - **SPX Instant** (langkah "Urgent SPX Instant", `--urgent --channel spx-instant`, ada di SEMUA TIPE, event & malam):
   `SPX Instant` dan `SPX Instant Prioritas` diambil PALING AWAL sebelum pesanan Shopee lain, jadi picklist
-  `SPX-INSTANT` di folder `SPX_INSTANT` (jenis cetak `spx-instant`). **Hanya diproses jam 08.00-15.00 WIB**; pukul 15.00-08.00 dilewati (tetap di Siap
-  Proses, tidak dibuat picklist/resi). Spesial, 1 qty, kombinasi,
+  `SPX-INSTANT` di folder `SPX_INSTANT` (jenis cetak `spx-instant`), diproses di semua jam, tanpa jam tunda. **Hanya cetak label, tidak "Siap Kirim"**:
+  nomor resi tidak diambil, PDF-nya berbarcode nomor pesanan; Siap Kirim dilakukan manual di Jubelio. Spesial, 1 qty, kombinasi,
   dan Shopee Pagi tidak pernah memasukkannya.
 - **Lazada**: semua pesanan channel Lazada (`channel_id=4`), digabung jadi 1 picklist
   (dipecah kalau > 200, lihat di atas). Label PDF-nya memakai template khusus **"Label

@@ -55,24 +55,6 @@ def uji_hanya_gagal_sejak_awal_yang_dicoba_sekali():
     print("  hanya picklist gagal sejak awal TIPE, bukan yatim/selesai, bukan mode uji")
 
 
-def uji_spx_instant_tidak_dicoba_ulang_di_luar_jam_proses():
-    """Picklist SPX Instant yang gagal tidak diminta resinya lagi di luar 08.00-15.00; picklist lain tetap dicoba."""
-    _siapkan()
-    peringatan_gagal.catat_terhenti("PICK-1", "SPX-INSTANT", SESI, "timeout", subfolder="SPX_INSTANT")
-    peringatan_gagal.catat_terhenti("PICK-2", "SKU-A", SESI, "timeout")
-    asli = coba_ulang.jam_instant.boleh
-    try:
-        for boleh, harapan in ((False, ["PICK-2"]), (True, ["PICK-1", "PICK-2"])):
-            coba_ulang.jam_instant.boleh = lambda sekarang=None, b=boleh: b
-            dipanggil = []
-            coba_ulang.jalankan(0, False, lambda a: dipanggil.append(a[a.index("--lanjut") + 1]) or 1,
-                                lambda *_: None, iresis=False)
-            assert sorted(dipanggil) == harapan, (boleh, dipanggil)
-    finally:
-        coba_ulang.jam_instant.boleh = asli
-    print("  SPX Instant: coba ulang otomatis dilewati di luar jam proses")
-
-
 def uji_gagal_lagi_tidak_diulang_dan_dihitung():
     _siapkan()
     peringatan_gagal.catat_terhenti("PICK-1", "A", SESI, "x")

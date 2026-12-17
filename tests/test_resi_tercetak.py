@@ -381,6 +381,16 @@ def uji_server_daftar_lengkap_buka_pdf_dan_balapan():
     print("  server UI: daftar tidak dipotong; PDF bisa dibuka (hanya di label-pengiriman); balapan ditolak")
 
 
+def uji_label_tanpa_resi_memakai_nomor_pesanan():
+    """Label SPX Instant tidak punya resi: kata di baris berikutnya ("PICK") tidak boleh dianggap nomor resi,
+    kalau tidak semua label Instant tampak dobel dan dilewati saat dicetak."""
+    a, b = (f"No Pesanan\n:\n2612170000000{n}\nNo Resi:\nPICK\n000000777\n" for n in "12")
+    assert rt.kunci_teks(a) == "O:26121700000001", rt.kunci_teks(a)
+    assert rt.kunci_halaman([a, b]) == ["O:26121700000001", "O:26121700000002"]
+    assert rt.kunci_teks("No Resi: SPXID06952610490C\nPICK") == "R:SPXID06952610490C"
+    print("  label tanpa resi dikenali per nomor pesanan")
+
+
 if __name__ == "__main__":
     for nama, f in list(globals().items()):
         if nama.startswith("uji_"):
