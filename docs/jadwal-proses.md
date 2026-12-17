@@ -252,12 +252,13 @@ Langkah **URGENT SPX INSTANT** ada di SEMUA TIPE harian, EVENT, dan MALAM (`--ur
 
 - Mengambil semua pesanan Siap Proses kurir `SPX Instant` dan `SPX Instant Prioritas` menjadi picklist
   `SPX-INSTANT` (maks 200 per picklist), label di folder `SPX_INSTANT` (jenis cetak `spx-instant`).
-- **Hanya diproses jam 08.00 sampai sebelum 15.00 WIB** (Instant harus cepat disiapkan). Pukul 15.00-08.00
-  langkahnya dilewati di semua TIPE (juga `--urgent` tanpa `--channel`): tidak ada picklist/resi, nomor pesanan
-  yang menunggu ditulis di log, pesanannya tetap di Siap Proses sampai dijalankan lagi mulai jam 08.00.
-- Picklist Instant yang gagal juga tidak dicoba ulang otomatis di luar jam itu. `--lanjut` / "Download ulang"
-  manual tetap bisa, atas keputusan operator.
-- Tanpa filter tipe pesanan.
+- Diproses di SEMUA jam dan sesi: tanpa jam tunda, tanpa filter tipe pesanan, tidak pernah dilewati
+  `--lewati-malam`.
+- **Hanya cetak label, BUKAN Siap Kirim**: sesudah picking selesai program tidak meminta nomor resi (tidak ada
+  request siap kirim / slot pickup), labelnya langsung diunduh - isinya barcode nomor pesanan. **Siap Kirim
+  pesanan Instant dilakukan manual di Jubelio** saat paketnya siap. Ini berlaku juga untuk `--lanjut`,
+  "Download ulang", coba ulang otomatis, Pulih sesi, dan resi susulan.
+- Di `PICKLIST.xlsx`, "Resi Keluar" untuk picklist ini = jumlah label yang dicetak; pesanan batal tidak dicetak.
 - Langkah Shopee lain (spesial, 1 qty, kombinasi, SPX Resi Pagi; harian maupun event) TIDAK memasukkan
   SPX Instant, juga kalau langkah khususnya gagal atau tidak dicentang (menu KUSTOM): pesanannya tetap
   di Siap Proses, jalankan ulang langkah ini.

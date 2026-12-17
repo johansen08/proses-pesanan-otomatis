@@ -37,7 +37,7 @@ label PDF juga), boleh dibatasi 1 skenario saja lewat --channel:
     python src/main.py --urgent --channel lazada --jalankan
     python src/main.py --urgent --channel gtl-sicepat --jalankan
     python src/main.py --urgent --channel jne-lex --jalankan
-    python src/main.py --urgent --channel spx-instant --jalankan   # SPX Instant, sebelum Shopee lainnya (08.00-15.00 saja)
+    python src/main.py --urgent --channel spx-instant --jalankan   # SPX Instant: cetak label saja, tanpa resi
 
 J&T dan SPX SELALU DIPISAH: --label dan --reguler WAJIB --kurir (jnt atau spx; mode event lihat
 di bawah). SKU spesial dihitung PER KURIR, jadi hasilnya SPESIAL/SATUAN/KOMBINASI J&T dan

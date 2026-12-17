@@ -23,7 +23,8 @@ from pathlib import Path
 
 import util_umum
 
-POLA_RESI = re.compile(r"No Resi\s*:\s*([A-Za-z0-9\-]+)")
+# nomor harus sebaris & memuat angka: label SPX Instant tidak punya resi, kata di baris berikutnya ("PICK") bukan resi
+POLA_RESI = re.compile(r"No Resi[ \t]*:[ \t]*([A-Za-z\-]*\d[A-Za-z0-9\-]*)")
 POLA_RESI_LAZADA = re.compile(r"Diantar oleh[ \t]*\n\s*([A-Z0-9\-]*\d{8,}[A-Z0-9]*)")
 POLA_PESANAN = re.compile(r"No Pesanan\s*:\s*([A-Za-z0-9\-]+)")
 # bagian teks yang berubah tiap kali label yang SAMA diunduh ulang (tidak boleh ikut sidik)

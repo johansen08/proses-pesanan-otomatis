@@ -870,7 +870,7 @@ def _o_instant(i, shipper, **lain):
 
 def uji_spx_instant_picklist_sendiri_di_subfolder_sendiri():
     """Skenario SPX-Instant: semua "SPX Instant"/"SPX Instant Prioritas" jadi 1 picklist di folder SPX_INSTANT,
-    di jam proses; SPX lain yang bocor dari filter API tidak ikut."""
+    tanpa jam tunda; SPX lain yang bocor dari filter API tidak ikut."""
     j = JubelioPalsuUrgent()
     j.pesanan_instant = [_o_instant(600, "SPX Instant"), _o_instant(601, "SPX Instant Prioritas"),
                          _o_instant(602, "SPX Hemat"), _o_instant(603, "SPX Instant", total_qty="3.0000")]
@@ -886,7 +886,7 @@ def uji_spx_instant_picklist_sendiri_di_subfolder_sendiri():
     asli, pl.lanjutkan_picklist = pl.lanjutkan_picklist, stub
     try:
         with tempfile.TemporaryDirectory() as d:
-            pl.proses_urgent(k, Path(d) / "riwayat.xlsx", Path(d) / "label", skenario, _jam_wib(8))
+            pl.proses_urgent(k, Path(d) / "riwayat.xlsx", Path(d) / "label", skenario)
             pl.tutup_riwayat()
     finally:
         pl.lanjutkan_picklist = asli
@@ -894,29 +894,86 @@ def uji_spx_instant_picklist_sendiri_di_subfolder_sendiri():
     print("  SPX Instant: 1 picklist (termasuk Prioritas & multi qty) di folder SPX_INSTANT, SPX Hemat tidak ikut")
 
 
-def _jam_wib(jam: int, menit: int = 0):
-    return pl.datetime(2026, 10, 2, jam, menit, tzinfo=pl.WIB)
+class _KlienTanpaSiapKirim:
+    """Klien tiruan: request apa pun yang meminta resi / slot pickup langsung menggagalkan tes."""
+    def __init__(self, pesanan: list[dict]):
+        self.pesanan = {o["salesorder_id"]: o for o in pesanan}
+        self.minta: list[list[int]] = []      # ids yang dikirim ke "siap kirim"
+
+    def get(self, path, params=None):
+        if path.startswith("sales/picklists/"):
+            return {"picklist_no": "PICK-000000777", "picklist_id": 777,
+                    "items": [{**o, "item_code": "X"} for o in self.pesanan.values()]}
+        return dict(self.pesanan[int(path.rsplit("/", 1)[1])])
+
+    def post(self, path, body=None, **kw):
+        assert not any(self.pesanan[i]["shipper"].startswith("SPX Instant") for i in body["ids"]), \
+            f"{path}: pesanan SPX Instant tidak boleh siap kirim ({body['ids']})"
+        if path == "wms/sales/shipments/orders/":
+            self.minta.append(sorted(body["ids"]))
+            return [{"salesorder_id": i, "salesorder_no": self.pesanan[i]["salesorder_no"],
+                     "tracking_no": f"SPXID{i}"} for i in body["ids"]]
+        return {}
+
+    def tidur(self, detik):
+        raise AssertionError("tidak boleh menunggu resi")
 
 
-def uji_spx_instant_dilewati_di_luar_jam_08_15():
-    """Jam 15.00-08.00 SPX Instant tidak boleh terambil: tidak satu pun pesanannya diteruskan ke pembuatan
-    picklist/resi."""
-    for jam, boleh in ((_jam_wib(7, 59), False), (_jam_wib(8), True), (_jam_wib(14, 59), True),
-                       (_jam_wib(15), False), (_jam_wib(23), False), (_jam_wib(0), False)):
-        assert pl.jam_instant.boleh(jam) is boleh, jam
-    skenario = [s for s in pl.SKENARIO_URGENT if s[0] == pl.NAMA_URGENT_SPX_INSTANT]
-    dibuat = []
-    asli, pl._proses_channel_batch = pl._proses_channel_batch, lambda *a, **kw: dibuat.append(a[3]) or []
+def _jalankan_instant(k, fungsi):
+    """Jalankan `fungsi(folder)` dengan picking & unduh label ditiru; kembalikan (hasil, id yang dicetak)."""
+    cetak = []
+    def unduh(k_, ids, tujuan, lazada=False):
+        cetak.append(sorted(ids))
+        return tujuan
+    asli = pl.selesaikan_picking, pl.pesanan_selesai_pick, pl.unduh_label
+    pl.selesaikan_picking = lambda *a: None
+    pl.pesanan_selesai_pick = lambda k_, pno, jumlah: list(k.pesanan.values())
+    pl.unduh_label = unduh
     try:
-        for jam in (_jam_wib(15), _jam_wib(21), _jam_wib(7, 59)):
-            j = JubelioPalsuUrgent()
-            j.pesanan_instant = [_o_instant(600, "SPX Instant"), _o_instant(601, "SPX Instant Prioritas")]
-            with tempfile.TemporaryDirectory() as d:
-                pl.proses_urgent(pl.Klien("TKN", sesi=j), Path(d) / "r.xlsx", Path(d) / "label", skenario, jam)
+        with tempfile.TemporaryDirectory() as d:
+            return fungsi(Path(d) / "label"), cetak
     finally:
-        pl._proses_channel_batch = asli
-    assert dibuat == [[], [], []], dibuat
-    print("  SPX Instant: jam 15.00-08.00 dilewati, tidak ada picklist/resi")
+        pl.selesaikan_picking, pl.pesanan_selesai_pick, pl.unduh_label = asli
+
+
+def uji_spx_instant_hanya_cetak_label_tanpa_resi():
+    """SPX Instant & Prioritas: label diunduh tanpa "siap kirim" (tidak ada request resi/slot pickup, tanpa
+    menunggu); yang batal tidak dicetak; tidak dicatat sebagai tanpa resi."""
+    k = _KlienTanpaSiapKirim([_o_instant(1, "SPX Instant"), _o_instant(2, "SPX Instant Prioritas"),
+                              _o_instant(3, "SPX Instant", internal_status="CANCELED")])
+    baris, cetak = _jalankan_instant(k, lambda folder: pl.lanjutkan_picklist(
+        k, 777, "PICK-000000777", 3, "SPX-INSTANT", folder, subfolder=pl.SUBFOLDER_SPX_INSTANT))
+    assert cetak == [[1, 2]] and k.minta == [], (cetak, k.minta)
+    assert baris["Resi Keluar"] == 2 and baris["Tanpa Resi"] == [], baris
+    assert "tanpa resi (belum siap kirim)" in baris["Catatan"], baris
+    print("  SPX Instant: cetak label saja, tanpa resi; pesanan batal tidak dicetak")
+
+
+def uji_spx_instant_campur_hanya_yang_lain_diminta_resi():
+    """Picklist campuran (mis. dibuat manual): resi hanya diminta untuk yang bukan Instant, semua dicetak."""
+    k = _KlienTanpaSiapKirim([_o_instant(1, "SPX Instant"), _o_instant(2, "SPX Hemat")])
+    baris, cetak = _jalankan_instant(k, lambda folder: pl.lanjutkan_picklist(
+        k, 777, "PICK-000000777", 2, "X", folder))
+    assert cetak == [[1, 2]] and k.minta == [[2]] and baris["Resi Keluar"] == 2, (cetak, k.minta, baris)
+    print("  picklist campuran: resi hanya untuk non-Instant")
+
+
+def uji_spx_instant_pemulihan_dan_susulan_tanpa_resi():
+    """Pemulihan sesi & resi susulan juga tidak pernah meminta resi pesanan Instant."""
+    k = _KlienTanpaSiapKirim([_o_instant(1, "SPX Instant"), _o_instant(2, "SPX Instant Prioritas")])
+    baris, cetak = _jalankan_instant(k, lambda folder: pl.pulihkan_picklist(
+        k, "PICK-000000777", folder, folder / "r.xlsx", nama="SPX-INSTANT",
+        subfolder=pl.SUBFOLDER_SPX_INSTANT, tulis=False))
+    assert cetak == [[1, 2]] and k.minta == [] and baris["Resi Keluar"] == 2, (cetak, k.minta, baris)
+    asli, pl._pesanan_picklist = pl._pesanan_picklist, \
+        lambda k_, pno: {o["salesorder_no"]: o for o in k.pesanan.values()}
+    try:
+        hasil, cetak = _jalankan_instant(k, lambda folder: pl.resi_susulan(
+            k, {"PICK-000000777": [o["salesorder_no"] for o in k.pesanan.values()]}, folder, True))
+    finally:
+        pl._pesanan_picklist = asli
+    assert cetak == [] and k.minta == [] and hasil["label"] == [], (cetak, k.minta, hasil)
+    print("  pemulihan & resi susulan: tidak ada permintaan resi Instant")
 
 
 def uji_spx_instant_tidak_masuk_spesial_satuan_kombinasi_shopee():

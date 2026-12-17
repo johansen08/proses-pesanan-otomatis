@@ -98,7 +98,6 @@ from zoneinfo import ZoneInfo
 import requests
 
 import jaringan
-import jam_instant
 import jubelio
 import metrik
 import peringatan_gagal
@@ -172,7 +171,7 @@ TAG_SPESIAL = "SPESIAL"
 # print-out Lazada/GTL-SiCepat (urgent), 1 qty reguler (satuan), dan kombinasi/multi-qty
 # reguler (kombinasi) tanpa harus baca nama file satu-satu.
 SUBFOLDER_URGENT = "URGENT"            # Alur 2: Lazada, GTL-SiCepat & JNE-LEX (semua skenario)
-SUBFOLDER_SPX_INSTANT = jam_instant.SUBFOLDER   # Alur 2: SPX Instant (dipisah supaya dicetak & dikirim lebih dulu)
+SUBFOLDER_SPX_INSTANT = "SPX_INSTANT"     # Alur 2: SPX Instant (dipisah supaya dicetak & dikirim lebih dulu)
 SUBFOLDER_SPX_STANDARD = "SPX_STANDARD"   # Alur 6 (event): SPX Standard per blok (SKU spesialnya TERPISAH, lihat bawah)
 # SKU spesial SPX Standard (seharian & pagi) wajib terpisah dari SPX Standard per blok supaya tidak tercampur
 # saat dicetak (jenis cetak spx-standard-spesial). Sesi sebelum 2026-12-12 menaruhnya di SPX_STANDARD (seharian)
@@ -220,8 +219,9 @@ CHANNEL_ID_LAZADA = 4
 KURIR_FILTER_URGENT_GTL_SICEPAT = ["gtl", "sicepat"]
 KURIR_FILTER_URGENT_JNE_LEX = ["jne", "lex"]
 # SPX Instant ("SPX Instant" & "SPX Instant Prioritas"): langkah tersendiri, PALING AWAL di kelompok urgent (sebelum
-# langkah Shopee mana pun), tanpa filter tipe pesanan supaya tidak ada yang terbuang diam-diam. HANYA diproses
-# jam 08.00-15.00 WIB (lihat jam_instant.py), di luar itu dilewati.
+# langkah Shopee mana pun), tanpa jam tunda & tanpa filter tipe pesanan supaya tidak ada yang terbuang diam-diam,
+# diproses di semua jam. Pesanan Instant TIDAK PERNAH diminta resinya (tidak "Siap Kirim"), hanya cetak label
+# (PDF berbarcode nomor pesanan) - lihat _spx_instant() di langkah 5.
 NAMA_URGENT_SPX_INSTANT = "SPX-Instant"
 KURIR_FILTER_URGENT_SPX_INSTANT = [AWALAN_SPX_INSTANT.lower()]
 MAKS_PESANAN_PICKLIST = 200             # gabung sebanyak mungkin, pecah kalau lebih dari ini
@@ -1202,23 +1202,13 @@ def _subkelompok_shopee_pagi(k: Klien, pesanan: list[dict], spesial_saja: bool,
                               couriers=KURIR_FILTER_SHOPEE_PAGI, sub_blok=satuan_saja)
 
 
-def _tahan_instant(nama: str, pesanan: list[dict], sekarang: datetime | None) -> list[dict]:
-    """SPX Instant di luar jam proses (lihat jam_instant.py): semua dilewati, nomornya dicatat di log."""
-    if nama != NAMA_URGENT_SPX_INSTANT or jam_instant.boleh(sekarang):
-        return pesanan
-    log.warning("  SPX Instant DILEWATI: hanya diproses jam %s. %d pesanan tetap di Siap Proses%s",
-                jam_instant.RENTANG, len(pesanan),
-                ": " + ", ".join(str(o.get("salesorder_no")) for o in pesanan) if pesanan else "")
-    return []
-
-
 def rencana_urgent(k: Klien, skenario: list[tuple] | None = None,
                    sekarang: datetime | None = None) -> None:
     """Mode uji picklist urgent: hanya membaca data, tidak mengubah apa pun di Jubelio.
     Skenario `per_blok` (GTL-SiCepat) ditampilkan dipecah per BLOK_RAK + LABEL_RAK_LAINNYA
     (lihat _kelompok_kombinasi_per_blok())."""
     for nama, channel_ids, couriers, jam_cutoff, per_blok in skenario or SKENARIO_URGENT:
-        mentah = _tahan_instant(nama, _ambil_pesanan_urgent(k, nama, channel_ids, couriers), sekarang)
+        mentah = _ambil_pesanan_urgent(k, nama, channel_ids, couriers)
         pesanan, ditahan = _saring_jam_urgent(mentah, jam_cutoff, sekarang)
         tunda = (f" (+{ditahan} ditahan, jam pesan di atas {jam_cutoff:02d}.00 WIB, lanjut "
                 f"otomatis setelah jam {JAM_LANJUT_URGENT:02d}.00)" if ditahan else "")
@@ -1434,7 +1424,7 @@ def proses_urgent(k: Klien, file_riwayat: Path, folder_label: Path,
     for nama, channel_ids, couriers, jam_cutoff, per_blok in skenario or SKENARIO_URGENT:
         label = nama.upper()
         try:
-            mentah = _tahan_instant(nama, _ambil_pesanan_urgent(k, nama, channel_ids, couriers), sekarang)
+            mentah = _ambil_pesanan_urgent(k, nama, channel_ids, couriers)
             pesanan, ditahan = _saring_jam_urgent(mentah, jam_cutoff, sekarang)
             if ditahan:
                 log.info("  %d pesanan %s ditahan (jam pesan di atas %02d.00 WIB), lanjut "
@@ -2844,28 +2834,48 @@ def _tahap_picking(k: Klien, picklist_id: int, picklist_no: str, jumlah: int,
                           "(mungkin label sudah dicetak)")
     if len(pesanan) != jumlah:
         log.warning("  Pesanan di Picking > Selesai %d, picklist berisi %d", len(pesanan), jumlah)
-    ids = [o["salesorder_id"] for o in pesanan]
-
-    log.info("  [5] Siap dikirim: minta resi untuk %d pesanan", len(ids))
-    info_slot_pickup(k, pesanan)
+    biasa = [o for o in pesanan if not _spx_instant(o)]
+    if biasa:
+        log.info("  [5] Siap dikirim: minta resi untuk %d pesanan", len(biasa))
+        info_slot_pickup(k, biasa)
     return pesanan
+
+
+def _baris_instant(k: Klien, pesanan: list[dict]) -> list[dict]:
+    """Baris pengganti hasil minta_resi() untuk pesanan SPX Instant: resinya TIDAK diminta (bukan "Siap Kirim"),
+    labelnya tetap dicetak kecuali pesanannya batal."""
+    if not pesanan:
+        return []
+    log.info("  [5] SPX Instant: %d pesanan hanya cetak label - TIDAK siap kirim, resi tidak diambil", len(pesanan))
+    rows = [{**{x: o.get(x) for x in ("salesorder_id", "salesorder_no", "internal_status", "wms_status",
+                                      "channel_status", "marketplace_status")}, "_instant": True}
+            for o in pesanan]
+    _cek_batal_detail(k, rows)
+    return rows
+
+
+def _siap_cetak(r: dict) -> bool:
+    """Labelnya boleh diunduh: sudah punya resi, atau SPX Instant (tanpa resi) yang tidak batal."""
+    return not _batal(r) if r.get("_instant") else _ada_resi(r)
 
 
 def _tahap_label(k: Klien, rows: list[dict], pesanan: list[dict], picklist_no: str, jumlah: int,
                  sku: str, folder_label: Path, nama_file: str | None, tag: str | None,
                  subfolder: str | None, t_fase: dict[str, float]) -> dict:
     """Langkah 6 + pencatatan, sesudah nomor resi terisi (`rows` = hasil minta_resi())."""
-    baris_ada_resi = [r for r in rows if _ada_resi(r)]
+    baris_ada_resi = [r for r in rows if _siap_cetak(r)]
     ada_resi = [r["salesorder_id"] for r in baris_ada_resi]
-    batal = [str(r.get("salesorder_no")) for r in rows if not _ada_resi(r) and _batal(r)]
-    tanpa_resi = [str(r.get("salesorder_no")) for r in rows if not _ada_resi(r) and not _batal(r)]
+    batal = [str(r.get("salesorder_no")) for r in rows if not _siap_cetak(r) and _batal(r)]
+    tanpa_resi = [str(r.get("salesorder_no")) for r in rows if not _siap_cetak(r) and not _batal(r)]
+    instant = sum(1 for r in baris_ada_resi if r.get("_instant"))
     if batal:
         log.info("  %d pesanan dibatalkan, tidak dicetak (tetap dihitung selesai): %s",
                  len(batal), ", ".join(batal))
     peringatan_resi.catat_tanpa_resi(picklist_no, sku, tanpa_resi)
     catatan = "; ".join(teks for teks in (
         f"batal, tidak dicetak: {', '.join(batal)}" if batal else "",
-        f"belum dapat resi: {', '.join(tanpa_resi)}" if tanpa_resi else "") if teks)
+        f"belum dapat resi: {', '.join(tanpa_resi)}" if tanpa_resi else "",
+        f"SPX Instant: {instant} label tanpa resi (belum siap kirim)" if instant else "") if teks)
 
     file_label = ""
     if ada_resi:
@@ -2918,8 +2928,12 @@ def _lanjutkan_picklist_inti(k: Klien, picklist_id: int, picklist_no: str, jumla
     kalau jumlahnya masih >= MIN_RESI, NAMA_DETAIL_BUKAN_SPESIAL kalau kurang (sebagian resi
     di picklist ini batal/tidak keluar saat proses, jadi SKU-nya gugur jadi tidak spesial)."""
     pesanan = _tahap_picking(k, picklist_id, picklist_no, jumlah, t_fase)
-    with lepas_slot():          # menunggu resi tidak menahan pekerja Gelombang
-        rows = minta_resi(k, [o["salesorder_id"] for o in pesanan])
+    biasa = [o["salesorder_id"] for o in pesanan if not _spx_instant(o)]
+    rows = []
+    if biasa:
+        with lepas_slot():      # menunggu resi tidak menahan pekerja Gelombang
+            rows = minta_resi(k, biasa)
+    rows += _baris_instant(k, [o for o in pesanan if _spx_instant(o)])
     t_fase["resi"] = time.monotonic()
     return _tahap_label(k, rows, pesanan, picklist_no, jumlah, sku, folder_label, nama_file, tag,
                         subfolder, t_fase)
@@ -3109,7 +3123,11 @@ def resi_susulan(k: Klien, target: dict[str, list[str]], folder_tujuan: Path,
         if not nomor:
             continue
         baris = _pesanan_picklist(k, picklist_no)
-        ids = {n: baris[n]["salesorder_id"] for n in nomor if n in baris}
+        instant = [n for n in nomor if n in baris and _spx_instant(baris[n])]
+        if instant:
+            log.info("  %s: %d pesanan SPX Instant dilewati (resinya tidak diambil program): %s",
+                     picklist_no, len(instant), ", ".join(instant))
+        ids = {n: baris[n]["salesorder_id"] for n in nomor if n in baris and n not in instant}
         hilang = [n for n in nomor if n not in baris]
         if hilang:
             hasil["hilang"] += hilang
@@ -3159,7 +3177,7 @@ def cek_picklist(k: Klien, picklist_no: str) -> tuple[int, int]:
     p = k.get(f"sales/picklists/{int(m.group(1))}")
     ids = {i["salesorder_id"] for i in p["items"]}
     baris = {o["salesorder_id"]: o for o in _pesanan_picklist(k, p["picklist_no"]).values()}
-    ada = sum(1 for i in ids if i not in baris or _ada_resi(baris[i]))
+    ada = sum(1 for i in ids if i not in baris or _spx_instant(baris[i]) or _ada_resi(baris[i]))
     return len(ids), ada
 
 
@@ -3214,12 +3232,17 @@ def pulihkan_picklist(k: Klien, picklist_no: str, folder_label: Path, file_riway
     mulai = time.monotonic()
     log.info("  [3] Selesaikan picking %s", picklist_no)
     selesaikan_picking(k, p["picklist_id"])
-    log.info("  [5] %s: minta resi untuk %d pesanan", picklist_no, len(ids))
-    rows = minta_resi(k, ids)
-    baris_ada_resi = [r for r in rows if _ada_resi(r)]
+    instant = sorted({i["salesorder_id"] for i in p["items"] if _spx_instant(i)})
+    biasa = [i for i in ids if i not in set(instant)]
+    rows = []
+    if biasa:
+        log.info("  [5] %s: minta resi untuk %d pesanan", picklist_no, len(biasa))
+        rows = minta_resi(k, biasa)
+    rows += _baris_instant(k, [{**k.get(f"sales/orders/{i}"), "salesorder_id": i} for i in instant])
+    baris_ada_resi = [r for r in rows if _siap_cetak(r)]
     ada_resi = [r["salesorder_id"] for r in baris_ada_resi]
-    batal = [str(r.get("salesorder_no")) for r in rows if not _ada_resi(r) and _batal(r)]
-    tanpa_resi = [str(r.get("salesorder_no")) for r in rows if not _ada_resi(r) and not _batal(r)]
+    batal = [str(r.get("salesorder_no")) for r in rows if not _siap_cetak(r) and _batal(r)]
+    tanpa_resi = [str(r.get("salesorder_no")) for r in rows if not _siap_cetak(r) and not _batal(r)]
     peringatan_resi.catat_tanpa_resi(picklist_no, sku, tanpa_resi)
     id_batal = {i["salesorder_id"] for i in p["items"] if i.get("wms_status") in STATUS_BATAL_PICKING}
     ikut_cetak = [str(r.get("salesorder_no")) for r in baris_ada_resi if r["salesorder_id"] in id_batal]
@@ -3228,6 +3251,7 @@ def pulihkan_picklist(k: Klien, picklist_no: str, folder_label: Path, file_riway
                     "sebelum dikirim: %s", picklist_no, len(ikut_cetak), ", ".join(ikut_cetak))
     catatan = "; ".join(teks for teks in (
         "PULIHAN SESI", f"batal, tidak dicetak: {', '.join(batal)}" if batal else "",
+        f"SPX Instant: {len(instant)} pesanan tanpa resi (belum siap kirim)" if instant else "",
         f"belum dapat resi: {', '.join(tanpa_resi)}" if tanpa_resi else "") if teks)
 
     file_label = ""
