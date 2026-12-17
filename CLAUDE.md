@@ -74,8 +74,8 @@ uji — pakai ini untuk mencoba perubahan sebelum menjalankan `bat\proses-harian
 ## SPX Instant punya langkah sendiri (2026-12-17)
 
 `SPX Instant` & `SPX Instant Prioritas` HANYA diproses langkah "Urgent SPX Instant" (`--urgent --channel spx-instant`, SEMUA TIPE/EVENT/MALAM, sebelum
-langkah Shopee mana pun; picklist `SPX-INSTANT`, folder `SPX_INSTANT`, jenis cetak `spx-instant`; tanpa jam tunda, tanpa filter `order_type`, tidak pernah
-`--lewati-malam`). Semua alur spesial/satuan/kombinasi/Shopee Pagi membuangnya: saringan klien `proses_label._buang_kurir_kecuali()` dan
+langkah Shopee mana pun; picklist `SPX-INSTANT`, folder `SPX_INSTANT`, jenis cetak `spx-instant`; tanpa filter `order_type`, tidak memakai `--lewati-malam`;
+**hanya jam 08.00-15.00 WIB** - aturan di `src/jam_instant.py`, dipakai `proses_label._tahan_instant()` & `coba_ulang.py`; `--lanjut` manual tidak dibatasi). Semua alur spesial/satuan/kombinasi/Shopee Pagi membuangnya: saringan klien `proses_label._buang_kurir_kecuali()` dan
 `sku_spesial.AWALAN_SPX_INSTANT` (hitungan spesial dari Excel). Alur BARU yang mengambil pesanan SPX WAJIB lewat saringan itu (filter `spx` Jubelio
 mencocokkan sebagian teks, jadi Instant ikut terambil). Tes: `tests/test_proses_label.py`, `tests/test_sku_spesial.py`, `tests/test_alur.py`.
 
