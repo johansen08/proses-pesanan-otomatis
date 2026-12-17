@@ -98,6 +98,7 @@ from zoneinfo import ZoneInfo
 import requests
 
 import jaringan
+import jam_instant
 import jubelio
 import metrik
 import peringatan_gagal
@@ -171,7 +172,7 @@ TAG_SPESIAL = "SPESIAL"
 # print-out Lazada/GTL-SiCepat (urgent), 1 qty reguler (satuan), dan kombinasi/multi-qty
 # reguler (kombinasi) tanpa harus baca nama file satu-satu.
 SUBFOLDER_URGENT = "URGENT"            # Alur 2: Lazada, GTL-SiCepat & JNE-LEX (semua skenario)
-SUBFOLDER_SPX_INSTANT = "SPX_INSTANT"     # Alur 2: SPX Instant (dipisah supaya dicetak & dikirim lebih dulu)
+SUBFOLDER_SPX_INSTANT = jam_instant.SUBFOLDER   # Alur 2: SPX Instant (dipisah supaya dicetak & dikirim lebih dulu)
 SUBFOLDER_SPX_STANDARD = "SPX_STANDARD"   # Alur 6 (event): SPX Standard per blok (SKU spesialnya TERPISAH, lihat bawah)
 # SKU spesial SPX Standard (seharian & pagi) wajib terpisah dari SPX Standard per blok supaya tidak tercampur
 # saat dicetak (jenis cetak spx-standard-spesial). Sesi sebelum 2026-12-12 menaruhnya di SPX_STANDARD (seharian)
@@ -219,7 +220,8 @@ CHANNEL_ID_LAZADA = 4
 KURIR_FILTER_URGENT_GTL_SICEPAT = ["gtl", "sicepat"]
 KURIR_FILTER_URGENT_JNE_LEX = ["jne", "lex"]
 # SPX Instant ("SPX Instant" & "SPX Instant Prioritas"): langkah tersendiri, PALING AWAL di kelompok urgent (sebelum
-# langkah Shopee mana pun), tanpa jam tunda & tanpa filter tipe pesanan supaya tidak ada yang terbuang diam-diam.
+# langkah Shopee mana pun), tanpa filter tipe pesanan supaya tidak ada yang terbuang diam-diam. HANYA diproses
+# jam 08.00-15.00 WIB (lihat jam_instant.py), di luar itu dilewati.
 NAMA_URGENT_SPX_INSTANT = "SPX-Instant"
 KURIR_FILTER_URGENT_SPX_INSTANT = [AWALAN_SPX_INSTANT.lower()]
 MAKS_PESANAN_PICKLIST = 200             # gabung sebanyak mungkin, pecah kalau lebih dari ini
@@ -1200,13 +1202,23 @@ def _subkelompok_shopee_pagi(k: Klien, pesanan: list[dict], spesial_saja: bool,
                               couriers=KURIR_FILTER_SHOPEE_PAGI, sub_blok=satuan_saja)
 
 
+def _tahan_instant(nama: str, pesanan: list[dict], sekarang: datetime | None) -> list[dict]:
+    """SPX Instant di luar jam proses (lihat jam_instant.py): semua dilewati, nomornya dicatat di log."""
+    if nama != NAMA_URGENT_SPX_INSTANT or jam_instant.boleh(sekarang):
+        return pesanan
+    log.warning("  SPX Instant DILEWATI: hanya diproses jam %s. %d pesanan tetap di Siap Proses%s",
+                jam_instant.RENTANG, len(pesanan),
+                ": " + ", ".join(str(o.get("salesorder_no")) for o in pesanan) if pesanan else "")
+    return []
+
+
 def rencana_urgent(k: Klien, skenario: list[tuple] | None = None,
                    sekarang: datetime | None = None) -> None:
     """Mode uji picklist urgent: hanya membaca data, tidak mengubah apa pun di Jubelio.
     Skenario `per_blok` (GTL-SiCepat) ditampilkan dipecah per BLOK_RAK + LABEL_RAK_LAINNYA
     (lihat _kelompok_kombinasi_per_blok())."""
     for nama, channel_ids, couriers, jam_cutoff, per_blok in skenario or SKENARIO_URGENT:
-        mentah = _ambil_pesanan_urgent(k, nama, channel_ids, couriers)
+        mentah = _tahan_instant(nama, _ambil_pesanan_urgent(k, nama, channel_ids, couriers), sekarang)
         pesanan, ditahan = _saring_jam_urgent(mentah, jam_cutoff, sekarang)
         tunda = (f" (+{ditahan} ditahan, jam pesan di atas {jam_cutoff:02d}.00 WIB, lanjut "
                 f"otomatis setelah jam {JAM_LANJUT_URGENT:02d}.00)" if ditahan else "")
@@ -1422,7 +1434,7 @@ def proses_urgent(k: Klien, file_riwayat: Path, folder_label: Path,
     for nama, channel_ids, couriers, jam_cutoff, per_blok in skenario or SKENARIO_URGENT:
         label = nama.upper()
         try:
-            mentah = _ambil_pesanan_urgent(k, nama, channel_ids, couriers)
+            mentah = _tahan_instant(nama, _ambil_pesanan_urgent(k, nama, channel_ids, couriers), sekarang)
             pesanan, ditahan = _saring_jam_urgent(mentah, jam_cutoff, sekarang)
             if ditahan:
                 log.info("  %d pesanan %s ditahan (jam pesan di atas %02d.00 WIB), lanjut "

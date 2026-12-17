@@ -19,6 +19,7 @@ import sys
 from datetime import date
 from pathlib import Path
 
+import jam_instant
 import peringatan_gagal
 
 SRC = Path(__file__).resolve().parent
@@ -85,6 +86,11 @@ def jalankan(awal: float, uji: bool, jalankan_proses, cetak=print,
     if uji:
         return 0, 0
     antrean = terhenti_sejak(awal)
+    if not jam_instant.boleh():      # resi SPX Instant tidak boleh diminta di luar jam prosesnya
+        for d in [d for d in antrean if d.get("subfolder") == jam_instant.SUBFOLDER]:
+            antrean.remove(d)
+            cetak(f"{d['picklist']} (SPX Instant) TIDAK dicoba ulang: di luar jam {jam_instant.RENTANG} "
+                  "- tangani manual")
     if not antrean:
         return 0, 0
     cetak("")

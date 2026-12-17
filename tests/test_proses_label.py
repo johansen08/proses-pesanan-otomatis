@@ -870,7 +870,7 @@ def _o_instant(i, shipper, **lain):
 
 def uji_spx_instant_picklist_sendiri_di_subfolder_sendiri():
     """Skenario SPX-Instant: semua "SPX Instant"/"SPX Instant Prioritas" jadi 1 picklist di folder SPX_INSTANT,
-    tanpa jam tunda; SPX lain yang bocor dari filter API tidak ikut."""
+    di jam proses; SPX lain yang bocor dari filter API tidak ikut."""
     j = JubelioPalsuUrgent()
     j.pesanan_instant = [_o_instant(600, "SPX Instant"), _o_instant(601, "SPX Instant Prioritas"),
                          _o_instant(602, "SPX Hemat"), _o_instant(603, "SPX Instant", total_qty="3.0000")]
@@ -886,12 +886,37 @@ def uji_spx_instant_picklist_sendiri_di_subfolder_sendiri():
     asli, pl.lanjutkan_picklist = pl.lanjutkan_picklist, stub
     try:
         with tempfile.TemporaryDirectory() as d:
-            pl.proses_urgent(k, Path(d) / "riwayat.xlsx", Path(d) / "label", skenario)
+            pl.proses_urgent(k, Path(d) / "riwayat.xlsx", Path(d) / "label", skenario, _jam_wib(8))
             pl.tutup_riwayat()
     finally:
         pl.lanjutkan_picklist = asli
     assert panggilan == [("SPX-INSTANT", 3, pl.SUBFOLDER_SPX_INSTANT)], panggilan
     print("  SPX Instant: 1 picklist (termasuk Prioritas & multi qty) di folder SPX_INSTANT, SPX Hemat tidak ikut")
+
+
+def _jam_wib(jam: int, menit: int = 0):
+    return pl.datetime(2026, 10, 2, jam, menit, tzinfo=pl.WIB)
+
+
+def uji_spx_instant_dilewati_di_luar_jam_08_15():
+    """Jam 15.00-08.00 SPX Instant tidak boleh terambil: tidak satu pun pesanannya diteruskan ke pembuatan
+    picklist/resi."""
+    for jam, boleh in ((_jam_wib(7, 59), False), (_jam_wib(8), True), (_jam_wib(14, 59), True),
+                       (_jam_wib(15), False), (_jam_wib(23), False), (_jam_wib(0), False)):
+        assert pl.jam_instant.boleh(jam) is boleh, jam
+    skenario = [s for s in pl.SKENARIO_URGENT if s[0] == pl.NAMA_URGENT_SPX_INSTANT]
+    dibuat = []
+    asli, pl._proses_channel_batch = pl._proses_channel_batch, lambda *a, **kw: dibuat.append(a[3]) or []
+    try:
+        for jam in (_jam_wib(15), _jam_wib(21), _jam_wib(7, 59)):
+            j = JubelioPalsuUrgent()
+            j.pesanan_instant = [_o_instant(600, "SPX Instant"), _o_instant(601, "SPX Instant Prioritas")]
+            with tempfile.TemporaryDirectory() as d:
+                pl.proses_urgent(pl.Klien("TKN", sesi=j), Path(d) / "r.xlsx", Path(d) / "label", skenario, jam)
+    finally:
+        pl._proses_channel_batch = asli
+    assert dibuat == [[], [], []], dibuat
+    print("  SPX Instant: jam 15.00-08.00 dilewati, tidak ada picklist/resi")
 
 
 def uji_spx_instant_tidak_masuk_spesial_satuan_kombinasi_shopee():
