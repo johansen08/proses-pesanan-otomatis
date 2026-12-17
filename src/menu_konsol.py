@@ -174,8 +174,8 @@ def malam(uji: bool, sesi: str | None = None, masukan=_input, cetak=print, **kw)
     """Proses MALAM (harian): urgent + J&T & SPX (dipisah), tanpa menu dan tanpa IRESIS."""
     cetak("=" * 66)
     cetak(f"  PROSES MALAM ({'MODE UJI - tidak mengubah data' if uji else 'SUNGGUHAN'})")
-    cetak("  1. Urgent Lazada  2. Spesial GTL & SiCepat  3. Urgent GTL & SiCepat  "
-          "4. Urgent JNE & LEX  5. J&T lalu SPX (spesial, 1 qty, kombinasi)")
+    cetak("  1. Urgent SPX Instant  2. Urgent Lazada  3. Spesial GTL & SiCepat  4. Urgent GTL & SiCepat  "
+          "5. Urgent JNE & LEX  6. J&T lalu SPX (spesial, 1 qty, kombinasi)")
     cetak("=" * 66)
     if uji:
         cetak("MODE UJI: hanya menampilkan rencana, tidak mengubah data di Jubelio.")

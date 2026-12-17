@@ -69,6 +69,7 @@ setelah itu malam/dini hari memakai `bat\proses-malam.bat` (Urgent + J&T & SPX).
 |---|---|
 | Recheck stok | `--recheck-stok --jalankan` |
 | Sampel TikTok (nilai 0/kosong) | `--sampel --jalankan` |
+| Urgent SPX Instant (semua TIPE, event & malam; SEBELUM langkah Shopee lain, lihat "SPX Instant") | `--urgent --channel spx-instant --jalankan` |
 | Urgent Lazada | `--urgent --channel lazada --jalankan` |
 | Spesial GTL & SiCepat | `--urgent --channel gtl-sicepat-spesial --jalankan` |
 | Urgent GTL & SiCepat | `--urgent --channel gtl-sicepat --jalankan` |
@@ -111,17 +112,18 @@ bisa manual lewat `bat\jalankan.bat --recheck-stok ...`/`bat\jalankan.bat --samp
 
 1. RECHECK STOK
 2. SAMPEL TIKTOK (NILAI 0)
-3. URGENT LAZADA
-4. SPESIAL GTL & SICEPAT (SKU >= 3 PESANAN, FOLDER GTL_SICEPAT_SPESIAL)
-5. URGENT GTL & SICEPAT (PER BLOK)
-6. URGENT JNE & LEX
-7. J&T SPESIAL
-8. J&T 1 QTY REGULER
-9. J&T KOMBINASI
-10. SPX SPESIAL
-11. SPX 1 QTY REGULER
-12. SPX KOMBINASI
-13. UPLOAD FAKTUR & PESANAN KE IRESIS *(lihat "Upload faktur ke IRESIS" di bawah)*
+3. URGENT SPX INSTANT (FOLDER SPX_INSTANT)
+4. URGENT LAZADA
+5. SPESIAL GTL & SICEPAT (SKU >= 3 PESANAN, FOLDER GTL_SICEPAT_SPESIAL)
+6. URGENT GTL & SICEPAT (PER BLOK)
+7. URGENT JNE & LEX
+8. J&T SPESIAL
+9. J&T 1 QTY REGULER
+10. J&T KOMBINASI
+11. SPX SPESIAL
+12. SPX 1 QTY REGULER
+13. SPX KOMBINASI
+14. UPLOAD FAKTUR & PESANAN KE IRESIS *(lihat "Upload faktur ke IRESIS" di bawah)*
 
 Dipakai untuk siklus pagi **07.00-11.xx**, DAN dipakai lagi untuk siklus
 sore **16.00-17.00** — begitu TIPE 4 selesai (jam 15.00-an), TIPE 1
@@ -133,20 +135,21 @@ bawah), bukan TIPE 1.
 
 1. RECHECK STOK
 2. SAMPEL TIKTOK (NILAI 0)
-3. URGENT LAZADA
-4. SPESIAL GTL & SICEPAT (SKU >= 3 PESANAN, FOLDER GTL_SICEPAT_SPESIAL)
-5. URGENT GTL & SICEPAT (PER BLOK)
-6. URGENT JNE & LEX
-7. SPESIAL SPX ≤ 12.00 (SPX RESI PAGI; SKU >= 3 PESANAN, FOLDER SPX-PAGI-SPESIAL)
-8. SATUAN SPX ≤ 12.00 (SPX RESI PAGI; FOLDER SPXPAGI_SATUAN, IKUT PILAH SATUAN)
-9. SPX ≤ 12.00 (SPX RESI PAGI; SISANYA/KOMBINASI PER BLOK)
-10. J&T SPESIAL
-11. J&T 1 QTY REGULER
-12. J&T KOMBINASI
-13. SPX - SPESIAL
-14. SPX - 1 QTY REGULER
-15. SPX - KOMBINASI
-16. UPLOAD FAKTUR & PESANAN KE IRESIS *(lihat "Upload faktur ke IRESIS" di bawah)*
+3. URGENT SPX INSTANT (FOLDER SPX_INSTANT)
+4. URGENT LAZADA
+5. SPESIAL GTL & SICEPAT (SKU >= 3 PESANAN, FOLDER GTL_SICEPAT_SPESIAL)
+6. URGENT GTL & SICEPAT (PER BLOK)
+7. URGENT JNE & LEX
+8. SPESIAL SPX ≤ 12.00 (SPX RESI PAGI; SKU >= 3 PESANAN, FOLDER SPX-PAGI-SPESIAL)
+9. SATUAN SPX ≤ 12.00 (SPX RESI PAGI; FOLDER SPXPAGI_SATUAN, IKUT PILAH SATUAN)
+10. SPX ≤ 12.00 (SPX RESI PAGI; SISANYA/KOMBINASI PER BLOK)
+11. J&T SPESIAL
+12. J&T 1 QTY REGULER
+13. J&T KOMBINASI
+14. SPX - SPESIAL
+15. SPX - 1 QTY REGULER
+16. SPX - KOMBINASI
+17. UPLOAD FAKTUR & PESANAN KE IRESIS *(lihat "Upload faktur ke IRESIS" di bawah)*
 
 Dipicu **tepat jam 13.00**, menghabiskan wajib keluar Shopee (langkah 7-9,
 channel Shopee, jam pesan WIB maksimal 12.00 siang hari itu, cukup
@@ -158,17 +161,18 @@ jadwal.
 
 1. RECHECK STOK
 2. SAMPEL TIKTOK (NILAI 0)
-3. URGENT LAZADA
-4. SPESIAL GTL & SICEPAT (SKU >= 3 PESANAN, FOLDER GTL_SICEPAT_SPESIAL)
-5. URGENT GTL & SICEPAT (PER BLOK)
-6. URGENT JNE & LEX
-7. J&T SPESIAL
-8. J&T 1 QTY REGULER
-9. J&T KOMBINASI
-10. SPX - SPESIAL
-11. SPX - 1 QTY REGULER
-12. SPX - KOMBINASI
-13. UPLOAD FAKTUR & PESANAN KE IRESIS *(lihat "Upload faktur ke IRESIS" di bawah)*
+3. URGENT SPX INSTANT (FOLDER SPX_INSTANT)
+4. URGENT LAZADA
+5. SPESIAL GTL & SICEPAT (SKU >= 3 PESANAN, FOLDER GTL_SICEPAT_SPESIAL)
+6. URGENT GTL & SICEPAT (PER BLOK)
+7. URGENT JNE & LEX
+8. J&T SPESIAL
+9. J&T 1 QTY REGULER
+10. J&T KOMBINASI
+11. SPX - SPESIAL
+12. SPX - 1 QTY REGULER
+13. SPX - KOMBINASI
+14. UPLOAD FAKTUR & PESANAN KE IRESIS *(lihat "Upload faktur ke IRESIS" di bawah)*
 
 Dipakai **setelah TIPE 2 selesai** (kapan pun itu, tidak harus tepat jam
 13.00) **dan sebelum TIPE 4 dimulai** — jam 13.00 sampai 15.00. **Tidak
@@ -179,20 +183,21 @@ di bawah).
 
 1. RECHECK STOK
 2. SAMPEL TIKTOK (NILAI 0)
-3. URGENT LAZADA
-4. SPESIAL GTL & SICEPAT (SKU >= 3 PESANAN, FOLDER GTL_SICEPAT_SPESIAL)
-5. URGENT GTL & SICEPAT (PER BLOK)
-6. URGENT JNE & LEX
-7. SPESIAL J&T ≤ 15.00 (J&T RESI SIANG; FOLDER JNT-SIANG-SPESIAL)
-8. SATUAN J&T ≤ 15.00 (J&T RESI SIANG; FOLDER JNTSIANG_SATUAN, IKUT PILAH SATUAN)
-9. J&T ≤ 15.00 (J&T RESI SIANG; SISANYA PER BLOK)
-10. J&T SPESIAL
-11. J&T 1 QTY REGULER
-12. J&T KOMBINASI
-13. SPX SPESIAL
-14. SPX 1 QTY REGULER
-15. SPX KOMBINASI
-16. UPLOAD FAKTUR & PESANAN KE IRESIS *(lihat "Upload faktur ke IRESIS" di bawah)*
+3. URGENT SPX INSTANT (FOLDER SPX_INSTANT)
+4. URGENT LAZADA
+5. SPESIAL GTL & SICEPAT (SKU >= 3 PESANAN, FOLDER GTL_SICEPAT_SPESIAL)
+6. URGENT GTL & SICEPAT (PER BLOK)
+7. URGENT JNE & LEX
+8. SPESIAL J&T ≤ 15.00 (J&T RESI SIANG; FOLDER JNT-SIANG-SPESIAL)
+9. SATUAN J&T ≤ 15.00 (J&T RESI SIANG; FOLDER JNTSIANG_SATUAN, IKUT PILAH SATUAN)
+10. J&T ≤ 15.00 (J&T RESI SIANG; SISANYA PER BLOK)
+11. J&T SPESIAL
+12. J&T 1 QTY REGULER
+13. J&T KOMBINASI
+14. SPX SPESIAL
+15. SPX 1 QTY REGULER
+16. SPX KOMBINASI
+17. UPLOAD FAKTUR & PESANAN KE IRESIS *(lihat "Upload faktur ke IRESIS" di bawah)*
 
 Dipicu **tepat jam 15.00**, menghabiskan wajib keluar TikTok Shop (langkah
 7-9, channel TikTok Shop, kurir J&T, jam pesan WIB maksimal 15.00 hari itu,
@@ -203,9 +208,10 @@ selesai, lanjut ke **TIPE 1** (lihat di atas) sampai jam 17.00.
 
 (Peluncur ke `src\menu_konsol.py malam`; langkahnya = `PRESET["MALAM"]` di `src/alur.py`.)
 
-Satu klik + 1 konfirmasi Y/N, tanpa cek jam & tanpa Recheck Stok/Sampel/IRESIS: 1. Urgent Lazada,
-2. Spesial GTL & SiCepat, 3. Urgent GTL & SiCepat (tanpa `--lewati-malam`, jadi tidak ditahan), 4. Urgent JNE & LEX,
-5. J&T SPESIAL, 6. J&T 1 QTY REGULER, 7. J&T KOMBINASI, 8. SPX SPESIAL, 9. SPX 1 QTY REGULER, 10. SPX KOMBINASI, lalu rekap waktu.
+Satu klik + 1 konfirmasi Y/N, tanpa cek jam & tanpa Recheck Stok/Sampel/IRESIS: 1. Urgent SPX Instant,
+2. Urgent Lazada, 3. Spesial GTL & SiCepat, 4. Urgent GTL & SiCepat (tanpa `--lewati-malam`, jadi tidak ditahan),
+5. Urgent JNE & LEX, 6. J&T SPESIAL, 7. J&T 1 QTY REGULER, 8. J&T KOMBINASI, 9. SPX SPESIAL,
+10. SPX 1 QTY REGULER, 11. SPX KOMBINASI, lalu rekap waktu.
 
 ### Upload faktur ke IRESIS (langkah paling terakhir tiap TIPE)
 
@@ -239,6 +245,18 @@ yang disimpan ±60 ms. File master tidak pernah dibuka lagi — tim copy-paste m
 sesi. Sel MINUS (O) > 0 kuning; "PICKLIST CANCEL" hanya untuk nomor yang terlompat selama
 proses berjalan (gap sebelum picklist pertama proses hanya diperingatkan). Lihat README bagian
 "Rekap PICKLIST.xlsx". Implementasi: `catat()`/`selesai()` di `src/rekap_master_excel.py`.
+
+### SPX Instant (langkah tersendiri, sebelum Shopee lainnya)
+
+Langkah **URGENT SPX INSTANT** ada di SEMUA TIPE harian, EVENT, dan MALAM (`--urgent --channel spx-instant`):
+
+- Mengambil semua pesanan Siap Proses kurir `SPX Instant` dan `SPX Instant Prioritas` menjadi picklist
+  `SPX-INSTANT` (maks 200 per picklist), label di folder `SPX_INSTANT` (jenis cetak `spx-instant`).
+- Tanpa jam tunda, tanpa filter tipe pesanan, dan **tidak pernah** dilewati `--lewati-malam`.
+- Langkah Shopee lain (spesial, 1 qty, kombinasi, SPX Resi Pagi; harian maupun event) TIDAK memasukkan
+  SPX Instant, juga kalau langkah khususnya gagal atau tidak dicentang (menu KUSTOM): pesanannya tetap
+  di Siap Proses, jalankan ulang langkah ini.
+- `GoSend Instant` / `GrabExpress Instant` bukan bagian aturan ini.
 
 ### Jam tunda Urgent Lazada & GTL/SiCepat
 

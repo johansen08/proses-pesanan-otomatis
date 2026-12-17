@@ -492,6 +492,20 @@ def uji_event_jnt_ndd_dipisah_dari_jnt_standard_dan_hemat():
     print("  event: jnt-ndd hanya NEXT-DAY DELIVERY; jnt-event = J&T Standard+Hemat tanpa NDD; jnt polos tetap semua")
 
 
+def uji_spx_instant_tidak_pernah_dihitung_spesial():
+    """SPX Instant punya langkah sendiri: tidak menambah jumlah resi SKU dan tidak masuk daftar resi spesial."""
+    df = _df([("I1", "X", 1, "SPX Instant"), ("I2", "X", 1, "SPX Instant Prioritas"), ("I3", "X", 1, "SPX Instant"),
+              ("H1", "X", 1, "SPX Hemat"), ("H2", "X", 1, "SPX Standard")])
+    for kurir in ("spx", None):
+        tabel, _ = ss.hitung_sku_spesial(df, kurir_hitung=kurir)
+        assert tabel.empty, (kurir, tabel)
+        assert ss.resi_kandidat(df, kurir) == {"H1", "H2"}, kurir
+    df = pd.concat([df, _df([("H3", "X", 1, "SPX Hemat")])], ignore_index=True)
+    _, ringkasan = ss.hitung_sku_spesial(df, kurir_hitung="spx")
+    assert ringkasan["resi_per_sku"] == {"X": ["H1", "H2", "H3"]}, ringkasan["resi_per_sku"]
+    print("  SPX Instant tidak pernah dihitung/masuk spesial")
+
+
 if __name__ == "__main__":
     for nama, f in list(globals().items()):
         if nama.startswith("uji_"):

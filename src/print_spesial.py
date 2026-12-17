@@ -145,6 +145,7 @@ from proses_label import (KURIR_KODE_FILE_SEMUA, KURIR_LABEL_FILE, KURIR_LABEL_F
                            SUBFOLDER_GTL_SPESIAL, SUBFOLDER_JNT_SIANG, SUBFOLDER_JNT_SIANG_SATUAN,
                            SUBFOLDER_JNT_SIANG_SPESIAL, SUBFOLDER_KOMBINASI, SUBFOLDER_SATUAN,
                            SUBFOLDER_SPX_PAGI, SUBFOLDER_SPX_PAGI_SATUAN, SUBFOLDER_SPX_PAGI_SPESIAL,
+                           SUBFOLDER_SPX_INSTANT,
                            SUBFOLDER_SPX_STANDARD,
                            SUBFOLDER_SPX_STANDARD_SPESIAL, SUBFOLDER_URGENT, TAG_SPESIAL)
 
@@ -209,6 +210,7 @@ KERTAS_LABEL_PT = (100 / 25.4 * 72, 150 / 25.4 * 72)   # 100 x 150 mm dalam poin
 # tidak lewat _gabung_kurir(), jadi tidak ada JNT_URGENT/SPX_URGENT.
 JENIS_LABEL: dict[str, list[str]] = {
     "spesial": SUBFOLDER_SPESIAL,
+    "spx-instant": [SUBFOLDER_SPX_INSTANT],   # SPX Instant (--urgent --channel spx-instant), SEMUA PDF ikut
     "gtl-sicepat": [SUBFOLDER_URGENT],
     "gtl-spesial": [SUBFOLDER_GTL_SPESIAL],   # SKU spesial GTL-SiCepat (SEMUA PDF ikut)
     "satuan": [SUBFOLDER_SATUAN] + [f"{v}_{SUBFOLDER_SATUAN}"
@@ -299,10 +301,12 @@ MENU: list[tuple[str, list[tuple[str, list[str]]]]] = [
         ("J&T RESI SIANG SATUAN (s.d. 15.00, per blok)", ["satuan-jnt-siang"]),
         ("J&T RESI SIANG (s.d. 15.00, per blok)", ["jnt-siang"]),
         _paket("pilah-satuan"),
+        ("SPX INSTANT (cetak & kirim lebih dulu)", ["spx-instant"]),
     ]),
     ("EVENT (J&T / J&T NDD / SPX Hemat / SPX Standard dipisah)", [
         _paket("event-semua"), _paket("jnt"), _paket("jnt-ndd"), _paket("spx-hemat-pagi"),
         _paket("spx-hemat"), _paket("spx-standard"), _paket("event-urgent-siang"),
+        ("SPX INSTANT (cetak & kirim lebih dulu)", ["spx-instant"]),
     ]),
     ("PER KURIR (semua J&T atau semua SPX)", [_paket("jnt"), _paket("spx")]),
     ("SATU JENIS (semua pilihan, satu per satu)",
