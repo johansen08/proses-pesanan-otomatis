@@ -28,6 +28,7 @@ _LANGKAH_DASAR: list[tuple[str, list[str]]] = [
 KATALOG: list[tuple[str, list[str]]] = [
     *_LANGKAH_DASAR,
     ("Spesial SPX ≤ 12.00 (Resi Pagi)", ["--shopee-pagi", "--spesial-saja"]),
+    ("Satuan SPX ≤ 12.00 (Resi Pagi)", ["--shopee-pagi", "--satuan-saja"]),
     ("SPX ≤ 12.00 (Resi Pagi)", ["--shopee-pagi"]),
     ("Spesial J&T ≤ 15.00 (Resi Siang)", ["--jnt-siang", "--spesial-saja"]),
     ("Satuan J&T ≤ 15.00 (Resi Siang)", ["--jnt-siang", "--satuan-saja"]),
@@ -104,6 +105,7 @@ _PERSIAPAN = ["Recheck stok", "Sampel TikTok (nilai 0)"]
 _URGENT = ["Urgent Lazada", "Spesial GTL & SiCepat", "Urgent GTL & SiCepat", "Urgent JNE & LEX"]
 _JNT = list(LANGKAH_JNT)
 _SPX = list(LANGKAH_SPX)
+_PAGI = ["Spesial SPX ≤ 12.00 (Resi Pagi)", "Satuan SPX ≤ 12.00 (Resi Pagi)", "SPX ≤ 12.00 (Resi Pagi)"]   # urut: spesial, satuan, sisanya (kombinasi) per blok
 _SIANG = ["Spesial J&T ≤ 15.00 (Resi Siang)", "Satuan J&T ≤ 15.00 (Resi Siang)", "J&T ≤ 15.00 (Resi Siang)"]   # urut: spesial, satuan, sisanya per blok
 _E_PAGI = ["Spesial SPX Standard Pagi ≤ 12.00", "SPX Standard Pagi ≤ 12.00 (per blok)", "SPX Hemat Pagi Spesial",
            "SPX Hemat Pagi 1 qty reguler", "SPX Hemat Pagi Kombinasi"]
@@ -115,7 +117,7 @@ _IRESIS = [LANGKAH_IRESIS]
 # Isi preset tiap judul (himpunan; urutan eksekusi selalu mengikuti KATALOG/KATALOG_EVENT).
 PRESET: dict[str, list[str]] = {
     "TIPE 1": [*_PERSIAPAN, *_URGENT, *_JNT, *_SPX, *_IRESIS],
-    "TIPE 2": [*_PERSIAPAN, *_URGENT, "Spesial SPX ≤ 12.00 (Resi Pagi)", "SPX ≤ 12.00 (Resi Pagi)", *_JNT, *_SPX, *_IRESIS],
+    "TIPE 2": [*_PERSIAPAN, *_URGENT, *_PAGI, *_JNT, *_SPX, *_IRESIS],
     "TIPE 3": [*_PERSIAPAN, *_URGENT, *_JNT, *_SPX, *_IRESIS],
     "TIPE 4": [*_PERSIAPAN, *_URGENT, *_SIANG, *_JNT, *_SPX, *_IRESIS],
     "MALAM": [*_URGENT, *_JNT, *_SPX],

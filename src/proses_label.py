@@ -175,6 +175,7 @@ SUBFOLDER_GTL_SPESIAL = "GTL_SICEPAT_SPESIAL"   # Alur 2: SKU spesial GTL-SiCepa
 SUBFOLDER_SATUAN = "SATUAN"            # Alur 3 bagian "1qty" (1 SKU qty 1, bukan spesial)
 SUBFOLDER_KOMBINASI = "KOMBINASI"      # Alur 3 bagian "kombinasi" (qty > 1 / multi-baris)
 SUBFOLDER_SPX_PAGI = "SPX_PAGI"        # Shopee Pagi (SPX <= 12.00), nama file tetap SHOPEE-PAGI-*
+SUBFOLDER_SPX_PAGI_SATUAN = "SPXPAGI_SATUAN"        # Alur 4: satuan (1 qty) Shopee Pagi - folder satuan per kurir, ikut pilah_satuan
 SUBFOLDER_JNT_SIANG_SPESIAL = "JNT-SIANG-SPESIAL"   # Alur 5: SKU spesial J&T Resi Siang (dipisah supaya mudah dicetak bulk)
 SUBFOLDER_JNT_SIANG_SATUAN = "JNTSIANG_SATUAN"      # Alur 5: satuan (1 qty) J&T Resi Siang - folder satuan per kurir, ikut pilah_satuan
 SUBFOLDER_JNT_SIANG = "JNT_SIANG"      # J&T Resi Siang (TikTok Shop <= 15.00), nama file JNT-SIANG-*
@@ -228,7 +229,7 @@ JAM_LANJUT_URGENT = 16
 # live API ready-to-process dibatasi channel_ids/couriers skenario ini, bukan
 # CHANNEL_IDS_REGULER/KURIR_FILTER_REGULER). Lazada (volume kecil) TETAP 1 picklist gabungan
 # seperti semula - elemen ke-5 tuple ini (`per_blok`) yang membedakan.
-BAGIAN_SPESIAL, BAGIAN_SATUAN = "spesial", "satuan"   # bagian J&T Resi Siang (_subkelompok_jnt_siang)
+BAGIAN_SPESIAL, BAGIAN_SATUAN = "spesial", "satuan"   # bagian J&T Resi Siang & satuan Shopee Pagi
 MODE_GTL_SPESIAL = "spesial"   # nilai `per_blok` skenario: hanya SKU spesial, tanpa pecah blok
 SKENARIO_URGENT = [
     ("Lazada", [CHANNEL_ID_LAZADA], None, JAM_CUTOFF_URGENT_LAZADA, False),
@@ -268,6 +269,8 @@ MAKS_KOMBINASI_PER_PANGGILAN = 40        # batasi panjang query combination[] pe
 # maksimal jam 12:00 HARI INI, digabung jadi 1 picklist (dipecah kalau > MAKS_PESANAN_PICKLIST).
 JAM_CUTOFF_SHOPEE_PAGI = 12
 LABEL_SHOPEE_PAGI = "SHOPEE-PAGI"
+# Satuan Shopee Pagi: label memuat "1QTY-REGULER-BLOK-<x>" supaya pilah_satuan.nama_kelompok() mengenali kelompok raknya
+LABEL_SHOPEE_PAGI_SATUAN = "SPXPAGI-1QTY-REGULER"
 # Hanya kurir SPX yang ikut (sesuai namanya "SPX Resi Pagi"): pesanan Shopee kurir lain tidak
 # ikut picklist ini - mereka diproses alur reguler biasa (KURIR_FILTER_REGULER).
 KURIR_FILTER_SHOPEE_PAGI = ["spx"]
@@ -1164,18 +1167,21 @@ def _subkelompok_gtl(k: Klien, pesanan: list[dict], channel_ids, couriers,
     return _kelompok_per_blok(k, pesanan, channel_ids=channel_ids, couriers=couriers)
 
 
-def _subkelompok_shopee_pagi(k: Klien, pesanan: list[dict], spesial_saja: bool) -> dict[str, list[dict]]:
+def _subkelompok_shopee_pagi(k: Klien, pesanan: list[dict], spesial_saja: bool,
+                             satuan_saja: bool = False) -> dict[str, list[dict]]:
     """Sub-kelompok Shopee Pagi. `spesial_saja`: hanya SKU spesial (key "SPESIAL-<SKU>" -> label
-    SHOPEE-PAGI-SPESIAL-<SKU>, lihat pisah_spesial_per_sku()); selain itu per blok
-    (BLOK-A/B/C/D/LAINNYA) untuk semua pesanan yang masih Siap Proses (langkah spesial berjalan
-    SEBELUMNYA, jadi pesanan SKU spesial sudah masuk picklist sendiri)."""
+    SHOPEE-PAGI-SPESIAL-<SKU>, lihat pisah_spesial_per_sku()); `satuan_saja`: hanya pesanan 1 qty per
+    blok/lorong rak; selain itu per blok (BLOK-A/B/C/D/LAINNYA) untuk semua pesanan yang masih Siap
+    Proses (langkah spesial & satuan berjalan SEBELUMNYA, jadi isinya tinggal kombinasi)."""
     if spesial_saja:
         spesial, _ = pisah_spesial_per_sku(k, pesanan)
         log.info("  %d SKU spesial Shopee Pagi (>= %d pesanan/SKU, %d pesanan)",
                  len(spesial), MIN_RESI, sum(map(len, spesial.values())))
         return {f"SPESIAL-{sku}": v for sku, v in spesial.items()}
+    if satuan_saja:
+        pesanan = [o for o in pesanan if _angka(o.get("total_qty")) == 1]
     return _kelompok_per_blok(k, pesanan, channel_ids=[CHANNEL_ID_SHOPEE],
-                                         couriers=KURIR_FILTER_SHOPEE_PAGI)
+                              couriers=KURIR_FILTER_SHOPEE_PAGI, sub_blok=satuan_saja)
 
 
 def rencana_urgent(k: Klien, skenario: list[tuple] | None = None,
@@ -1918,30 +1924,37 @@ def ambil_pesanan_shopee_pagi(k: Klien, jam: int = JAM_CUTOFF_SHOPEE_PAGI,
     return saring_sampai_batas(pesanan, batas_jam_hari_ini(jam, sekarang))
 
 
-def rencana_shopee_pagi(k: Klien, spesial_saja: bool = False) -> None:
+def rencana_shopee_pagi(k: Klien, spesial_saja: bool = False, satuan_saja: bool = False) -> None:
     """Mode uji picklist Shopee Pagi: hanya membaca data, tidak mengubah apa pun di Jubelio.
     Dipecah per BLOK_RAK + LABEL_RAK_LAINNYA (lihat _kelompok_kombinasi_per_blok()), sama
     pola dengan bagian kombinasi picklist sisa reguler/urgent GTL-SiCepat."""
     pesanan = ambil_pesanan_shopee_pagi(k)
     log.info("[UJI] Shopee Pagi (s.d. jam %02d:00 WIB) pesanan siap proses %3d, %s",
              JAM_CUTOFF_SHOPEE_PAGI, len(pesanan),
-             "hanya SKU spesial" if spesial_saja else "dipecah per blok")
-    _log_rencana_subkelompok(_subkelompok_shopee_pagi(k, pesanan, spesial_saja))
+             "hanya SKU spesial" if spesial_saja else
+             "hanya satuan per blok rak" if satuan_saja else "dipecah per blok")
+    _log_rencana_subkelompok(_subkelompok_shopee_pagi(k, pesanan, spesial_saja, satuan_saja))
 
 
 def proses_shopee_pagi(k: Klien, file_riwayat: Path, folder_label: Path,
-                       spesial_saja: bool = False) -> list[dict]:
+                       spesial_saja: bool = False, satuan_saja: bool = False) -> list[dict]:
     """Picklist Shopee Pagi: semua pesanan Shopee yang jam pesannya (WIB) maksimal jam 12
-    siang hari ini. Dua langkah TERPISAH (alur.py, spesial dulu): `spesial_saja` True = HANYA SKU yang
+    siang hari ini. Tiga langkah TERPISAH (alur.py, urut spesial -> satuan -> sisanya): `spesial_saja` True = HANYA SKU yang
     punya >= MIN_RESI pesanan (lihat pisah_spesial_per_sku()), picklist "SHOPEE-PAGI-SPESIAL-<SKU>" di
     subfolder SUBFOLDER_SPX_PAGI_SPESIAL ("SPX-PAGI-SPESIAL") + detail-resi-spesial-spx-pagi.xlsx;
-    False = sisanya dipecah per BLOK rak gudang (A/B/C/D/LAINNYA - lihat
+    `satuan_saja` True = HANYA pesanan 1 qty, label "SPXPAGI-1QTY-REGULER-BLOK-<x>" di subfolder
+    SUBFOLDER_SPX_PAGI_SATUAN ("SPXPAGI_SATUAN", ikut pilah_satuan.py);
+    keduanya False = sisanya (kombinasi) dipecah per BLOK rak gudang (A/B/C/D/LAINNYA - lihat
     _kelompok_kombinasi_per_blok()/_proses_subkelompok()), masing-masing dipecah lagi kalau
     > MAKS_PESANAN_PICKLIST. Label/nama file jadi "SHOPEE-PAGI-BLOK-A" dst, bukan
     "SHOPEE-PAGI" polos. Dipanggil MANUAL 1x sehari (mis. jam 13:00), bukan bagian alur
     otomatis --label --jalankan. Kegagalan 1 sub-kelompok tidak menghentikan yang lain."""
     pesanan = ambil_pesanan_shopee_pagi(k)
-    subkelompok = _subkelompok_shopee_pagi(k, pesanan, spesial_saja)
+    subkelompok = _subkelompok_shopee_pagi(k, pesanan, spesial_saja, satuan_saja)
+    if satuan_saja:
+        return _proses_subkelompok(k, "Shopee Pagi Satuan", LABEL_SHOPEE_PAGI_SATUAN, subkelompok,
+                                   file_riwayat, folder_label, kurir=None, prefix="",
+                                   subfolder=SUBFOLDER_SPX_PAGI_SATUAN)
     return _proses_subkelompok(k, "Shopee Pagi", LABEL_SHOPEE_PAGI, subkelompok,
                                file_riwayat, folder_label, kurir=None, prefix="",
                                subfolder=SUBFOLDER_SPX_PAGI)

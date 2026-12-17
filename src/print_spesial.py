@@ -144,7 +144,8 @@ import util_umum
 from proses_label import (KURIR_KODE_FILE_SEMUA, KURIR_LABEL_FILE, KURIR_LABEL_FILE_EVENT,
                            SUBFOLDER_GTL_SPESIAL, SUBFOLDER_JNT_SIANG, SUBFOLDER_JNT_SIANG_SATUAN,
                            SUBFOLDER_JNT_SIANG_SPESIAL, SUBFOLDER_KOMBINASI, SUBFOLDER_SATUAN,
-                           SUBFOLDER_SPX_PAGI, SUBFOLDER_SPX_PAGI_SPESIAL, SUBFOLDER_SPX_STANDARD,
+                           SUBFOLDER_SPX_PAGI, SUBFOLDER_SPX_PAGI_SATUAN, SUBFOLDER_SPX_PAGI_SPESIAL,
+                           SUBFOLDER_SPX_STANDARD,
                            SUBFOLDER_SPX_STANDARD_SPESIAL, SUBFOLDER_URGENT, TAG_SPESIAL)
 
 ROOT = Path(__file__).resolve().parent.parent   # root project, bukan folder src/ ini
@@ -231,6 +232,7 @@ JENIS_LABEL: dict[str, list[str]] = {
     # SKU spesial SPX Standard (seharian & pagi), SELALU terpisah dari spx-standard; folder lama ikut (disaring nama)
     "spx-standard-spesial": [SUBFOLDER_SPX_STANDARD_SPESIAL, SUBFOLDER_SPX_STANDARD, SUBFOLDER_SPX_PAGI_SPESIAL],
     "spx-pagi-spesial": [SUBFOLDER_SPX_PAGI_SPESIAL],   # SKU spesial Shopee Pagi (SEMUA PDF ikut)
+    "satuan-spx-pagi": [SUBFOLDER_SPX_PAGI_SATUAN],   # satuan (1 qty) Shopee Pagi (SEMUA PDF ikut)
     "spx-pagi": [SUBFOLDER_SPX_PAGI],      # Shopee Pagi (--shopee-pagi), SEMUA PDF ikut
     "jnt-siang-spesial": [SUBFOLDER_JNT_SIANG_SPESIAL],   # SKU spesial J&T Resi Siang (SEMUA PDF ikut)
     "satuan-jnt-siang": [SUBFOLDER_JNT_SIANG_SATUAN],     # satuan (1 qty) J&T Resi Siang (SEMUA PDF ikut)
@@ -290,6 +292,7 @@ MENU: list[tuple[str, list[tuple[str, list[str]]]]] = [
         ("GTL & SICEPAT SPESIAL (per SKU)", ["gtl-spesial"]),
         ("GTL & SICEPAT (per blok)", ["gtl-sicepat"]),
         ("SHOPEE PAGI SPESIAL (SPX s.d. 12.00, per SKU)", ["spx-pagi-spesial"]),
+        ("SHOPEE PAGI SATUAN (SPX s.d. 12.00, per blok)", ["satuan-spx-pagi"]),
         ("SHOPEE PAGI (SPX s.d. 12.00, per blok)", ["spx-pagi"]),
         ("SPX STANDARD SPESIAL (per SKU, pagi + seharian)", ["spx-standard-spesial"]),
         ("J&T RESI SIANG SPESIAL (s.d. 15.00, per SKU)", ["jnt-siang-spesial"]),

@@ -1737,6 +1737,60 @@ class JubelioPalsuJntSiang:
         raise AssertionError(f"POST tak dikenal {url}")
 
 
+def uji_shopee_pagi_satuan_dipisah_dari_kombinasi():
+    import datetime as dt
+
+    class JubelioPalsuPagiSatuan(JubelioPalsuShopeePagi):
+        """Shopee <= 12:00: id 1 & 2 satuan (blok B, D), id 3 qty 2 (kombinasi, blok A)."""
+
+        def __init__(self):
+            super().__init__()
+            self.pesanan = [dict(self.pesanan[0], salesorder_id=i, salesorder_no=f"SO-ST-{i}",
+                                 total_qty="2.0000" if i == 3 else "1.0000",
+                                 transaction_date="2026-09-29T02:00:00.000Z") for i in (1, 2, 3)]
+            self.rak = {1: "B1-Y1-1", 2: "D1-Y2-1", 3: "A1-Y3-1"}
+            self.kombinasi_rak = list(self.rak.values())
+
+        def get(self, url, params=None, headers=None, timeout=None, cookies=None):
+            if url.endswith("ready-to-process/") and any(kk.startswith("combination[") for kk in params):
+                combos = {v for kk, v in params.items() if kk.startswith("combination[")}
+                cocok = [so for so, c in self.rak.items() if c in combos]
+                return Resp(data={"data": [{"salesorder_id": so} for so in cocok], "totalCount": len(cocok)})
+            return super().get(url, params, headers, timeout, cookies)
+
+    j = JubelioPalsuPagiSatuan()
+    k = pl.Klien("TKN", sesi=j, tidur=lambda s: None)
+    sekarang = dt.datetime(2026, 9, 29, 13, 0, 0, tzinfo=pl.WIB)
+    asli_ambil, asli_lanjut = pl.ambil_pesanan_shopee_pagi, pl.lanjutkan_picklist
+    panggilan = []
+
+    def stub(k, pid, pno, jumlah, sku, folder_label, nama_file=None, subfolder=None):
+        panggilan.append((sku, subfolder))
+        return {"Waktu": "-", "SKU": sku, "No Picklist": pno, "Total Pesanan": jumlah,
+                "Resi Keluar": jumlah, "File Label": "", "Catatan": ""}
+    pl.ambil_pesanan_shopee_pagi = lambda k: asli_ambil(k, sekarang=sekarang)
+    pl.lanjutkan_picklist = stub
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            riwayat, label = Path(d) / "riwayat.xlsx", Path(d) / "label"
+            h1 = pl.proses_shopee_pagi(k, riwayat, label, satuan_saja=True)
+            assert {h["SKU"]: h["Total Pesanan"] for h in h1} == {
+                "SPXPAGI-1QTY-REGULER-BLOK-B1": 1, "SPXPAGI-1QTY-REGULER-BLOK-D1": 1}, h1
+            j.pesanan = [o for o in j.pesanan if o["salesorder_id"] == 3]
+            h2 = pl.proses_shopee_pagi(k, riwayat, label)
+            assert [(h["SKU"], h["Total Pesanan"]) for h in h2] == [("SHOPEE-PAGI-BLOK-A", 1)], h2
+    finally:
+        pl.ambil_pesanan_shopee_pagi, pl.lanjutkan_picklist = asli_ambil, asli_lanjut
+    folder = dict(panggilan)
+    assert folder["SPXPAGI-1QTY-REGULER-BLOK-B1"] == folder["SPXPAGI-1QTY-REGULER-BLOK-D1"] == "SPXPAGI_SATUAN"
+    assert folder["SHOPEE-PAGI-BLOK-A"] == "SPX_PAGI"
+    import pulihkan_sesi as ps
+    kelas = ps.kelas_jenis("SPXPAGI-1QTY-REGULER-BLOK-B1")
+    assert kelas == "spx-pagi-satuan" and ps.bawaan_jenis(kelas) == (None, "SPXPAGI_SATUAN"), kelas
+    print("  Shopee Pagi: satuan per rak (SPXPAGI_SATUAN) terpisah, sisanya (kombinasi) per blok di SPX_PAGI; "
+          "pemulihan mengenali labelnya")
+
+
 def uji_jnt_siang_tiga_langkah_spesial_satuan_lalu_per_blok():
     import datetime as dt
 

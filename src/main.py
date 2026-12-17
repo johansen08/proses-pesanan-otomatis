@@ -600,8 +600,8 @@ def _main() -> int:
                         "pesanan/SKU; folder SPX-PAGI-SPESIAL / JNT-SIANG-SPESIAL); tanpa flag ini "
                         "langkah itu hanya membuat picklist per blok")
     ap.add_argument("--satuan-saja", action="store_true",
-                    help="dipakai bersama --jnt-siang: HANYA satuan (1 qty) per blok rak, folder "
-                        "JNTSIANG_SATUAN (dipilah bersama satuan J&T lain lewat pilah_satuan)")
+                    help="dipakai bersama --jnt-siang atau --shopee-pagi: HANYA satuan (1 qty) per blok rak, "
+                        "folder JNTSIANG_SATUAN / SPXPAGI_SATUAN (ikut pilah_satuan)")
     ap.add_argument("--jnt-siang", action="store_true",
                     help="hanya buat picklist J&T Resi Siang (channel TikTok Shop, kurir "
                         "J&T, jam pesan s.d. 15:00 WIB hari ini, dipecah per blok rak "
@@ -1173,10 +1173,14 @@ def spx_standard_picklist(log: logging.Logger, args) -> int:
 
 
 def shopee_pagi_picklist(log: logging.Logger, args) -> int:
+    if args.spesial_saja and args.satuan_saja:
+        raise SystemExit("--spesial-saja dan --satuan-saja tidak bisa dipakai bersamaan")
+    bagian = "spesial" if args.spesial_saja else "satuan" if args.satuan_saja else None
     return _jalankan_picklist(
-        log, args, "Shopee Pagi" + (" (spesial)" if args.spesial_saja else ""),
-        lambda pl, k: pl.rencana_shopee_pagi(k, args.spesial_saja),
-        lambda pl, k: pl.proses_shopee_pagi(k, FILE_RIWAYAT, FOLDER_LABEL_SESI, args.spesial_saja))
+        log, args, "Shopee Pagi" + (f" ({bagian})" if bagian else ""),
+        lambda pl, k: pl.rencana_shopee_pagi(k, args.spesial_saja, args.satuan_saja),
+        lambda pl, k: pl.proses_shopee_pagi(k, FILE_RIWAYAT, FOLDER_LABEL_SESI, args.spesial_saja,
+                                            args.satuan_saja))
 
 
 def jnt_siang_picklist(log: logging.Logger, args) -> int:

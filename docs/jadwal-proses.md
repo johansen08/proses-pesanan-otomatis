@@ -74,7 +74,8 @@ setelah itu malam/dini hari memakai `bat\proses-malam.bat` (Urgent + J&T & SPX).
 | Urgent GTL & SiCepat | `--urgent --channel gtl-sicepat --jalankan` |
 | Urgent JNE & LEX | `--urgent --channel jne-lex --jalankan` (kurir di luar J&T/SPX/GTL/SiCepat: 1 picklist gabungan lintas channel, tanpa jam tunda) |
 | Spesial SPX ≤ 12.00 (SKU >= 3 pesanan, folder `SPX-PAGI-SPESIAL`, hanya TIPE 2; sebelum langkah di bawah) | `--shopee-pagi --spesial-saja --jalankan` |
-| SPX ≤ 12.00 (SPX Resi Pagi, habiskan wajib keluar Shopee; per blok) | `--shopee-pagi --jalankan` |
+| Satuan SPX ≤ 12.00 (1 qty per blok rak, folder `SPXPAGI_SATUAN`, ikut pilah satuan; langkah 2 dari 3) | `--shopee-pagi --satuan-saja --jalankan` |
+| SPX ≤ 12.00 (SPX Resi Pagi, habiskan wajib keluar Shopee; sisanya/kombinasi per blok) | `--shopee-pagi --jalankan` |
 | Spesial J&T ≤ 15.00 (SKU >= 3 pesanan, folder `JNT-SIANG-SPESIAL`, TIPE 4; langkah 1 dari 3) | `--jnt-siang --spesial-saja --jalankan` |
 | Satuan J&T ≤ 15.00 (1 qty per blok rak, folder `JNTSIANG_SATUAN`, ikut pilah satuan; langkah 2 dari 3) | `--jnt-siang --satuan-saja --jalankan` |
 | J&T ≤ 15.00, channel TikTok Shop (J&T Resi Siang, sisanya per blok; langkah 3 dari 3) | `--jnt-siang --jalankan` |
@@ -137,16 +138,17 @@ bawah), bukan TIPE 1.
 5. URGENT GTL & SICEPAT (PER BLOK)
 6. URGENT JNE & LEX
 7. SPESIAL SPX ≤ 12.00 (SPX RESI PAGI; SKU >= 3 PESANAN, FOLDER SPX-PAGI-SPESIAL)
-8. SPX ≤ 12.00 (SPX RESI PAGI; SISANYA PER BLOK)
-9. J&T SPESIAL
-10. J&T 1 QTY REGULER
-11. J&T KOMBINASI
-12. SPX - SPESIAL
-13. SPX - 1 QTY REGULER
-14. SPX - KOMBINASI
-15. UPLOAD FAKTUR & PESANAN KE IRESIS *(lihat "Upload faktur ke IRESIS" di bawah)*
+8. SATUAN SPX ≤ 12.00 (SPX RESI PAGI; FOLDER SPXPAGI_SATUAN, IKUT PILAH SATUAN)
+9. SPX ≤ 12.00 (SPX RESI PAGI; SISANYA/KOMBINASI PER BLOK)
+10. J&T SPESIAL
+11. J&T 1 QTY REGULER
+12. J&T KOMBINASI
+13. SPX - SPESIAL
+14. SPX - 1 QTY REGULER
+15. SPX - KOMBINASI
+16. UPLOAD FAKTUR & PESANAN KE IRESIS *(lihat "Upload faktur ke IRESIS" di bawah)*
 
-Dipicu **tepat jam 13.00**, menghabiskan wajib keluar Shopee (langkah 6-7,
+Dipicu **tepat jam 13.00**, menghabiskan wajib keluar Shopee (langkah 7-9,
 channel Shopee, jam pesan WIB maksimal 12.00 siang hari itu, cukup
 **1x sehari** — jangan diulang di TIPE 3). Jam **12.00-13.00 sengaja
 dikosongkan** dari jendela tipe mana pun (jam istirahat tim) — bukan celah
