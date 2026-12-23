@@ -69,7 +69,7 @@ setelah itu malam/dini hari memakai `bat\proses-malam.bat` (Urgent + J&T & SPX).
 |---|---|
 | Recheck stok | `--recheck-stok --jalankan` |
 | Sampel TikTok (nilai 0/kosong) | `--sampel --jalankan` |
-| Urgent SPX Instant (semua TIPE, event & malam; SEBELUM langkah Shopee lain, lihat "SPX Instant") | `--urgent --channel spx-instant --jalankan` |
+| Urgent SPX Instant (semua TIPE & event, tidak di MALAM; SEBELUM langkah Shopee lain, lihat "SPX Instant") | `--urgent --channel spx-instant --jalankan` |
 | Urgent Lazada | `--urgent --channel lazada --jalankan` |
 | Spesial GTL & SiCepat | `--urgent --channel gtl-sicepat-spesial --jalankan` |
 | Urgent GTL & SiCepat | `--urgent --channel gtl-sicepat --jalankan` |
@@ -208,10 +208,10 @@ selesai, lanjut ke **TIPE 1** (lihat di atas) sampai jam 17.00.
 
 (Peluncur ke `src\menu_konsol.py malam`; langkahnya = `PRESET["MALAM"]` di `src/alur.py`.)
 
-Satu klik + 1 konfirmasi Y/N, tanpa cek jam & tanpa Recheck Stok/Sampel/IRESIS: 1. Urgent SPX Instant,
-2. Urgent Lazada, 3. Spesial GTL & SiCepat, 4. Urgent GTL & SiCepat (tanpa `--lewati-malam`, jadi tidak ditahan),
-5. Urgent JNE & LEX, 6. J&T SPESIAL, 7. J&T 1 QTY REGULER, 8. J&T KOMBINASI, 9. SPX SPESIAL,
-10. SPX 1 QTY REGULER, 11. SPX KOMBINASI, lalu rekap waktu.
+Satu klik + 1 konfirmasi Y/N, tanpa cek jam & tanpa Recheck Stok/Sampel/IRESIS: 1. Urgent Lazada,
+2. Spesial GTL & SiCepat, 3. Urgent GTL & SiCepat (tanpa `--lewati-malam`, jadi tidak ditahan),
+4. Urgent JNE & LEX, 5. J&T SPESIAL, 6. J&T 1 QTY REGULER, 7. J&T KOMBINASI, 8. SPX SPESIAL,
+9. SPX 1 QTY REGULER, 10. SPX KOMBINASI, lalu rekap waktu. **Tanpa Urgent SPX Instant** (sejak 2026-12-23).
 
 ### Upload faktur ke IRESIS (langkah paling terakhir tiap TIPE)
 
@@ -248,11 +248,11 @@ proses berjalan (gap sebelum picklist pertama proses hanya diperingatkan). Lihat
 
 ### SPX Instant (langkah tersendiri, sebelum Shopee lainnya)
 
-Langkah **URGENT SPX INSTANT** ada di SEMUA TIPE harian, EVENT, dan MALAM (`--urgent --channel spx-instant`):
+Langkah **URGENT SPX INSTANT** ada di SEMUA TIPE harian dan EVENT, **kecuali MALAM & EVENT - MALAM** (sejak 2026-12-23) (`--urgent --channel spx-instant`):
 
 - Mengambil semua pesanan Siap Proses kurir `SPX Instant` dan `SPX Instant Prioritas` menjadi picklist
   `SPX-INSTANT` (maks 200 per picklist), label di folder `SPX_INSTANT` (jenis cetak `spx-instant`).
-- Diproses di SEMUA jam dan sesi: tanpa jam tunda, tanpa filter tipe pesanan, tidak pernah dilewati
+- Diproses di SEMUA jam (preset MALAM tidak memuatnya): tanpa jam tunda, tanpa filter tipe pesanan, tidak pernah dilewati
   `--lewati-malam`.
 - **Hanya cetak label, BUKAN Siap Kirim**: sesudah picking selesai program tidak meminta nomor resi (tidak ada
   request siap kirim / slot pickup), labelnya langsung diunduh - isinya barcode nomor pesanan. **Siap Kirim

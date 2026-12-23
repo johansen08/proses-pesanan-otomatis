@@ -207,7 +207,7 @@ lama (mis. sudah dipesan sejak sebelum jam 12 tapi baru diproses jam 1 siang) se
 picklist **pertama**, bukan tertahan di picklist belakangan. Berlaku juga di picklist sisa
 reguler (bagian 3 di bawah), sama-sama lewat `ambil_pesanan_channel()`.
 
-- **SPX Instant** (langkah "Urgent SPX Instant", `--urgent --channel spx-instant`, ada di SEMUA TIPE, event & malam):
+- **SPX Instant** (langkah "Urgent SPX Instant", `--urgent --channel spx-instant`, ada di semua TIPE & event, tidak di MALAM / EVENT - MALAM):
   `SPX Instant` dan `SPX Instant Prioritas` diambil PALING AWAL sebelum pesanan Shopee lain, jadi picklist
   `SPX-INSTANT` di folder `SPX_INSTANT` (jenis cetak `spx-instant`), diproses di semua jam, tanpa jam tunda. **Hanya cetak label, tidak "Siap Kirim"**:
   nomor resi tidak diambil, PDF-nya berbarcode nomor pesanan; Siap Kirim dilakukan manual di Jubelio. Spesial, 1 qty, kombinasi,

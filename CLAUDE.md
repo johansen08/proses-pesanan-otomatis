@@ -73,7 +73,7 @@ uji — pakai ini untuk mencoba perubahan sebelum menjalankan `bat\proses-harian
 
 ## SPX Instant punya langkah sendiri (2026-12-17)
 
-`SPX Instant` & `SPX Instant Prioritas` HANYA diproses langkah "Urgent SPX Instant" (`--urgent --channel spx-instant`, SEMUA TIPE/EVENT/MALAM, sebelum
+`SPX Instant` & `SPX Instant Prioritas` HANYA diproses langkah "Urgent SPX Instant" (`--urgent --channel spx-instant`, semua TIPE/EVENT kecuali MALAM & EVENT - MALAM sejak 2026-12-23, sebelum
 langkah Shopee mana pun; picklist `SPX-INSTANT`, folder `SPX_INSTANT`, jenis cetak `spx-instant`; tanpa filter `order_type`, tidak pernah
 `--lewati-malam`, semua jam). **HANYA cetak label, TIDAK PERNAH "Siap Kirim"** (2026-12-17): `wms/sales/shipments/orders/` & slot pickup tidak
 dikirim untuk pesanan Instant (resi tidak diambil; PDF berbarcode nomor pesanan) - `proses_label._baris_instant()`/`_siap_cetak()`, di jalur utama,

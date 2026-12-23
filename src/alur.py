@@ -104,6 +104,7 @@ def flag_non_wajib(judul: str, nama_langkah: str) -> str | None:
 # ----------------------------------------------------------------------------- isi tiap TIPE
 _PERSIAPAN = ["Recheck stok", "Sampel TikTok (nilai 0)"]
 _URGENT = ["Urgent SPX Instant", "Urgent Lazada", "Spesial GTL & SiCepat", "Urgent GTL & SiCepat", "Urgent JNE & LEX"]
+_URGENT_MALAM = [n for n in _URGENT if n != "Urgent SPX Instant"]   # MALAM tanpa SPX Instant (2026-12-23)
 _JNT = list(LANGKAH_JNT)
 _SPX = list(LANGKAH_SPX)
 _PAGI = ["Spesial SPX ≤ 12.00 (Resi Pagi)", "Satuan SPX ≤ 12.00 (Resi Pagi)", "SPX ≤ 12.00 (Resi Pagi)"]   # urut: spesial, satuan, sisanya (kombinasi) per blok
@@ -121,12 +122,12 @@ PRESET: dict[str, list[str]] = {
     "TIPE 2": [*_PERSIAPAN, *_URGENT, *_PAGI, *_JNT, *_SPX, *_IRESIS],
     "TIPE 3": [*_PERSIAPAN, *_URGENT, *_JNT, *_SPX, *_IRESIS],
     "TIPE 4": [*_PERSIAPAN, *_URGENT, *_SIANG, *_JNT, *_SPX, *_IRESIS],
-    "MALAM": [*_URGENT, *_JNT, *_SPX],
+    "MALAM": [*_URGENT_MALAM, *_JNT, *_SPX],
     "EVENT - TIPE 1": [*_PERSIAPAN, *_URGENT, *_E_SEHARIAN, *_IRESIS],
     "EVENT - TIPE 2": [*_PERSIAPAN, *_URGENT, *_E_PAGI, *_E_SEHARIAN, *_IRESIS],
     "EVENT - TIPE 3": [*_PERSIAPAN, *_URGENT, *_E_SEHARIAN, *_IRESIS],
     "EVENT - TIPE 4": [*_PERSIAPAN, *_URGENT, *_SIANG, *_E_SEHARIAN, *_IRESIS],
-    "EVENT - MALAM": [*_URGENT, *_E_SEHARIAN],
+    "EVENT - MALAM": [*_URGENT_MALAM, *_E_SEHARIAN],
 }
 
 # Teks menu konsol. `menu` = baris di daftar pilihan; `jam` = teks peringatan di luar jam;
