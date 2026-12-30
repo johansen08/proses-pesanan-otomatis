@@ -42,7 +42,7 @@ subfolder terkait jenis yang dipilih lewat --jenis (lihat JENIS_LABEL):
                         masuk SPX_PAGI, tercetak lewat --jenis spx-pagi.
 Beberapa jenis bisa dicetak dalam SATU sesi (printer dipilih sekali, konfirmasi sekali):
   --jenis spesial-jnt,satuan-jnt,kombinasi-jnt   (daftar jenis dipisah koma, dicetak berurutan)
-  --paket event-semua   (paket tetap, lihat PAKET: jnt, jnt-ndd, spx, spx-hemat, spx-hemat-pagi,
+  --paket event-semua   (paket tetap, lihat PAKET: kemarin, jnt, jnt-ndd, spx, spx-hemat, spx-hemat-pagi,
                          spx-standard, event-semua)
   tanpa --jenis/--paket -> MENU bertingkat (HARIAN / EVENT / PER KURIR / satu jenis), lihat
                          menu_pilih_jenis() - inilah isi cetak-label.bat.
@@ -229,7 +229,7 @@ JENIS_LABEL: dict[str, list[str]] = {
     **{f"{dasar}-{kode}": [f"{KURIR_LABEL_FILE_EVENT[kode]}_{sub}"]
        for dasar, sub in (("spesial", TAG_SPESIAL), ("satuan", SUBFOLDER_SATUAN),
                           ("kombinasi", SUBFOLDER_KOMBINASI))
-       for kode in ("jnt-ndd", "spx-hemat", "spx-hemat-pagi")},
+       for kode in ("jnt-ndd", "spx-hemat", "spx-hemat-pagi", "jnt-kemarin", "spx-kemarin")},
     "spx-standard": [SUBFOLDER_SPX_STANDARD],   # SPX Standard seharian (--spx-standard), tanpa spesialnya
     # SKU spesial SPX Standard (seharian & pagi), SELALU terpisah dari spx-standard; folder lama ikut (disaring nama)
     "spx-standard-spesial": [SUBFOLDER_SPX_STANDARD_SPESIAL, SUBFOLDER_SPX_STANDARD, SUBFOLDER_SPX_PAGI_SPESIAL],
@@ -258,6 +258,9 @@ _SPX = ["spesial-spx", "satuan-spx", "kombinasi-spx"]
 _JNT_NDD = ["spesial-jnt-ndd", "satuan-jnt-ndd", "kombinasi-jnt-ndd"]
 _HEMAT = ["spesial-spx-hemat", "satuan-spx-hemat", "kombinasi-spx-hemat"]
 _HEMAT_PAGI = ["spesial-spx-hemat-pagi", "satuan-spx-hemat-pagi", "kombinasi-spx-hemat-pagi"]
+# Langkah "Kemarin" (pesanan sebelum hari ini): J&T dulu lalu SPX
+_KEMARIN = ["spesial-jnt-kemarin", "satuan-jnt-kemarin", "kombinasi-jnt-kemarin",
+            "spesial-spx-kemarin", "satuan-spx-kemarin", "kombinasi-spx-kemarin"]
 _STANDARD = ["spx-standard-spesial", "spx-pagi", "spx-standard"]   # spesial (per SKU) dulu, tidak tercampur per blok
 _PILAH = ["spesial-satuan", "sisa-satuan"]
 # Urgent GTL/SiCepat + J&T Resi Siang (langkah event yang bukan per kurir): spesial dulu, lalu satuan, lalu per blok
@@ -266,13 +269,14 @@ PAKET: dict[str, tuple[str, list[str]]] = {
     "pilah-satuan": ("Hasil pilah satuan (SPESIAL-SATUAN + SISA-SATUAN)", _PILAH),
     "jnt": ("Semua J&T (spesial + satuan + kombinasi)", _JNT),
     "spx": ("Semua SPX (spesial + satuan + kombinasi)", _SPX),
+    "kemarin": ("Semua pesanan KEMARIN (J&T lalu SPX: spesial + satuan + kombinasi)", _KEMARIN),
     "jnt-ndd": ("Semua J&T NEXT-DAY DELIVERY (spesial + satuan + kombinasi)", _JNT_NDD),
     "spx-hemat": ("Semua SPX Hemat (spesial + satuan + kombinasi)", _HEMAT),
     "spx-hemat-pagi": ("Semua SPX Hemat Pagi (spesial + satuan + kombinasi)", _HEMAT_PAGI),
     "spx-standard": ("SPX Standard (spesial -> pagi -> seharian, dicetak terpisah)", _STANDARD),
     "event-urgent-siang": ("Urgent GTL & SiCepat + J&T Resi Siang (spesial -> satuan -> per blok)", _E_URGENT_SIANG),
-    "event-semua": ("SEMUA EVENT berurutan: J&T -> J&T NDD -> SPX Hemat Pagi -> SPX Hemat -> SPX Standard",
-                    _JNT + _JNT_NDD + _HEMAT_PAGI + _HEMAT + _STANDARD),
+    "event-semua": ("SEMUA EVENT berurutan: Kemarin -> J&T -> J&T NDD -> SPX Hemat Pagi -> SPX Hemat -> SPX Standard",
+                    _KEMARIN + _JNT + _JNT_NDD + _HEMAT_PAGI + _HEMAT + _STANDARD),
 }
 
 
@@ -307,6 +311,7 @@ MENU: list[tuple[str, list[tuple[str, list[str]]]]] = [
         _paket("event-semua"), _paket("jnt"), _paket("jnt-ndd"), _paket("spx-hemat-pagi"),
         _paket("spx-hemat"), _paket("spx-standard"), _paket("event-urgent-siang"),
         ("SPX INSTANT (cetak & kirim lebih dulu)", ["spx-instant"]),
+        _paket("kemarin"),
     ]),
     ("PER KURIR (semua J&T atau semua SPX)", [_paket("jnt"), _paket("spx")]),
     ("SATU JENIS (semua pilihan, satu per satu)",

@@ -727,7 +727,7 @@ def uji_semua_jenis_dan_paket_terjangkau_dari_menu():
                    for _, pilihan_jenis in pilihan), f"paket {kode} tidak ada di menu"
     # SEMUA EVENT = J&T -> J&T NDD -> Hemat Pagi -> Hemat -> Standard, tanpa jenis harian gabungan
     semua = ps.PAKET["event-semua"][1]
-    assert semua == (ps.PAKET["jnt"][1] + ps.PAKET["jnt-ndd"][1] + ps.PAKET["spx-hemat-pagi"][1]
+    assert semua == (ps.PAKET["kemarin"][1] + ps.PAKET["jnt"][1] + ps.PAKET["jnt-ndd"][1] + ps.PAKET["spx-hemat-pagi"][1]
                      + ps.PAKET["spx-hemat"][1] + ps.PAKET["spx-standard"][1])
     assert not {"spesial", "satuan", "kombinasi", "gtl-sicepat", "jnt-siang"} & set(semua)
     assert ps.PAKET["event-urgent-siang"][1] == ["gtl-spesial", "gtl-sicepat", "jnt-siang-spesial", "satuan-jnt-siang", "jnt-siang"]

@@ -52,11 +52,14 @@ MIN_RESI = 3                       # minimal resi per SKU, dihitung per kurir (J
 AWALAN_JNT_NDD = "J&T EXPRESS NEXT-DAY"
 KURIR_AWALAN_HITUNG = {"jnt": "J&T", "spx": "SPX", "spx-hemat": "SPX HEMAT",
                        "spx-hemat-pagi": "SPX HEMAT", "spx-standard": "SPX STANDARD",
-                       "jnt-event": "J&T", "jnt-ndd": AWALAN_JNT_NDD}
+                       "jnt-event": "J&T", "jnt-ndd": AWALAN_JNT_NDD,
+                       # langkah "Kemarin" mode event: J&T & SPX digabung; batas tanggal disaring main.py
+                       "jnt-kemarin": "J&T", "spx-kemarin": "SPX"}
 # SPX Instant ("SPX Instant"/"SPX Instant Prioritas") punya langkah SENDIRI (--urgent --channel spx-instant) sebelum
 # langkah Shopee mana pun, jadi tidak pernah ikut spesial/satuan/kombinasi/Shopee Pagi.
 AWALAN_SPX_INSTANT = "SPX INSTANT"
-KURIR_KECUALI_HITUNG = {"jnt-event": AWALAN_JNT_NDD, "spx": AWALAN_SPX_INSTANT}
+KURIR_KECUALI_HITUNG = {"jnt-event": AWALAN_JNT_NDD, "spx": AWALAN_SPX_INSTANT,
+                        "spx-kemarin": AWALAN_SPX_INSTANT}
 
 # Awalan SKU yang SENGAJA tidak pernah dihitung spesial walau jumlah resinya >= MIN_RESI -
 # dicocokkan dengan awalan teks SKU (bukan exact match), jadi semua varian seperti

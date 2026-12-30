@@ -91,7 +91,7 @@ import threading
 import time
 from urllib.parse import urlsplit, urlunsplit
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -139,7 +139,12 @@ KURIR_FILTER = ["j&t", "spx"]           # nilai filter kurir di web Jubelio
 # belum dikenal tetap ikut (bukan didaftar satu per satu). "jnt" polos (harian) tetap menyertakan NDD.
 KURIR_PILIHAN = {"jnt": "j&t", "spx": "spx", "spx-hemat": "spx hemat",
                  "spx-hemat-pagi": "spx hemat", "spx-standard": "spx standard",
-                 "jnt-event": "j&t", "jnt-ndd": "j&t express next-day delivery"}
+                 "jnt-event": "j&t", "jnt-ndd": "j&t express next-day delivery",
+                 "jnt-kemarin": "j&t", "spx-kemarin": "spx"}
+# Mode event, langkah "Kemarin": pesanan yang jam pesannya SEBELUM hari ini 00.00 WIB (kemarin dan lebih lama).
+# Kurirnya sengaja DIGABUNG: J&T termasuk NDD, SPX = Hemat + Standard + lainnya (SPX Instant tetap punya
+# langkah sendiri). Folder/label sendiri (JNTKEMARIN_*, SPXKEMARIN_*).
+KURIR_KEMARIN = ("jnt-kemarin", "spx-kemarin")
 KURIR_KECUALI_SHIPPER = {"jnt-event": AWALAN_JNT_NDD}
 
 
@@ -710,7 +715,9 @@ KURIR_BERBATAS = {"spx-hemat-pagi": JAM_CUTOFF_SHOPEE_PAGI}
 
 
 def batas_untuk_kurir(kurir: str | None, sekarang: datetime | None = None) -> datetime | None:
-    """Batas jam pesan untuk `kurir` (lihat KURIR_BERBATAS), None kalau kurir itu tidak dibatasi."""
+    """Batas jam pesan untuk `kurir` (lihat KURIR_BERBATAS & KURIR_KEMARIN), None kalau tidak dibatasi."""
+    if kurir in KURIR_KEMARIN:      # sampai akhir hari kemarin (batas saring_sampai_batas() inklusif)
+        return batas_jam_hari_ini(0, sekarang) - timedelta(microseconds=1)
     jam = KURIR_BERBATAS.get(kurir) if kurir else None
     return batas_jam_hari_ini(jam, sekarang) if jam is not None else None
 
@@ -747,6 +754,16 @@ def cari_pesanan(k: Klien, sku: str, kurir: str | None = None,
                                   f"Siap Proses SKU {sku}")
     hasil = _urut_waktu(hasil, terbaru_dulu=True)
     return saring_sampai_batas(_buang_kurir_kecuali(hasil, kurir), batas)
+
+
+def nomor_pesanan_kemarin(k: Klien, kurir: str, sekarang: datetime | None = None) -> set[str]:
+    """No pesanan Siap Proses `kurir` (KURIR_KEMARIN) yang dipesan sebelum hari ini - dipakai main.py untuk
+    menyaring Excel SEBELUM SKU spesial dihitung, supaya ambang MIN_RESI hanya dari pesanan kemarin/lama."""
+    # query yang SAMA dengan langkah reguler (tanpa is_total_qty - parameter itu menyembunyikan pesanan
+    # kombinasi, dry run 2026-12-30), tanpa batas channel seperti pencarian SKU spesial
+    hasil = _ambil_pesanan_channel_mentah(k, None, _filter_kurir(kurir, KURIR_FILTER))
+    hasil = saring_sampai_batas(_buang_kurir_kecuali(hasil, kurir), batas_untuk_kurir(kurir, sekarang))
+    return {o["salesorder_no"] for o in hasil}
 
 
 def _ambil_berhalaman(k: Klien, path: str, params: dict, nama: str) -> list[dict]:
@@ -1751,7 +1768,8 @@ _BAGIAN_REGULER = {
 }
 KURIR_LABEL = {"jnt": "J&T", "spx": "SPX", "spx-hemat": "SPX-HEMAT",
                "spx-hemat-pagi": "SPX-HEMAT-PAGI", "spx-standard": "SPX-STANDARD",
-               "jnt-event": "J&T", "jnt-ndd": "J&T-NDD"}   # awalan nama/label saat kurir dipisah (tampilan)
+               "jnt-event": "J&T", "jnt-ndd": "J&T-NDD",
+               "jnt-kemarin": "J&T-KEMARIN", "spx-kemarin": "SPX-KEMARIN"}   # awalan nama/label saat kurir dipisah (tampilan)
 # nama file tidak boleh mengandung "&" (dibuang _nama_file()), jadi nama picklist/PDF
 # tetap pakai varian tanpa simbol; kolom SKU di riwayat & log tetap pakai KURIR_LABEL.
 KURIR_LABEL_FILE = {"jnt": "JNT", "spx": "SPX"}
@@ -1761,7 +1779,8 @@ KURIR_LABEL_FILE = {"jnt": "JNT", "spx": "SPX"}
 KURIR_LABEL_FILE_EVENT = {"spx-hemat": "SPXHEMAT", "spx-hemat-pagi": "SPXHEMATPAGI",
                           "spx-standard": "SPXSTD",
                           "jnt-event": "JNT",       # J&T tanpa NDD: nama file/subfolder SAMA dgn "jnt"
-                          "jnt-ndd": "JNTNDD"}
+                          "jnt-ndd": "JNTNDD",
+                          "jnt-kemarin": "JNTKEMARIN", "spx-kemarin": "SPXKEMARIN"}
 KURIR_KODE_FILE_SEMUA = {**KURIR_LABEL_FILE, **KURIR_LABEL_FILE_EVENT}
 
 
@@ -3196,6 +3215,10 @@ def tag_spesial_dari_kurir(shippers: list[str], dikenal: list[str]) -> str:
             kurir = "spx-hemat-pagi" if pagi_saja else "spx-hemat"
     else:
         return TAG_SPESIAL
+    # sesi yang spesial kurir itu HANYA dari langkah "Kemarin" (tanpa tag spesial kurir yang sama lainnya)
+    awalan = "JNT" if kurir.startswith("jnt") else "SPX"
+    if [t for t in dikenal if t.startswith(awalan)] == [_tag_spesial(f"{awalan.lower()}-kemarin")]:
+        kurir = f"{awalan.lower()}-kemarin"
     return _tag_spesial(kurir)
 
 

@@ -3231,6 +3231,77 @@ def uji_jnt_ndd_event_dipisah_dari_jnt_lain():
     print("  jnt-ndd: tag/subfolder/label JNTNDD_* sendiri; jnt-event membuang NDD, jnt harian tetap semua")
 
 
+class JubelioPalsuKemarin(JubelioPalsuReguler):
+    """Pesanan lintas tanggal: SO-1/3/6/7 kemarin atau lebih lama, SO-4/5 hari ini (WIB), SO-8 tanpa jam pesan."""
+
+    def __init__(self):
+        super().__init__()
+        jam = {1: "2026-10-09T16:59:00.000Z",   # 09/10 23.59 WIB -> kemarin
+               3: "2026-10-07T02:00:00.000Z",   # lebih lama -> ikut
+               4: "2026-10-09T17:00:00.000Z",   # 10/10 00.00 WIB -> hari ini
+               5: "2026-10-10T02:00:00.000Z", 6: "2026-10-09T03:00:00.000Z", 7: "2026-10-09T03:00:00.000Z"}
+        for o in self.pesanan:
+            o["transaction_date"] = jam.get(o["salesorder_id"])
+            o["shipper"] = "SPX Hemat"
+
+    def get(self, url, params=None, headers=None, timeout=None, cookies=None):
+        if url.endswith("ready-to-process/") and not any(kk.startswith("combination[") for kk in params):
+            self.log.append(("GET", url, params))
+            assert params.get("couriers[0]") == "spx" and "couriers[1]" not in params, params
+            assert "is_total_qty" not in params, "is_total_qty menyembunyikan pesanan kombinasi"
+            return Resp(data={"data": self.pesanan, "totalCount": len(self.pesanan)})
+        return super().get(url, params, headers, timeout, cookies)
+
+
+def uji_kemarin_hanya_pesanan_sebelum_hari_ini_kurir_digabung():
+    import datetime as dt
+
+    sekarang = dt.datetime(2026, 10, 10, 8, 0, tzinfo=pl.WIB)
+    for kurir, kode, tampil in (("jnt-kemarin", "JNTKEMARIN", "J&T-KEMARIN"),
+                                ("spx-kemarin", "SPXKEMARIN", "SPX-KEMARIN")):
+        assert pl.batas_untuk_kurir(kurir, sekarang) == dt.datetime(2026, 10, 9, 23, 59, 59, 999999, tzinfo=pl.WIB)
+        assert pl._tag_spesial(kurir) == f"{kode}_SPESIAL"
+        assert pl._gabung_kurir(pl.SUBFOLDER_SATUAN, kurir) == f"{kode}_SATUAN"
+        assert pl._label_kurir_file("1QTY-REGULER-BLOK-B1", kurir) == f"{kode}-1QTY-REGULER-BLOK-B1"
+        assert pl._label_kurir("KOMBINASI-REGULER-BLOK-A", kurir) == f"{tampil}-KOMBINASI-REGULER-BLOK-A"
+    # kurir digabung: NDD ikut J&T, Hemat/Standard ikut SPX, Instant tidak pernah
+    campur = [{"shipper": s} for s in ("J&T Express NEXT-DAY DELIVERY", "SPX Hemat", "SPX Standard", "SPX Instant")]
+    assert pl._buang_kurir_kecuali(campur, "jnt-kemarin") == campur[:3]
+    assert pl.KURIR_PILIHAN["jnt-kemarin"] == "j&t" and pl.KURIR_PILIHAN["spx-kemarin"] == "spx"
+
+    j = JubelioPalsuKemarin()
+    k = pl.Klien("TKN", sesi=j, tidur=lambda s: None)
+    nomor = pl.nomor_pesanan_kemarin(k, "spx-kemarin", sekarang)
+    assert {"SO-1", "SO-3", "SO-6", "SO-7"} <= nomor, nomor
+    assert not nomor & {"SO-4", "SO-5", "SO-8"}, nomor
+
+    panggilan = []
+    asli = pl.lanjutkan_picklist
+
+    def stub(k, pid, pno, jumlah, sku, folder_label, nama_file=None, subfolder=None):
+        panggilan.append((sku, nama_file, subfolder, jumlah))
+        return {"Waktu": "-", "SKU": sku, "No Picklist": pno, "Total Pesanan": jumlah,
+                "Resi Keluar": jumlah, "File Label": "x.pdf", "Catatan": ""}
+    pl.lanjutkan_picklist = stub
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            batas = pl.batas_untuk_kurir("spx-kemarin", sekarang)
+            pl.rencana_reguler(k, set(), kurir="spx-kemarin", batas=batas)
+            assert not [x for x in j.log if x[0] == "POST"], "mode uji tidak boleh POST"
+            pl.proses_reguler(k, set(), Path(d) / "r.xlsx", Path(d) / "label", kurir="spx-kemarin", batas=batas)
+    finally:
+        pl.lanjutkan_picklist = asli
+    assert sum(n for *_, n in panggilan) == 4, panggilan           # SO-1, 3, 6, 7 saja
+    for sku, nama_file, subfolder, _ in panggilan:
+        assert sku.startswith("SPX-KEMARIN-") and nama_file.startswith("SPXKEMARIN-"), (sku, nama_file)
+        assert subfolder in ("SPXKEMARIN_SATUAN", "SPXKEMARIN_KOMBINASI"), subfolder
+    # spesial di Excel tanpa PDF: folder Kemarin hanya kalau itu satu-satunya tag spesial kurir itu di sesi
+    assert pl.tag_spesial_dari_kurir(["SPX Hemat"], ["SPXKEMARIN_SPESIAL", "JNT_SPESIAL"]) == "SPXKEMARIN_SPESIAL"
+    assert pl.tag_spesial_dari_kurir(["SPX Hemat"], ["SPXKEMARIN_SPESIAL", "SPXHEMAT_SPESIAL"]) == "SPXHEMAT_SPESIAL"
+    assert pl.tag_spesial_dari_kurir(["J&T Express"], ["JNTKEMARIN_SPESIAL"]) == "JNTKEMARIN_SPESIAL"
+    print("  kemarin: hanya pesanan sebelum 00.00 hari ini, kurir digabung, folder JNT/SPXKEMARIN_*")
+
+
 def uji_jurnal_picklist_dibuat_terlihat_sebagai_yatim_kalau_proses_mati():
     import time
 

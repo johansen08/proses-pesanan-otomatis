@@ -47,6 +47,14 @@ KATALOG: list[tuple[str, list[str]]] = [
 # Nama langkah dipisah dari KATALOG karena nama yang sama ("J&T Spesial") punya flag berbeda.
 KATALOG_EVENT: list[tuple[str, list[str]]] = [
     *_LANGKAH_DASAR,
+    # Pesanan kemarin & lebih lama (2026-12-30), kurir digabung: J&T termasuk NDD, SPX semua kecuali Instant.
+    # WAJIB di atas langkah hari ini - langkah biasa tidak membatasi tanggal dan akan mengambilnya.
+    ("J&T Spesial Kemarin", ["--label", "--event", "--kurir", "jnt-kemarin", "--tanpa-reguler"]),
+    ("J&T Satuan Kemarin", ["--reguler", "--event", "--kurir", "jnt-kemarin", "--bagian", "1qty"]),
+    ("J&T Kombinasi Kemarin", ["--reguler", "--event", "--kurir", "jnt-kemarin", "--bagian", "kombinasi"]),
+    ("SPX Spesial Kemarin", ["--label", "--event", "--kurir", "spx-kemarin", "--tanpa-reguler"]),
+    ("SPX Satuan Kemarin", ["--reguler", "--event", "--kurir", "spx-kemarin", "--bagian", "1qty"]),
+    ("SPX Kombinasi Kemarin", ["--reguler", "--event", "--kurir", "spx-kemarin", "--bagian", "kombinasi"]),
     ("Spesial J&T ≤ 15.00 (Resi Siang)", ["--jnt-siang", "--spesial-saja", "--event"]),
     ("Satuan J&T ≤ 15.00 (Resi Siang)", ["--jnt-siang", "--satuan-saja", "--event"]),
     ("J&T ≤ 15.00 (Resi Siang)", ["--jnt-siang", "--event"]),
@@ -114,6 +122,8 @@ _E_PAGI = ["Spesial SPX Standard Pagi ≤ 12.00", "SPX Standard Pagi ≤ 12.00 (
 _E_SEHARIAN = [*_JNT, "J&T NDD Spesial", "J&T NDD 1 qty reguler", "J&T NDD Kombinasi",
                "SPX Hemat Spesial", "SPX Hemat 1 qty reguler", "SPX Hemat Kombinasi",
                "Spesial SPX Standard", "SPX Standard (per blok)"]
+_E_KEMARIN = [f"{kurir} {bagian} Kemarin" for kurir in ("J&T", "SPX")
+              for bagian in ("Spesial", "Satuan", "Kombinasi")]
 _IRESIS = [LANGKAH_IRESIS]
 
 # Isi preset tiap judul (himpunan; urutan eksekusi selalu mengikuti KATALOG/KATALOG_EVENT).
@@ -123,7 +133,7 @@ PRESET: dict[str, list[str]] = {
     "TIPE 3": [*_PERSIAPAN, *_URGENT, *_JNT, *_SPX, *_IRESIS],
     "TIPE 4": [*_PERSIAPAN, *_URGENT, *_SIANG, *_JNT, *_SPX, *_IRESIS],
     "MALAM": [*_URGENT_MALAM, *_JNT, *_SPX],
-    "EVENT - TIPE 1": [*_PERSIAPAN, *_URGENT, *_E_SEHARIAN, *_IRESIS],
+    "EVENT - TIPE 1": [*_PERSIAPAN, *_URGENT, *_E_KEMARIN, *_E_SEHARIAN, *_IRESIS],
     "EVENT - TIPE 2": [*_PERSIAPAN, *_URGENT, *_E_PAGI, *_E_SEHARIAN, *_IRESIS],
     "EVENT - TIPE 3": [*_PERSIAPAN, *_URGENT, *_E_SEHARIAN, *_IRESIS],
     "EVENT - TIPE 4": [*_PERSIAPAN, *_URGENT, *_SIANG, *_E_SEHARIAN, *_IRESIS],
@@ -143,7 +153,7 @@ MENU_HARIAN: list[tuple[str, str, str, str]] = [
      "TIPE 4 (TEPAT JAM 15.00)", "J&T RESI SIANG cuma 1x sehari."),
 ]
 MENU_EVENT: list[tuple[str, str, str, str]] = [
-    ("EVENT - TIPE 1", "EVENT - TIPE 1 (07.00-12.00 / 16.00-17.00)",
+    ("EVENT - TIPE 1", "EVENT - TIPE 1 (07.00-12.00 / 16.00-17.00, + PESANAN KEMARIN)",
      "EVENT - TIPE 1 (07.00-12.00 / 16.00-17.00)", ""),
     ("EVENT - TIPE 2", "EVENT - TIPE 2 (TEPAT JAM 13.00, + SHOPEE PAGI <= 12.00)",
      "EVENT - TIPE 2 (tepat 13.00)", "SHOPEE PAGI cuma 1x sehari."),

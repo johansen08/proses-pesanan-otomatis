@@ -25,7 +25,7 @@ import menu_konsol as mk  # noqa: E402
 coba_ulang.FOLDER_LOG = Path(tempfile.mkdtemp())     # jangan baca logs/ sungguhan
 
 JUMLAH_LANGKAH = {"TIPE 1": 14, "TIPE 2": 17, "TIPE 3": 14, "TIPE 4": 17, "MALAM": 10,
-                  "EVENT - TIPE 1": 19, "EVENT - TIPE 2": 24, "EVENT - TIPE 3": 19,
+                  "EVENT - TIPE 1": 25, "EVENT - TIPE 2": 24, "EVENT - TIPE 3": 19,
                   "EVENT - TIPE 4": 22, "EVENT - MALAM": 15}
 
 
@@ -169,7 +169,7 @@ def uji_aturan_bisnis_event():
             flag = alur.FLAG_EVENT[nama]
             if "--label" in flag or "--reguler" in flag:   # J&T/SPX Hemat selalu dengan --event
                 assert "--event" in flag and flag[flag.index("--kurir") + 1] in (
-                    "jnt", "jnt-ndd", "spx-hemat", "spx-hemat-pagi"), (judul, nama)
+                    "jnt", "jnt-ndd", "spx-hemat", "spx-hemat-pagi", "jnt-kemarin", "spx-kemarin"), (judul, nama)
         urgent = [n for n in urut if alur.FLAG_EVENT[n][:1] == ["--urgent"]]
         assert len(urgent) == (4 if malam else 5) and ("Urgent SPX Instant" in urgent) != malam, (judul, urgent)
         lewati = {judul in alur.JUDUL_LEWATI_MALAM}
@@ -180,6 +180,15 @@ def uji_aturan_bisnis_event():
         pagi = [i for i, n in enumerate(urut) if n in pagi_nama]
         assert len(pagi) == (5 if judul == "EVENT - TIPE 2" else 0), (judul, pagi)
         assert not any(alur.flag_non_wajib(judul, n) for n in urut), judul
+        # pesanan kemarin: hanya TIPE 1, J&T lalu SPX, sesudah urgent & sebelum semua langkah hari ini
+        kemarin = [n for n in urut if n.endswith("Kemarin")]
+        if judul == "EVENT - TIPE 1":
+            assert kemarin == [f"{kr} {b} Kemarin" for kr in ("J&T", "SPX")
+                               for b in ("Spesial", "Satuan", "Kombinasi")], kemarin
+            i = urut.index(kemarin[0])
+            assert urut[i - 1] == "Urgent JNE & LEX" and urut[i:i + 6] == kemarin, urut
+        else:
+            assert not kemarin, (judul, kemarin)
         # SPX Standard: spesial SELALU diambil dulu, di SEMUA tipe event (pagi di TIPE 2, seharian di semuanya)
         assert urut.index("Spesial SPX Standard") + 1 == urut.index("SPX Standard (per blok)"), judul
         assert alur.FLAG_EVENT["Spesial SPX Standard"] == ["--spx-standard", "--spesial-saja"]
