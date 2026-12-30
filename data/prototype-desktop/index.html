@@ -497,8 +497,8 @@ function attHtml(){
    ${sec('terlompat','Picklist terlompat',r=>`<div class="ai">${teks(r)}<button class="btn line sm" data-ok="terlompat" data-t="${esc(r)}">Sudah dicek</button></div>`)}
    ${sec('resi','Pesanan tanpa resi',r=>{const no=nomorResi(r),pk=picklistResi(r);return `<div class="ai">${no?`<div class="t"><b class="mono">${esc(pk||'Picklist')}</b><small title="${esc(r)}">${esc(no)}</small></div>`:teks(r)}<button class="btn line sm" data-salin="${esc(no||r)}" title="Salin nomor pesanan">Salin</button><button class="btn line sm" data-ok="resi" data-t="${esc(r)}">Sudah dicek</button></div>`})}
    ${sec('gagal','Proses gagal',r=>`<div class="ai">${teks(r)}<button class="btn line sm" data-ok="gagal" data-t="${esc(r)}">Sudah dicek</button></div>`)}
-   ${sec('pdf','Gagal unduh PDF',r=>`<div class="ai"><span class="cb ${pilPdf.has(r.picklist)?'on':''}" data-pdf="${esc(r.picklist)}">${ic('check')}</span><div class="t"><b class="mono">${esc(r.picklist)}</b><small title="${esc(r.nama+' · '+(r.alasan||''))}">${esc(r.nama)} · ${esc(r.waktu||'')} · ${esc(r.alasan||'')}</small></div></div>`,
-     `<button class="btn sm" id="ulang" style="width:100%;margin:4px 0 6px" ${pilPdf.size?'':'disabled'}>Download ulang${pilPdf.size?' ('+pilPdf.size+')':''}</button>`,
+   ${sec('pdf','Picklist terhenti',r=>`<div class="ai"><span class="cb ${pilPdf.has(r.picklist)?'on':''}" data-pdf="${esc(r.picklist)}">${ic('check')}</span><div class="t"><b class="mono">${esc(r.picklist)}</b><small title="${esc(r.nama+' · '+(r.alasan||''))}">${esc(r.nama)} · ${esc(r.waktu||'')} · ${esc(r.alasan||'')}</small></div></div>`,
+     `<button class="btn sm" id="ulang" style="width:100%;margin:4px 0 6px" ${pilPdf.size?'':'disabled'}>Download ulang${pilPdf.size?' ('+pilPdf.size+')':''}</button><button class="btn line sm" id="beres" style="width:100%;margin:0 0 6px" ${pilPdf.size?'':'disabled'}>Sudah beres${pilPdf.size?' ('+pilPdf.size+')':''}</button>`,
      `<div class="ai" style="border-bottom:1px solid var(--line);margin-bottom:2px"><span class="cb ${pilPdf.size===ATT.pdf.length?'on':pilPdf.size?'mix':''}" data-pdf="*">${ic('check')}</span><div class="t"><b style="font-family:inherit">Pilih semua</b></div><span style="color:var(--mut);font-size:12px">${pilPdf.size} dari ${ATT.pdf.length}</span></div>`)}
   </div></div>`;
 }
@@ -516,18 +516,28 @@ function pasangAtt(el){
   el.querySelectorAll('[data-pdf]').forEach(b=>b.onclick=()=>{const k=b.dataset.pdf;
     if(k==='*'){pilPdf.size===ATT.pdf.length?pilPdf.clear():ATT.pdf.forEach(r=>pilPdf.add(r.picklist))}else pilPdf.has(k)?pilPdf.delete(k):pilPdf.add(k);bangun('harian')});
   const u=el.querySelector('#ulang');if(u)u.onclick=konfirmasiUlang;
+  const br=el.querySelector('#beres');if(br)br.onclick=konfirmasiBeres;
 }
 async function muatPeringatan(){
   const d=await api('/api/harian/info');HINFO=d;const P=d.peringatan,sembunyi=x=>x.filter(m=>!dicek.has(m));
   ATT.terlompat=sembunyi(P.picklist);ATT.resi=sembunyi(P.resi);ATT.gagal=sembunyi(P.gagal);
   await muatTerhenti().catch(()=>{});bangun('harian');bangun('event');return d;
 }
-/* ---------- gagal unduh PDF: pilih lalu download ulang (SUNGGUHAN lewat server) ---------- */
+/* ---------- picklist terhenti: pilih lalu download ulang / sudah beres (SUNGGUHAN lewat server) ---------- */
 let pollT=null;
 async function muatTerhenti(){
   const d=await api('/api/terhenti');ATT.pdf=d.daftar;
   [...pilPdf].forEach(k=>{if(!ATT.pdf.some(x=>x.picklist===k))pilPdf.delete(k)});
   return d;
+}
+function konfirmasiBeres(){
+  const pilih=[...pilPdf];
+  modal(`<h2>Tandai ${pilih.length} picklist sudah beres?</h2><p>Hanya menghapus notifikasinya. Tidak ada yang diunduh atau diubah di Jubelio maupun Excel. Pakai kalau labelnya sudah diurus manual atau picklist dibatalkan.</p><div class="chips">${pilih.map(p=>`<span class="chip mono" style="pointer-events:none">${esc(p)}</span>`).join('')}</div>
+   <div class="acts"><button class="btn line" onclick="tutup()">Batal</button><button class="btn" id="yaBeres">Ya, sudah beres</button></div>`);
+  $('#yaBeres').onclick=async()=>{
+    if(TERSAMBUNG){try{await postJ('/api/terhenti/beres',{picklist:pilih});await muatTerhenti()}catch(e){tutup();return toast('Gagal: '+e.message)}}
+    else ATT.pdf=ATT.pdf.filter(r=>!pilPdf.has(r.picklist));
+    pilPdf.clear();tutup();toast('Ditandai sudah beres');bangun('harian')};
 }
 function konfirmasiUlang(){
   const pilih=[...pilPdf];

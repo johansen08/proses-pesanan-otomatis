@@ -441,6 +441,10 @@ project secara umum, root tidak boleh berisi file `.py`):
   `src/rekap_waktu.py` bisa mencetaknya ULANG di rekap akhir tiap TIPE — kalau langkah yang
   bermasalah bukan langkah terakhir TIPE itu, peringatannya tenggelam di tengah log dan luput
   dibaca kalau cuma scroll ke rekap paling bawah (insiden 2026-10-06).
+  **Notifikasi tidak menumpuk (2026-12-30)**: picklist terhenti yang PDF labelnya sudah ada (utuh, `%PDF`..`%%EOF`, sesi mana
+  pun pada tanggalnya termasuk `N-PEMULIHAN`, bukan `SUSULAN`) ditutup otomatis (`tutup_yang_sudah_ada_pdf()`, jurnal `sebab: pdf-ada`)
+  - berlaku untuk UI, rekap, laporan sesi & coba ulang (yang ditutup TIDAK dicoba ulang, jadi baris Excel-nya diingatkan di
+  laporan sesi). Sisanya bisa ditutup manual: UI "Picklist terhenti" -> "Sudah beres" (`/api/terhenti/beres`). Tes: `tests/test_coba_ulang.py`.
 - `src/rekap_master_excel.py` — catat tiap picklist ke `PICKLIST.xlsx` PER SESI, langsung di
   folder sesi (`label-pengiriman/YYYY-MM-DD/N/PICKLIST.xlsx`), dibuat dari
   `data/template/picklist-form-kosong.xlsx` (sheet "HARI IN - FORM KOSONG" milik tim: rumus B/E/O/Q/W

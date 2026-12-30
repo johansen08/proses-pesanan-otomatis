@@ -241,9 +241,14 @@ def kumpulkan(awal: float, langkah_gagal: list[str] | None = None, wajib: dict |
     butir: list[str] = []
 
     gagal = peringatan_gagal.baca_belum_pulih(awal)
+    ada_pdf = peringatan_gagal.ditutup_karena_pdf(awal)
     butir += _butir_langkah_gagal(list(dict.fromkeys(langkah_gagal or [])), bool(gagal))
     if gagal:
         butir += _butir_picklist_gagal(gagal)
+    if ada_pdf:
+        butir.append(_butir(f"{len(ada_pdf)} picklist sempat gagal tapi PDF labelnya sudah ada:", None,
+                            "cek baris Excel-nya (PICKLIST.xlsx), bisa jadi masih kuning / Resi Keluar kosong.",
+                            daftar=ada_pdf))
     hilang = peringatan_picklist.baca_sejak(awal)
     if hilang:
         butir += _butir_picklist_hilang(hilang)

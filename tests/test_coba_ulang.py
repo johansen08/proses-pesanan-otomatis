@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 import coba_ulang  # noqa: E402
 import jalankan_harian as jh  # noqa: E402
+import laporan_sesi  # noqa: E402
 import main as m  # noqa: E402
 import wajib_cek  # noqa: E402
 import menu_konsol as mk  # noqa: E402
@@ -53,6 +54,40 @@ def uji_hanya_gagal_sejak_awal_yang_dicoba_sekali():
     assert a[2:5] == ["--lanjut", "PICK-1", "--nama"] and "--tag" in a and "--jalankan" in a, a
     assert a[a.index("--sesi") + 1] == "2026-10-13/4", a
     print("  hanya picklist gagal sejak awal TIPE, bukan yatim/selesai, bukan mode uji")
+
+
+def uji_pdf_sudah_ada_menutup_notifikasi():
+    root = Path(tempfile.mkdtemp())
+    (root / "logs").mkdir()
+    peringatan_gagal.atur_folder(root / "logs")
+    tanggal = root / "label-pengiriman" / "2026-10-13"
+
+    def pdf(rel, isi=b"%PDF-1.4\nx\n%%EOF\n"):
+        file = tanggal / rel
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(isi)
+
+    for n in range(1, 7):
+        peringatan_gagal.catat_terhenti(f"PICK-{n}", "A", SESI, "timeout unduh PDF")
+    pdf("4/SATUAN/PICK-1_A.pdf")                          # sesi asal, di subfolder
+    pdf("5-PEMULIHAN/PICK-2_A.pdf")                       # hasil Pulih
+    pdf("4/PICK-3_A.pdf", b"%PDF-1.4 terpotong")          # tidak utuh
+    pdf("4/PICK-4_A.pdf", b"")                            # kosong
+    pdf("SUSULAN/PICK-5_SUSULAN_A.pdf")                   # hanya sebagian pesanan
+    pdf("4/PICK-60_A.pdf")                                # nomor lain yang awalannya sama
+    peringatan_gagal.catat("PICK-1: TERHENTI: timeout")   # ditulis main.py, bisa sesudah penutupan
+    assert {d["picklist"] for d in peringatan_gagal.daftar_terhenti()} == {"PICK-3", "PICK-4", "PICK-5", "PICK-6"}
+    assert peringatan_gagal.baca_belum_pulih(0) == []
+    peringatan_gagal.catat("PICK-1: TERHENTI: timeout")
+    assert peringatan_gagal.baca_belum_pulih(0) == []
+    assert peringatan_gagal.ditutup_karena_pdf(0) == ["PICK-1", "PICK-2"]
+    assert peringatan_gagal.ditutup_karena_pdf(9e12) == []
+    butir = laporan_sesi.kumpulkan(0, ["Langkah X"], jaringan_gangguan=[])
+    assert any("sempat gagal tapi PDF" in b and "PICK-2" in b for b in butir), butir
+    assert peringatan_gagal.semua_pulih(0, 9e12)          # langkahnya tidak lagi dihitung gagal
+    peringatan_gagal.tandai_selesai("PICK-6", sebab=peringatan_gagal.SEBAB_MANUAL)
+    assert "PICK-6" not in {d["picklist"] for d in peringatan_gagal.daftar_terhenti()}
+    print("  PDF utuh menutup notifikasi; rusak/kosong/susulan tidak; laporan mengingatkan Excel")
 
 
 def uji_gagal_lagi_tidak_diulang_dan_dihitung():
