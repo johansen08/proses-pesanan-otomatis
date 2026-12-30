@@ -9,6 +9,10 @@ modul ini cuma menyimpan salinannya ke file (pola sama dengan peringatan_picklis
 peringatan_resi.py) supaya proses python lain (rekap_waktu.py, dipanggil .bat setelah semua
 langkah satu TIPE selesai) bisa membacanya kembali lewat baca_sejak().
 
+Picklist terhenti yang PDF labelnya SUDAH ADA di folder sesi ditutup otomatis (tutup_yang_sudah_ada_pdf(),
+dipanggil tiap kali daftar/peringatan dibaca) supaya notifikasinya tidak menumpuk; yang tidak bisa dideteksi
+ditutup manual lewat tombol "Sudah beres" di UI (tandai_selesai(..., sebab=SEBAB_MANUAL)).
+
 Folder log diatur main.py lewat atur_folder(); tanpa itu (mis. di test) peringatan tidak
 disimpan di mana pun (hanya diteruskan ke pemanggil lewat cetak_bermasalah()).
 """
@@ -20,6 +24,9 @@ from pathlib import Path
 import jurnal_peringatan
 
 _file_peringatan: Path | None = None
+
+SEBAB_PDF = "pdf-ada"          # ditutup otomatis: PDF label sudah ada di folder sesi
+SEBAB_MANUAL = "sudah-beres"   # ditutup tim lewat tombol "Sudah beres" di UI
 
 # Picklist 'dibuat' tanpa catatan selesai/gagal selama ini dianggap yatim. Satu picklist normal
 # selesai dalam hitungan menit; batas ini dibuat longgar supaya proses yang masih berjalan
@@ -42,10 +49,51 @@ def baca_sejak(epoch: float) -> list[str]:
     return jurnal_peringatan.baca_sejak(_file_peringatan, epoch)
 
 
+def _pdf_utuh(file: Path) -> bool:
+    """Berkepala %PDF dan berakhiran %%EOF (bukan file kosong / unduhan terpotong)."""
+    try:
+        with open(file, "rb") as f:
+            if f.read(4) != b"%PDF":
+                return False
+            f.seek(max(0, file.stat().st_size - 1024))
+            return b"%%EOF" in f.read()
+    except OSError:
+        return False
+
+
+def _pdf_label(d: dict) -> Path | None:
+    """PDF label picklist `d` di folder sesi mana pun pada tanggalnya (termasuk N-PEMULIHAN dan subfolder).
+    PDF resi SUSULAN tidak dihitung: isinya hanya sebagian pesanan."""
+    tanggal = str(d.get("sesi") or "").split("/")[0]
+    if not _file_peringatan or not tanggal or not d.get("picklist"):
+        return None
+    folder = _file_peringatan.parent.parent / "label-pengiriman" / tanggal
+    for file in folder.rglob(f"{d['picklist']}_*.pdf"):
+        if "SUSULAN" not in str(file.relative_to(folder)).upper() and _pdf_utuh(file):
+            return file
+    return None
+
+
+def tutup_yang_sudah_ada_pdf(sekarang: float | None = None) -> None:
+    """Catat 'selesai' (sebab PDF) untuk tiap picklist terhenti yang PDF labelnya sudah ada."""
+    for d in _terhenti_tercatat(sekarang):
+        if _pdf_label(d):
+            tandai_selesai(d["picklist"], sebab=SEBAB_PDF, gagal_epoch=d.get("epoch", 0))
+
+
+def ditutup_karena_pdf(epoch: float) -> list[str]:
+    """No picklist yang gagal sejak `epoch` lalu ditutup otomatis karena PDF-nya ada - baris Excel-nya
+    belum tentu diperbarui, jadi tetap disebut di laporan sesi."""
+    tutup_yang_sudah_ada_pdf()
+    return sorted({d["picklist"] for d in jurnal_peringatan.baca_baris(_file_terhenti())
+                   if d.get("sebab") == SEBAB_PDF and d.get("gagal_epoch", 0) >= epoch})
+
+
 def baca_belum_pulih(epoch: float) -> list[str]:
     """Seperti baca_sejak(), tapi peringatan picklist ("PICK-xxx: ...") yang kemudian sudah
     berhasil dilanjutkan (ada catatan 'selesai' lebih baru, mis. dari coba_ulang.py) dibuang -
     supaya rekap akhir tidak memperingatkan yang sudah beres."""
+    tutup_yang_sudah_ada_pdf()
     selesai = _waktu_selesai()
     return [f"[{d.get('waktu', '')}] {d.get('pesan', '')}"
             for d in jurnal_peringatan.baca_baris(_file_peringatan)
@@ -58,6 +106,7 @@ def semua_pulih(awal: float, akhir: float) -> bool:
     (langkah gagal karena sebab lain) atau masih ada yang belum beres. Hanya baris kegagalan
     ("...: GAGAL/TERHENTI ...", dari main.cetak_bermasalah()) yang dihitung: peringatan lain di jurnal
     yang sama (mis. daftar pesanan mungkin kurang, Excel sedang dibuka) tidak membuat langkah gagal."""
+    tutup_yang_sudah_ada_pdf()
     selesai = _waktu_selesai()
     di_rentang = [d for d in jurnal_peringatan.baca_baris(_file_peringatan)
                   if awal <= d.get("epoch", 0) <= akhir
@@ -66,11 +115,13 @@ def semua_pulih(awal: float, akhir: float) -> bool:
 
 
 def _waktu_selesai() -> dict[str, float]:
-    """No picklist -> waktu catatan 'selesai' terakhirnya."""
+    """No picklist -> waktu catatan 'selesai' terakhirnya (ditutup karena PDF ada = tak terhingga: pesan
+    gagal yang ditulis sesaat SESUDAH penutupan tetap dianggap beres)."""
     selesai: dict[str, float] = {}
     for d in jurnal_peringatan.baca_baris(_file_terhenti()):
         if d.get("op") == "selesai" and d.get("picklist"):
-            selesai[d["picklist"]] = max(selesai.get(d["picklist"], 0), d.get("epoch", 0))
+            waktu = float("inf") if d.get("sebab") == SEBAB_PDF else d.get("epoch", 0)
+            selesai[d["picklist"]] = max(selesai.get(d["picklist"], 0), waktu)
     return selesai
 
 
@@ -120,13 +171,24 @@ def catat_dibuat(picklist_no: str, nama: str, folder_label: Path,
                     diminta, dipakai)
 
 
-def tandai_selesai(picklist_no: str) -> None:
-    """Picklist sudah berhasil sampai akhir (atau berhasil dilanjutkan) -> keluar dari daftar."""
-    jurnal_peringatan.tambah_baris(_file_terhenti(), {
-        "op": "selesai", "epoch": datetime.now().timestamp(), "picklist": picklist_no})
+def tandai_selesai(picklist_no: str, sebab: str | None = None, gagal_epoch: float | None = None) -> None:
+    """Picklist sudah berhasil sampai akhir (atau berhasil dilanjutkan) -> keluar dari daftar.
+    `sebab`: hanya untuk penutupan di luar proses (SEBAB_PDF / SEBAB_MANUAL), supaya bisa ditelusuri."""
+    baris = {"op": "selesai", "epoch": datetime.now().timestamp(), "picklist": picklist_no}
+    if sebab:
+        baris["sebab"] = sebab
+    if gagal_epoch is not None:
+        baris["gagal_epoch"] = gagal_epoch
+    jurnal_peringatan.tambah_baris(_file_terhenti(), baris)
 
 
 def daftar_terhenti(sekarang: float | None = None) -> list[dict]:
+    """Picklist yang masih terhenti dan PDF labelnya belum ada (lihat _terhenti_tercatat())."""
+    tutup_yang_sudah_ada_pdf(sekarang)
+    return _terhenti_tercatat(sekarang)
+
+
+def _terhenti_tercatat(sekarang: float | None = None) -> list[dict]:
     """Picklist yang masih terhenti (belum ada catatan 'selesai' setelah catatan terakhirnya),
     terbaru di atas. Tiap item: picklist, nama, tag, subfolder, sesi, alasan, waktu. Termasuk
     picklist YATIM: tercatat 'dibuat' tapi tidak pernah selesai/gagal dan sudah lebih tua dari

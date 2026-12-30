@@ -29,6 +29,7 @@ API (JSON):
   POST /api/harian/hentikan      matikan langkah berjalan & batalkan sisanya
   GET  /api/terhenti             picklist terhenti (mis. gagal unduh PDF) + status job download ulang
   POST /api/terhenti/jalankan    {"picklist": ["PICK-...", ...]} -> `main.py --lanjut` berurutan
+  POST /api/terhenti/beres       {"picklist": [...]} -> tutup notifikasinya saja (tombol "Sudah beres")
                                  (SUNGGUHAN; 409 kalau download ulang/proses harian masih berjalan)
   GET  /api/pilah/sesi           sesi 3 hari terakhir yang punya PDF SATUAN (jumlah picklist & label, `layak`:
                                  semua jenis satuan boleh, jam berapa pun; hasilnya dipisah J&T dan SPX)
@@ -492,6 +493,21 @@ def mulai_lanjut(picklist: list[str]) -> None:
             raise RuntimeError("Masih ada proses harian yang berjalan")
         _lanjut = {"status": "jalan", "lines": [], "total": len(pilih), "maju": 0, "gagal": 0}
         threading.Thread(target=_kerjakan_lanjut, args=(_lanjut, pilih), daemon=True).start()
+
+
+def tandai_beres(picklist: list[str]) -> None:
+    """Tombol "Sudah beres": keluarkan picklist dari daftar terhenti tanpa menyentuh Jubelio (mis. label
+    diunduh manual atau picklist dibatalkan). Kesalahan sama seperti mulai_lanjut()."""
+    import peringatan_gagal
+    peringatan_gagal.atur_folder(jh.FOLDER_LOG)
+    ada = {d["picklist"] for d in peringatan_gagal.daftar_terhenti()}
+    if not isinstance(picklist, list) or not picklist or not all(isinstance(x, str) and x in ada for x in picklist):
+        raise ValueError("Pilihan tidak ada di daftar picklist terhenti")
+    with _kunci:
+        if _lanjut and _lanjut["status"] == "jalan":
+            raise RuntimeError("Download ulang masih berjalan")
+        for no in dict.fromkeys(picklist):
+            peringatan_gagal.tandai_selesai(no, sebab=peringatan_gagal.SEBAB_MANUAL)
 
 
 def _perintah_lanjut(d: dict) -> list[str]:
@@ -986,7 +1002,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._kirim(403, {"error": "host ditolak"})
         # wajib JSON: form lintas-situs tidak bisa mengirim tipe ini tanpa preflight CORS
         if self.path not in ("/api/cetak", "/api/harian/jalankan", "/api/harian/hentikan",
-                             "/api/terhenti/jalankan", "/api/operator", "/api/sebagian/lanjut",
+                             "/api/terhenti/jalankan", "/api/terhenti/beres", "/api/operator", "/api/sebagian/lanjut",
                              "/api/pilah/analisis", "/api/pilah/buat", "/api/pulih/cek", "/api/pulih/jalankan",
                              "/api/wajib-cek/konfirmasi") \
                 or "application/json" not in (self.headers.get("Content-Type") or ""):
@@ -1021,6 +1037,12 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError as e:
                     return self._kirim(400, {"error": str(e)})
                 return self._kirim(200, {"mulai": True})
+            if self.path == "/api/terhenti/beres":
+                try:
+                    tandai_beres(data.get("picklist"))
+                except ValueError as e:
+                    return self._kirim(400, {"error": str(e)})
+                return self._kirim(200, {"beres": True})
             if self.path == "/api/harian/hentikan":
                 return self._kirim(200, {"dihentikan": jh.hentikan()})
             if self.path == "/api/harian/jalankan":
