@@ -570,17 +570,19 @@ def _main() -> int:
                         "(tanpa --jalankan = mode uji)")
     ap.add_argument("--bagian", choices=["1qty", "kombinasi"],
                     help="dipakai bersama --reguler: batasi ke 1 bagian saja")
-    ap.add_argument("--kurir", choices=["jnt", "spx", "jnt-ndd", "spx-hemat", "spx-hemat-pagi"],
+    ap.add_argument("--kurir", choices=["jnt", "spx", "jnt-ndd", "spx-hemat", "spx-hemat-pagi",
+                                      "jnt-kemarin", "spx-kemarin"],
                     help="WAJIB bersama --label atau --reguler: J&T dan SPX selalu jadi picklist "
                         "sendiri-sendiri, dan SKU spesial dihitung per kurir (lihat "
                         "docs/jadwal-proses.md). Tanpa --label/--reguler: batasi laporan SKU "
                         "spesial ke 1 kurir (kosong = laporan J&T dan SPX terpisah). jnt-ndd (J&T "
                         "NEXT-DAY DELIVERY), spx-hemat & spx-hemat-pagi (s.d. jam 12:00, "
                         "folder hasil terpisah) hanya untuk mode event dan WAJIB bersama "
-                        "--event; di mode event --kurir jnt = J&T TANPA NEXT-DAY DELIVERY")
+                        "--event; di mode event --kurir jnt = J&T TANPA NEXT-DAY DELIVERY. jnt-kemarin & "
+                        "spx-kemarin (mode event): pesanan sebelum hari ini 00.00, kurir digabung")
     ap.add_argument("--event", action="store_true",
                     help="mode event, dipakai bersama --label atau --reguler dan --kurir jnt|"
-                        "jnt-ndd|spx-hemat|spx-hemat-pagi: penentuan SKU spesial dihitung hanya "
+                        "jnt-ndd|spx-hemat|spx-hemat-pagi|jnt-kemarin|spx-kemarin: penentuan SKU spesial dihitung hanya "
                         "dari kurir itu (bukan J&T+SPX digabung). Dengan --jnt-siang: pesanan J&T NDD "
                         "dibuang (NDD punya langkah sendiri). Tanpa --event perilaku harian")
     ap.add_argument("--spx-standard", action="store_true",
@@ -773,6 +775,7 @@ def _main() -> int:
         proses_sungguhan = args.label and args.jalankan
 
         df, nilai = muat_data_excel(log, args, token)
+        df = saring_df_kemarin(log, token, df, args)
 
         for kurir in kurir_laporan(args):      # --label selalu 1 kurir (wajib --kurir)
             args_kurir = argparse.Namespace(**{**vars(args), "kurir": kurir})
@@ -1049,6 +1052,7 @@ def reguler_picklist(log: logging.Logger, args) -> int:
         log.info("PRA-CEK: %s", alasan)
         return 0
     df, nilai = muat_data_excel(log, args, token)
+    df = saring_df_kemarin(log, token, df, args)
     _, ringkasan = hitung_sku_spesial(df, nilai, kurir_hitung(args))
     resi_spesial_semua = {no for daftar in ringkasan["resi_per_sku"].values() for no in daftar}
     dilepas = resi_dilepas.baca() & resi_spesial_semua
@@ -1079,8 +1083,9 @@ def reguler_picklist(log: logging.Logger, args) -> int:
 
 
 KURIR_HARIAN = ("jnt", "spx")   # dua kurir alur harian, selalu diproses terpisah
-KURIR_MODE_EVENT = ("jnt", "jnt-ndd", "spx-hemat", "spx-hemat-pagi")   # nilai --kurir yang sah dgn --event
-KURIR_HANYA_EVENT = ("jnt-ndd", "spx-hemat", "spx-hemat-pagi")         # nilai --kurir yang WAJIB --event
+KURIR_KEMARIN = ("jnt-kemarin", "spx-kemarin")   # sama dengan proses_label.KURIR_KEMARIN (dikunci tes)
+KURIR_HANYA_EVENT = ("jnt-ndd", "spx-hemat", "spx-hemat-pagi", *KURIR_KEMARIN)   # nilai --kurir yang WAJIB --event
+KURIR_MODE_EVENT = ("jnt", *KURIR_HANYA_EVENT)                                  # nilai --kurir yang sah dgn --event
 
 
 def terapkan_kurir_event(args) -> None:
@@ -1139,11 +1144,34 @@ def pracek_lewati(k, args) -> str | None:
         return None
     import proses_label
     with metrik.ukur("awal", "pracek", kurir=args.kurir):
-        n = proses_label.jumlah_siap_proses(k, args.kurir)
+        if args.kurir in KURIR_KEMARIN:      # totalCount tidak bisa dibatasi tanggal: hitung pesanannya
+            try:
+                args.nomor_kemarin = proses_label.nomor_pesanan_kemarin(k, args.kurir)
+                n = len(args.nomor_kemarin)
+            except Exception as e:      # noqa: BLE001 - pra-cek hanya optimasi
+                logging.getLogger("sku-spesial").warning("  Pra-cek pesanan kemarin gagal (%s) - "
+                                                         "langkah dilanjutkan", e)
+                n = None
+        else:
+            n = proses_label.jumlah_siap_proses(k, args.kurir)
     if n is not None and n < minimal:
         return (f"hanya {n} pesanan Siap Proses untuk kurir {args.kurir} "
                 f"(butuh >= {minimal} untuk {apa}) - langkah dilewati")
     return None
+
+
+def saring_df_kemarin(log: logging.Logger, token: str, df, args):
+    """`--kurir jnt-kemarin|spx-kemarin`: sisakan baris Excel milik pesanan sebelum hari ini, SEBELUM SKU
+    spesial dihitung (ambang MIN_RESI tidak boleh ikut menghitung pesanan hari ini). Kurir lain: apa adanya."""
+    if args.kurir not in KURIR_KEMARIN:
+        return df
+    nomor = getattr(args, "nomor_kemarin", None)      # sudah diambil pra-cek
+    if nomor is None:
+        import proses_label
+        nomor = proses_label.nomor_pesanan_kemarin(proses_label.Klien(token), args.kurir)
+    hasil = df[df["No pesanan"].isin(nomor)]
+    log.info("[%s] %d pesanan dipesan sebelum hari ini (%d baris Excel)", args.kurir, len(nomor), len(hasil))
+    return hasil
 
 
 def kurir_hitung(args) -> str | None:

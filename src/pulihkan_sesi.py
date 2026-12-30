@@ -56,13 +56,14 @@ def dari_pdf(folder_sesi: Path) -> dict[str, dict]:
 # Kode kurir di awal label satuan/kombinasi saat kurir dipisah (JNT-1QTY-REGULER-BLOK-A, SPXHEMAT-KOMBINASI-REGULER-
 # BLOK-A, ...) = nilai KURIR_KODE_FILE_SEMUA di proses_label.py; terpanjang dulu supaya SPXHEMATPAGI tidak
 # terbaca SPXHEMAT.
-KODE_KURIR = ("SPXHEMATPAGI", "SPXHEMAT", "SPXSTD", "JNTNDD", "JNT", "SPX")
+KODE_KURIR = ("SPXHEMATPAGI", "SPXHEMAT", "SPXKEMARIN", "SPXSTD", "JNTKEMARIN", "JNTNDD", "JNT", "SPX")
 POLA_KURIR_BAGIAN = re.compile(rf"^({'|'.join(KODE_KURIR)})-(1QTY-REGULER|KOMBINASI-REGULER)")
 
 
 # Kolom T PICKLIST.xlsx memakai nama TAMPILAN kurir (KURIR_LABEL di proses_label.py: "J&T-...", "SPX-HEMAT-..."),
 # nama file/jurnal memakai KODE di atas ("JNT-...", "SPXHEMAT-..."). "SPX" sama di keduanya.
-KODE_DARI_TAMPILAN = {"J&T-NDD": "JNTNDD", "J&T": "JNT", "SPX-HEMAT-PAGI": "SPXHEMATPAGI", "SPX-HEMAT": "SPXHEMAT"}
+KODE_DARI_TAMPILAN = {"J&T-NDD": "JNTNDD", "J&T": "JNT", "SPX-HEMAT-PAGI": "SPXHEMATPAGI", "SPX-HEMAT": "SPXHEMAT",
+                      "J&T-KEMARIN": "JNTKEMARIN", "SPX-KEMARIN": "SPXKEMARIN"}
 POLA_KURIR_TAMPILAN = re.compile(rf"^({'|'.join(KODE_DARI_TAMPILAN)})-(?=1QTY-REGULER|KOMBINASI-REGULER)",
                                  re.IGNORECASE)
 

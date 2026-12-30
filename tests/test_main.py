@@ -771,6 +771,39 @@ def _df_event():
                         columns=["No pesanan", "SKU", "qty", "Kurir", "Rak"])
 
 
+def uji_kemarin_validasi_flag_dan_excel_disaring_sebelum_hitung_spesial():
+    import logging
+
+    import proses_label
+    import sku_spesial as ss
+    assert m.KURIR_KEMARIN == proses_label.KURIR_KEMARIN
+    for kurir in m.KURIR_KEMARIN:
+        assert "--event" in m.pesan_salah_mode_event(_args(label=True, kurir=kurir))
+        assert m.pesan_salah_mode_event(_args(event=True, label=True, kurir=kurir)) is None
+        assert m.pesan_salah_mode_event(_args(event=True, reguler=True, kurir=kurir)) is None
+    log = logging.getLogger("uji-main")
+    df = _df_event()
+    assert m.saring_df_kemarin(log, "TOK", df, _args(kurir="jnt")) is df
+    # hanya 2 dari 4 SPX Standard yang lama -> SKU X tidak boleh jadi spesial walau total SPX >= 3 hari ini
+    with mock.patch.object(proses_label, "Klien"), \
+            mock.patch.object(proses_label, "nomor_pesanan_kemarin", return_value={"S0", "S1"}) as ambil:
+        args = _args(event=True, label=True, kurir="spx-kemarin")
+        hasil = m.saring_df_kemarin(log, "TOK", df, args)
+    assert ambil.call_args.args[1] == "spx-kemarin" and set(hasil["No pesanan"]) == {"S0", "S1"}
+    assert ss.hitung_sku_spesial(hasil, None, "spx-kemarin")[1]["total_sku_spesial"] == 0
+    assert ss.hitung_sku_spesial(df, None, "spx-kemarin")[1]["total_sku_spesial"] == 1
+    # hasil pra-cek dipakai ulang, tidak diambil dua kali; reguler meneruskan batas tanggal
+    args = _args(reguler=True, event=True, kurir="spx-kemarin", nomor_kemarin={"S0", "S1", "S2"})
+    with mock.patch.object(proses_label, "nomor_pesanan_kemarin") as ambil:
+        panggil = _jalankan_reguler(args)
+    assert not ambil.called
+    assert panggil.args[1] == {"S0", "S1", "S2"} and panggil.kwargs["batas"] is not None
+    with mock.patch.object(proses_label, "nomor_pesanan_kemarin", return_value={"S0", "S1"}):
+        args = _args(excel=None, label=True, tanpa_reguler=True, kurir="spx-kemarin")
+        assert "2 pesanan" in m.pracek_lewati(None, args) and args.nomor_kemarin == {"S0", "S1"}
+    print("  kemarin: wajib --event; Excel disaring ke pesanan lama sebelum hitung spesial; pra-cek ikut tanggal")
+
+
 def _jalankan_reguler(args):
     """Panggil reguler_picklist() dengan semua akses jaringan/Excel ditiru; kembalikan kwargs
     panggilan proses_reguler/rencana_reguler (positional + keyword)."""

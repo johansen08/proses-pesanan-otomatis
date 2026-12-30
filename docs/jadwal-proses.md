@@ -26,6 +26,16 @@ Menu Harian di UI memakai definisi yang sama. Perubahan jadwal/urutan langkah = 
 `data/prototype-desktop/index.html`), lalu jalankan `tests/test_alur.py`. Tampilan menu, urutan, dan konfirmasi Y/N
 tidak berubah; beda kecil: nama langkah di rekap waktu kini mengikuti nama di UI (mis. "SPX <= 12.00 (Resi Pagi)").
 
+**Revisi 2026-12-30**: EVENT - TIPE 1 punya 6 langkah **pesanan kemarin**, tepat sesudah langkah Urgent dan SEBELUM
+langkah hari ini: J&T Spesial Kemarin, J&T Satuan Kemarin, J&T Kombinasi Kemarin, lalu SPX Spesial / Satuan / Kombinasi
+Kemarin (`--label`/`--reguler --event --kurir jnt-kemarin|spx-kemarin`).
+- Pesanan yang diambil: jam pesan **sebelum hari ini 00.00 WIB** (kemarin dan yang lebih lama).
+- Kurir **digabung** (beda dari langkah event lain): J&T termasuk NDD; SPX = Hemat + Standard + lainnya.
+  SPX Instant tidak ikut (punya langkah sendiri).
+- SKU spesial (minimal 3 pesanan) dihitung hanya dari pesanan lama itu.
+- Folder `JNTKEMARIN_SPESIAL/SATUAN/KOMBINASI` dan `SPXKEMARIN_*`; cetak lewat paket `kemarin`
+  (menu cetak grup EVENT, pilihan terakhir) atau jenis `*-jnt-kemarin` / `*-spx-kemarin`.
+
 **Revisi 2026-10-12**: mode event memisahkan **J&T Express NEXT-DAY DELIVERY (NDD)** dari J&T Standard &
 Hemat. `--event --kurir jnt` kini = J&T TANPA NDD; NDD punya alur sendiri `--event --kurir jnt-ndd` (spesial, 1 qty,
 kombinasi; subfolder/label `JNTNDD_*`, jenis cetak `*-jnt-ndd`, paket `jnt-ndd`). Tiga langkah "J&T NDD ..." ditambahkan

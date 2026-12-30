@@ -92,7 +92,7 @@ HARI_UI = 3                      # hari ini, kemarin, 2 hari lalu
 # yang tinggal memuat sisanya (subfolder tanpa awalan kurir = sesi lama sebelum J&T/SPX selalu dipisah).
 JENIS_UI = [(f"{dasar} {kurir}", f"{kode}-{kk}")
             for dasar, kode in (("Spesial", "spesial"), ("Satuan", "satuan"), ("Kombinasi", "kombinasi"))
-            for kurir, kk in (("J&T", "jnt"), ("J&T NDD", "jnt-ndd"), ("SPX", "spx"),
+            for kurir, kk in (("J&T Kemarin", "jnt-kemarin"), ("SPX Kemarin", "spx-kemarin"), ("J&T", "jnt"), ("J&T NDD", "jnt-ndd"), ("SPX", "spx"),
                               ("SPX Hemat", "spx-hemat"), ("SPX Hemat Pagi", "spx-hemat-pagi"))]
 JENIS_UI += [("Spesial", "spesial"), ("Satuan", "satuan"), ("Kombinasi", "kombinasi"),
              ("SPX Instant", "spx-instant"), ("GTL-SiCepat Spesial", "gtl-spesial"), ("GTL-SiCepat", "gtl-sicepat"), ("Urgent Lazada · skala 68%", "lazada"),

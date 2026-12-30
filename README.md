@@ -485,6 +485,9 @@ bat\jalankan.bat --reguler --event --kurir spx-hemat --bagian 1qty --jalankan  #
 bat\jalankan.bat --spx-standard                                                # mode uji SPX Standard
 ```
 
+- **Pesanan kemarin** (hanya EVENT - TIPE 1, langkah "J&T/SPX ... Kemarin"): `--event --kurir jnt-kemarin|spx-kemarin`
+  mengambil pesanan sebelum hari ini 00.00, kurir digabung (J&T termasuk NDD; SPX semua kecuali Instant),
+  folder `JNTKEMARIN_*` / `SPXKEMARIN_*`, cetak lewat paket `kemarin`.
 - **`--event`** (hanya bersama `--label`/`--reguler` dan `--kurir jnt|spx-hemat|spx-hemat-pagi`):
   penentuan SKU spesial dihitung hanya dari kurir itu (minimal 3 resi per kurir). `--kurir
   spx-hemat`/`spx-hemat-pagi` tanpa `--event` ditolak. Tanpa `--event` semua perilaku harian

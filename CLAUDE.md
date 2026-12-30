@@ -549,6 +549,12 @@ tetap memuat NDD. `KATALOG_EVENT` (alur.py) punya 3 langkah "J&T NDD" setelah J&
 `KURIR_LABEL_FILE_EVENT`/`KURIR_KODE_FILE_SEMUA`. Detail & jadwal:
 [docs/jadwal-proses.md](docs/jadwal-proses.md) bagian "bat\proses-event.bat — mode event".
 
+**Pesanan kemarin (EVENT - TIPE 1 saja, 2026-12-30)**: 6 langkah "J&T/SPX Spesial|Satuan|Kombinasi Kemarin" sesudah Urgent
+dan SEBELUM langkah hari ini = `--event --kurir jnt-kemarin|spx-kemarin` (`proses_label.KURIR_KEMARIN`): jam pesan sebelum hari
+ini 00.00 WIB (`batas_untuk_kurir()`), kurir digabung (J&T termasuk NDD; SPX semua kecuali Instant), folder `JNTKEMARIN_*`/
+`SPXKEMARIN_*`, paket cetak `kemarin`. Excel disaring `main.saring_df_kemarin()` SEBELUM SKU spesial dihitung (nomor pesanan dari
+`nomor_pesanan_kemarin()`, query sama dengan reguler - JANGAN beri `is_total_qty`, itu menyembunyikan pesanan kombinasi).
+
 `bat\proses-harian.bat`/`proses-event.bat`/`proses-malam.bat` (sungguhan) dan kembaran `-uji`-nya (mode uji)
 hanya meluncurkan `src\menu_konsol.py`; isi tiap TIPE ada di `src/alur.py` (`PRESET`) — urutan lengkap tiap TIPE
 ada di [docs/jadwal-proses.md](docs/jadwal-proses.md). Jalankan `tests/test_alur.py` setelah mengubah langkah/flag
